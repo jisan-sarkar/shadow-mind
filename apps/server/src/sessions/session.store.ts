@@ -1,4 +1,4 @@
-import type { Role, SessionSnapshot } from '@shadow-mind/shared';
+import type { CaptureState, Role, SessionSnapshot } from '@shadow-mind/shared';
 import { AppError } from '../lib/errors.js';
 
 export type SessionRecord = {
@@ -68,6 +68,20 @@ export class SessionStore {
     if (record.snapshot.expiresAt <= now) {
       this.remove(id);
       return null;
+    }
+    return structuredClone(record.snapshot);
+  }
+
+  updateCaptureState(id: string, state: CaptureState, now: number): SessionSnapshot | null {
+    const record = this.#sessions.get(id);
+    if (!record) return null;
+    if (record.snapshot.expiresAt <= now) {
+      this.remove(id);
+      return null;
+    }
+    if (record.snapshot.captureState !== state) {
+      record.snapshot.captureState = state;
+      record.snapshot.revision++;
     }
     return structuredClone(record.snapshot);
   }

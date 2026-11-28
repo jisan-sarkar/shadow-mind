@@ -1,2 +1,213 @@
-// Realtime transport tests — reserved for a later feature commit.
-export {};
+import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { API_PATHS, LIMITS, PROTOCOL_VERSION, serverEventSchema } from '@shadow-mind/shared';
+import type { ClientEvent, ServerEvent } from '@shadow-mind/shared';
+import type { FastifyInstance } from 'fastify';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import WebSocket from 'ws';
+import { buildApp } from '../src/app.js';
+import { loadConfig } from '../src/config.js';
+
+const origin = 'http://localhost:5173';
+const version = PROTOCOL_VERSION;
+const request = () => ({ version, requestId: randomUUID() });
+
+// Use a real loopback socket; no external provider or captured media is involved.
+class Client {
+  readonly #messages: ServerEvent[] = [];
+  readonly #waiting: Array<(event: ServerEvent) => void> = [];
+
+  constructor(readonly socket: WebSocket) {
+    socket.on('message', (raw) => {
+      const event = serverEventSchema.parse(JSON.parse(raw.toString()));
+      const waiter = this.#waiting.shift();
+      if (waiter) waiter(event);
+      else this.#messages.push(event);
+    });
+  }
+
+  send(event: ClientEvent): void {
+    this.socket.send(JSON.stringify(event));
+  }
+
+  next(): Promise<ServerEvent> {
+    const message = this.#messages.shift();
+    if (message) return Promise.resolve(message);
+    return new Promise((resolve) => this.#waiting.push(resolve));
+  }
+
+  async authenticate(token: string) {
+    const payload = { ...request(), type: 'auth' as const, token };
+    this.send(payload);
+    return this.next();
+  }
+}
+
+describe('realtime gateway', () => {
+  let app: FastifyInstance | undefined;
+  let address: string;
+  const sockets: WebSocket[] = [];
+
+  async function start() {
+    const server = buildApp(loadConfig({ NODE_ENV: 'test', LOG_LEVEL: 'silent' }));
+    app = server;
+    address = (await server.listen({ host: '127.0.0.1', port: 0 })).replace(/^http/, 'ws');
+    return server;
+  }
+
+  async function connect(clientOrigin: string = origin) {
+    const socket = new WebSocket(`${address}${API_PATHS.websocket}`, { origin: clientOrigin });
+    sockets.push(socket);
+    const client = new Client(socket);
+    await once(socket, 'open');
+    return client;
+  }
+
+  async function pair() {
+    const server = await start();
+    const created = server.sessions.create(true);
+    const viewer = server.sessions.pair(created.pairingCode);
+    const captureClient = await connect();
+    const viewerClient = await connect();
+    expect(await captureClient.authenticate(created.token)).toMatchObject({ type: 'auth.ok', role: 'capture' });
+    expect(await viewerClient.authenticate(viewer.token)).toMatchObject({ type: 'auth.ok', role: 'viewer' });
+    return { server, created, viewer, captureClient, viewerClient };
+  }
+
+  afterEach(async () => {
+    for (const socket of sockets.splice(0)) {
+      socket.on('error', () => {});
+      socket.terminate();
+    }
+    await app?.close();
+    app = undefined;
+    vi.restoreAllMocks();
+  });
+
+  it('rejects non-allowlisted origins before upgrade', async () => {
+    await start();
+    await expect(connect('https://untrusted.example')).rejects.toThrow(/403/);
+  });
+
+  it('defaults production origins to empty and rejects wildcard origins', () => {
+    expect(loadConfig({ NODE_ENV: 'production' }).wsAllowedOrigins).toEqual([]);
+    expect(() => loadConfig({ WS_ALLOWED_ORIGINS: '*' })).toThrow('WS_ALLOWED_ORIGINS');
+    expect(loadConfig({ WS_ALLOWED_ORIGINS: 'https://practice.example' }).wsAllowedOrigins)
+      .toEqual(['https://practice.example']);
+  });
+
+  it('rejects binary frames', async () => {
+    await start();
+    const client = await connect();
+    const closed = once(client.socket, 'close');
+    client.socket.send(Buffer.from([0, 1]));
+    expect(await client.next()).toMatchObject({ type: 'error', error: { code: 'INVALID_MESSAGE' } });
+    await closed;
+  });
+
+  it('requires authentication as the first message', async () => {
+    await start();
+    const client = await connect();
+    const closed = once(client.socket, 'close');
+    client.send({ ...request(), type: 'ping' });
+    expect(await client.next()).toMatchObject({ type: 'error', error: { code: 'UNAUTHENTICATED' } });
+    await closed;
+  });
+
+  it('rejects invalid credentials', async () => {
+    await start();
+    const client = await connect();
+    expect(await client.authenticate('A'.repeat(43))).toMatchObject({ type: 'error', error: { code: 'UNAUTHENTICATED' } });
+  });
+
+  it('authenticates roles and correlates ping and sync replies', async () => {
+    const { created, captureClient } = await pair();
+    const ping = request();
+    captureClient.send({ ...ping, type: 'ping' });
+    expect(await captureClient.next()).toEqual({ ...ping, type: 'pong' });
+    const sync = request();
+    captureClient.send({ ...sync, type: 'session.sync' });
+    expect(await captureClient.next()).toMatchObject({ ...sync, type: 'session.snapshot', snapshot: { sessionId: created.sessionId, revision: 0, captureState: 'idle' } });
+  });
+
+  it('rejects a duplicate live connection without evicting the first', async () => {
+    const { created, captureClient } = await pair();
+    const duplicate = await connect();
+    expect(await duplicate.authenticate(created.token)).toMatchObject({ type: 'error', error: { code: 'INVALID_STATE' } });
+    captureClient.send({ ...request(), type: 'ping' });
+    expect(await captureClient.next()).toMatchObject({ type: 'pong' });
+  });
+
+  it('rejects viewer capture-state commands', async () => {
+    const { viewerClient } = await pair();
+    viewerClient.send({ ...request(), type: 'capture.state', state: 'active' });
+    expect(await viewerClient.next()).toMatchObject({ type: 'error', error: { code: 'FORBIDDEN' } });
+  });
+
+  it('broadcasts revisioned capture state and deduplicates requests', async () => {
+    const { captureClient, viewerClient } = await pair();
+    const message = { ...request(), type: 'capture.state' as const, state: 'active' as const };
+    captureClient.send(message);
+    expect(await captureClient.next()).toMatchObject({ type: 'ack', requestId: message.requestId });
+    const update = { version, type: 'capture.updated', revision: 1, state: 'active' };
+    expect(await captureClient.next()).toEqual(update);
+    expect(await viewerClient.next()).toEqual(update);
+    captureClient.send({ ...message, state: 'paused' });
+    expect(await captureClient.next()).toMatchObject({ type: 'ack' });
+    captureClient.send({ ...request(), type: 'session.sync' });
+    expect(await captureClient.next()).toMatchObject({ type: 'session.snapshot', snapshot: { revision: 1, captureState: 'active' } });
+  });
+
+  it('pauses capture on disconnect and does not automatically resume it', async () => {
+    const { created, captureClient, viewerClient } = await pair();
+    captureClient.send({ ...request(), type: 'capture.state', state: 'active' });
+    await captureClient.next();
+    await captureClient.next();
+    await viewerClient.next();
+    captureClient.socket.terminate();
+    expect(await viewerClient.next()).toMatchObject({ type: 'capture.updated', revision: 2, state: 'paused' });
+    const reconnected = await connect();
+    expect(await reconnected.authenticate(created.token)).toMatchObject({ type: 'auth.ok', snapshot: { revision: 2, captureState: 'paused' } });
+  });
+
+  it('rejects unavailable processing without accepting media or text', async () => {
+    const { captureClient, viewerClient } = await pair();
+    captureClient.send({ ...request(), type: 'input.caption', utteranceId: randomUUID(), text: 'Synthetic', final: true });
+    expect(await captureClient.next()).toMatchObject({ type: 'error', error: { code: 'INVALID_STATE' } });
+    viewerClient.send({ ...request(), type: 'input.manual', text: 'Synthetic practice input' });
+    expect(await viewerClient.next()).toMatchObject({ type: 'error', error: { code: 'PROVIDER_UNAVAILABLE' } });
+  });
+
+  it('ends both roles and invalidates their credentials', async () => {
+    const { server, created, viewer, captureClient, viewerClient } = await pair();
+    viewerClient.send({ ...request(), type: 'session.end' });
+    expect(await viewerClient.next()).toMatchObject({ type: 'ack' });
+    const ended = { version, type: 'session.ended', reason: 'requested', revision: 1 };
+    expect(await viewerClient.next()).toEqual(ended);
+    expect(await captureClient.next()).toEqual(ended);
+    expect(() => server.sessions.authenticate(created.token)).toThrow('UNAUTHENTICATED');
+    expect(() => server.sessions.authenticate(viewer.token)).toThrow('UNAUTHENTICATED');
+  });
+
+  it('closes a connection that exceeds its message-rate limit', async () => {
+    const now = Date.now();
+    vi.spyOn(Date, 'now').mockReturnValue(now);
+    const { captureClient } = await pair();
+    for (let index = 0; index < 30; index++) captureClient.send({ ...request(), type: 'ping' });
+    for (let index = 0; index < 29; index++) expect(await captureClient.next()).toMatchObject({ type: 'pong' });
+    expect(await captureClient.next()).toMatchObject({ type: 'error', error: { code: 'RATE_LIMITED' } });
+  });
+
+  it('rejects a reconnect after the capture grace period', async () => {
+    let now = Date.now();
+    vi.spyOn(Date, 'now').mockImplementation(() => now);
+    const { created, captureClient, viewerClient } = await pair();
+    captureClient.send({ ...request(), type: 'capture.state', state: 'active' });
+    await captureClient.next(); await captureClient.next(); await viewerClient.next();
+    captureClient.socket.terminate();
+    await viewerClient.next();
+    now += LIMITS.reconnectWindowMs + 1;
+    const client = await connect();
+    expect(await client.authenticate(created.token)).toMatchObject({ type: 'error', error: { code: 'UNAUTHENTICATED' } });
+  });
+});

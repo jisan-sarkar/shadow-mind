@@ -4,6 +4,7 @@ import { loadConfig } from './config.js';
 import type { ServerConfig } from './config.js';
 import { registerErrorHandlers } from './lib/errors.js';
 import { createLoggerOptions } from './lib/logger.js';
+import { RealtimeGateway } from './realtime/gateway.js';
 import { registerHealth } from './routes/health.js';
 import { registerSessionRoutes } from './sessions/session.routes.js';
 import { SessionService } from './sessions/session.service.js';
@@ -36,10 +37,13 @@ export function buildApp(config: ServerConfig = loadConfig()) {
   });
 
   registerErrorHandlers(app);
-  registerHealth(app);
   const sessions = new SessionService();
   app.decorate('sessions', sessions);
-  registerSessionRoutes(app, sessions);
+  new RealtimeGateway(sessions, config.wsAllowedOrigins).register(app);
+  app.register(async (scope) => {
+    registerHealth(scope);
+    registerSessionRoutes(scope, sessions);
+  });
 
   let sweepTimer: ReturnType<typeof setInterval> | undefined;
   app.addHook('onReady', async () => {

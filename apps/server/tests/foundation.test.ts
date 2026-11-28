@@ -9,6 +9,7 @@ import { closeWithDeadline } from '../src/lib/shutdown.js';
 describe('server configuration', () => {
   it('uses local-safe defaults', () => {
     expect(loadConfig({})).toEqual({
+      wsAllowedOrigins: ['http://localhost:5173', 'http://127.0.0.1:5173', 'http://localhost:8080', 'http://127.0.0.1:8080'],
       host: '127.0.0.1',
       port: 3000,
       nodeEnv: 'development',

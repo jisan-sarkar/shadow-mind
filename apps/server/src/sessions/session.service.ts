@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { LIMITS } from '@shadow-mind/shared';
-import type { CreateSessionResponse, PairSessionResponse, Role, SessionSnapshot } from '@shadow-mind/shared';
+import type { CaptureState, CreateSessionResponse, PairSessionResponse, Role, SessionSnapshot } from '@shadow-mind/shared';
 import { createToken, tokenDigest } from '../auth/tokens.js';
 import { AppError } from '../lib/errors.js';
 import { PairingCodes } from './pairing.js';
@@ -64,7 +64,14 @@ export class SessionService {
   authenticate(token: unknown): AuthenticatedSession {
     this.#ensureOpen();
     const digest = tokenDigest(token);
-    const identity = digest === null ? null : this.#store.resolve(digest, this.#now());
+    if (digest === null) throw new AppError('UNAUTHENTICATED');
+    return this.authenticateDigest(digest);
+  }
+
+  // Internal transport API only; digests are never accepted from network clients.
+  authenticateDigest(digest: string): AuthenticatedSession {
+    this.#ensureOpen();
+    const identity = this.#store.resolve(digest, this.#now());
     if (!identity) throw new AppError('UNAUTHENTICATED');
     return Object.freeze(identity);
   }
@@ -80,6 +87,19 @@ export class SessionService {
   end(token: unknown): void {
     const identity = this.authenticate(token);
     this.#store.remove(identity.sessionId);
+  }
+
+  // Internal server-only lifecycle methods. Never call these with untrusted IDs.
+  snapshotById(id: string): SessionSnapshot | null {
+    return this.#store.snapshot(id, this.#now());
+  }
+
+  updateCaptureState(id: string, state: CaptureState): SessionSnapshot | null {
+    return this.#store.updateCaptureState(id, state, this.#now());
+  }
+
+  terminate(id: string): void {
+    this.#store.remove(id);
   }
 
   sweep(): void {
