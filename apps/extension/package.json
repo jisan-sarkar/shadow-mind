@@ -8,7 +8,8 @@
     "build": "wxt build -b chrome",
     "zip": "wxt zip -b chrome",
     "typecheck": "wxt prepare && tsc --noEmit",
-    "postinstall": "wxt prepare"
+    "postinstall": "wxt prepare",
+    "test": "vitest run"
   },
   "dependencies": {
     "@shadow-mind/shared": "workspace:*",

@@ -1,3 +1,7 @@
 packages:
   - 'apps/*'
   - 'packages/*'
+
+# Only approve reviewed dependency install scripts.
+onlyBuiltDependencies:
+  - esbuild

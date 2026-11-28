@@ -9,6 +9,13 @@ Shadow Mind is a TypeScript monorepo for consent-based mock interviews, accessib
 - The server owns session state and AI provider credentials. Do not import application internals across workspace boundaries.
 - Prefer small modules, explicit interfaces, and vertical slices over speculative abstractions.
 
+## Code conventions
+
+- Use kebab-case for non-component modules, PascalCase for React components and camelCase for variables and functions.
+- Use public exports from `@shadow-mind/shared`; use explicit `.js` relative import specifiers in NodeNext packages.
+- Validate untrusted inputs at boundaries. Use stable error codes and avoid logging private payloads.
+- Keep dependency changes intentional; do not approve arbitrary dependency install scripts.
+
 ## Safety and privacy
 
 - Require explicit activation, appropriate participant consent, and visible capture controls.
