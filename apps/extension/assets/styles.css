@@ -1,0 +1,13 @@
+:root {
+  font-family: system-ui, sans-serif;
+  color-scheme: light dark;
+}
+
+body {
+  min-width: 280px;
+  margin: 0;
+}
+
+main {
+  padding: 16px;
+}
