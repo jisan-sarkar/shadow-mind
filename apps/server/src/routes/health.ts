@@ -1,5 +1,7 @@
+import { API_PATHS } from '@shadow-mind/shared';
 import type { FastifyInstance } from 'fastify';
 
-export function registerHealth(app: FastifyInstance) {
-  app.get('/health', async () => ({ status: 'ok' }));
+// Liveness only: does not imply provider or session readiness.
+export function registerHealth(app: FastifyInstance): void {
+  app.get(API_PATHS.health, async () => ({ status: 'ok' as const }));
 }
