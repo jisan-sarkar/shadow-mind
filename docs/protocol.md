@@ -1,7 +1,46 @@
-# Protocol
+# Protocol v1
 
-Status: planned; no wire contract is implemented.
+Status: shared schema implementation prepared; server and client behavior not implemented or runtime-tested.
 
-Shared schemas and contracts belong in `packages/shared`. Define the event envelope, authorization boundaries, validation, versioning, lifecycle, cancellation, backpressure and reconnect semantics before feature integration.
+All applications import the public `@shadow-mind/shared` package. Its Zod schemas are the source of truth for message shape and inferred TypeScript types. The protocol supports mock interviews, accessibility and disclosed, permitted assistance with appropriate participant consent. Acknowledging authorized use is not proof of consent. No microphone capture or restriction bypass is included.
 
-Do not send captured media without explicit authorization. Never expose provider credentials to clients.
+## REST and credentials
+
+| Method | Path | Contract |
+| --- | --- | --- |
+| GET | `/health` | Basic process health |
+| POST | `/api/sessions` | `CreateSessionRequest` / `CreateSessionResponse` |
+| POST | `/api/sessions/pair` | `PairSessionRequest` / `PairSessionResponse` |
+
+Use HTTPS/WSS outside loopback development. Session creation requires explicit authorized-use acknowledgement. Return an opaque capture token and one-time pairing code; pairing returns a separate viewer token. Tokens are 32 random bytes encoded as unpadded base64url; pairing codes are eight uniformly random characters from the specified alphabet. The server must generate them with a cryptographic RNG, store token/code hashes, consume codes atomically, rate-limit attempts, enforce expiry, and issue no more than one viewer credential per session in v1. Never put tokens in URLs, logs or persistent browser storage. Return `Cache-Control: no-store` for credential-bearing responses. Use `ApiErrorResponse` for application errors without exposing provider or internal error details.
+
+Proposed MVP defaults are five minutes for pairing and two hours for sessions. Pairing expiry cannot exceed session expiry; a session expires regardless of activity. End or expiry invalidates all credentials and clears transient data. The server enforces this; schema validation alone cannot.
+
+## WebSocket transport
+
+Connect to `/ws`. The first JSON text message is `auth` with an opaque token, protocol version and request ID. The server binds role and session from the verified token, never from client-provided metadata. Authenticate within five seconds and allow only one active connection per role; close or reject the older connection safely on replacement. Reject all other events before authentication. Return `auth.ok` with the authoritative session snapshot. Enforce allowed origins and connection/rate limits; do not infer authentication from origin alone. A viewer cannot send captured media or change capture state. Capture cannot send viewer-only manual input. Either authorized role may end its session or cancel an answer.
+
+Each client event has `version: 1`, a UUIDv4 `requestId` and a discriminant `type`. Replies reuse the request ID. Broadcast state changes have monotonically increasing per-session `revision` values and no request ID. Reject unknown fields, wrong-direction events, unknown versions and invalid shapes. Use stable error codes, not sensitive free-form server messages.
+
+| Client event | Server handling |
+| --- | --- |
+| `auth` | Authenticate, respond `auth.ok` or reject and close |
+| `ping` | `pong`; authenticated liveness check |
+| `session.sync` | `session.snapshot` with current revision |
+| `session.end` | `ack`, then `session.ended` and cleanup |
+| `capture.state` | `ack` and `capture.updated` when state changes |
+| `input.audio`, `input.caption`, `input.frame` | Validate permissions and active capture, then `ack` or error |
+| `input.manual` | Validate viewer session and text, then `ack` or error |
+| `assistant.cancel` | `ack` or error; stop generation and emit terminal update |
+
+An `ack` means the request was accepted, not that transcription or generation is complete. Use bounded request-ID deduplication for state-changing actions. Never automatically replay captured media or stale commands. Use application heartbeats every 20 seconds and a 60-second timeout; network disconnects do not authorize continued collection. Capture must stop or pause locally when connectivity is lost, and the server must stop accepting capture input and clear the active flag on capture disconnect. Resume capture only after explicit user action and verified authorization. Reconnect with a valid token within a 60-second grace window; otherwise end the session on capture loss. Viewer disconnect need not stop authorized capture, but must not create unbounded buffers. On reconnect, use the new authoritative snapshot and ignore events from old connections. Ignore revisions already applied and request `session.sync` on gaps; snapshots replace state. Direct `ack`, `error` and `pong` messages do not advance revisions.
+
+## Input and output
+
+All messages use JSON text for v1; media payloads are bounded base64 strings. Audio is mono signed 16-bit little-endian PCM at 16 kHz, at most 6,400 decoded bytes per chunk (200 ms). The per-connection sequence starts at zero and increases; gaps are not replayed. Media must come only from authorized sources; never capture the user's microphone. Captions use an utterance UUID and partial/final flag; upsert until final, then treat the final utterance as immutable. The server assigns normalized transcript identity and timestamp. Manual input is for permitted practice/assistance. Visual frames are individual, user-requested authorized images, not continuous screen streaming. Validate actual media signatures, decoding and pixel bounds on the server; MIME declarations and base64 shape do not prove content safety.
+
+The server emits `transcript.updated` and answer events (`assistant.started`, `assistant.delta`, `assistant.finished`). Start an answer with empty text; append bounded deltas until exactly one terminal state (`completed`, `cancelled`, `failed`). Cancel or reject overlapping requests according to the assistant lifecycle; never emit deltas after terminal status. Cap accumulated answer size and retain at most 20 answers and 50 transcript entries in memory. Never forward raw media to the viewer or include media in snapshots. Render answer text as untrusted content; do not execute model output.
+
+## Limits and enforcement
+
+`LIMITS` defines proposed shared defaults. The transport must enforce a 1 MiB UTF-8 byte ceiling before buffering/parsing, including outgoing snapshots. The shared decoder checks JS string length as a secondary guard, not a substitute for byte limits. Evict oldest history to keep serialized snapshots within the ceiling; cap incoming text, decoded media, queue sizes, event rates and provider usage. Acknowledge or reject overloaded requests with `BACKPRESSURE` or `RATE_LIMITED`, drop stale media rather than buffering indefinitely, and preserve control traffic. Never log raw media, credentials or transcript payloads. Server-side lifecycle, authorization, actual consent, retention and rate-limit enforcement are required in later sections and must be tested before any use with real participant data.
