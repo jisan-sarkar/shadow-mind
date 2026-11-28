@@ -1,0 +1,12 @@
+:80 {
+  encode gzip
+  @backend path /health /api/* /ws /ws/*
+  handle @backend {
+    reverse_proxy server:3000
+  }
+  handle {
+    root * /srv
+    try_files {path} /index.html
+    file_server
+  }
+}

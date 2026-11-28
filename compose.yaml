@@ -1,0 +1,21 @@
+# Local scaffold only. Public deployment requires implemented authentication and TLS.
+services:
+  server:
+    build:
+      context: .
+      dockerfile: infrastructure/Dockerfile
+      target: server
+    environment:
+      HOST: 0.0.0.0
+      PORT: '3000'
+    expose:
+      - '3000'
+  web:
+    build:
+      context: .
+      dockerfile: infrastructure/Dockerfile
+      target: web
+    depends_on:
+      - server
+    ports:
+      - '127.0.0.1:8080:80'
