@@ -1,2 +1,106 @@
-// Session lifecycle and coordination — reserved for a later feature commit.
-export {};
+import { randomUUID } from 'node:crypto';
+import { LIMITS } from '@shadow-mind/shared';
+import type { CreateSessionResponse, PairSessionResponse, Role, SessionSnapshot } from '@shadow-mind/shared';
+import { createToken, tokenDigest } from '../auth/tokens.js';
+import { AppError } from '../lib/errors.js';
+import { PairingCodes } from './pairing.js';
+import { SessionStore } from './session.store.js';
+
+export type AuthenticatedSession = Readonly<{ sessionId: string; role: Role }>;
+
+type Options = { now?: () => number; capacity?: number };
+
+export class SessionService {
+  readonly #store: SessionStore;
+  readonly #codes = new PairingCodes();
+  readonly #now: () => number;
+  #closed = false;
+
+  constructor(options: Options = {}) {
+    this.#store = new SessionStore(options.capacity);
+    this.#now = options.now ?? Date.now;
+  }
+
+  get size(): number {
+    return this.#store.size;
+  }
+
+  create(authorizedUse: unknown): CreateSessionResponse {
+    this.#ensureOpen();
+    if (authorizedUse !== true) throw new AppError('FORBIDDEN');
+    const now = this.#now();
+    this.#store.sweep(now);
+    const sessionId = randomUUID();
+    const expiresAt = now + LIMITS.sessionTtlMs;
+    const pairingExpiresAt = Math.min(now + LIMITS.pairingTtlMs, expiresAt);
+    const token = this.#uniqueToken();
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const pairingCode = this.#codes.create();
+      const digest = this.#codes.digest(pairingCode);
+      if (digest === null || this.#store.hasPairing(digest)) continue;
+      this.#store.insert({
+        snapshot: { sessionId, revision: 0, expiresAt, captureState: 'idle', transcripts: [], answers: [] },
+        captureDigest: token.digest,
+        viewerDigest: null,
+        pairing: { digest, expiresAt: pairingExpiresAt },
+      });
+      return { sessionId, role: 'capture', token: token.raw, pairingCode, pairingExpiresAt, expiresAt };
+    }
+    throw new AppError('INTERNAL_ERROR');
+  }
+
+  pair(code: unknown): PairSessionResponse {
+    this.#ensureOpen();
+    const now = this.#now();
+    this.#store.sweep(now);
+    const digest = this.#codes.digest(code);
+    if (digest === null || !this.#store.hasPairing(digest)) throw new AppError('PAIRING_UNAVAILABLE');
+    const token = this.#uniqueToken();
+    const snapshot = this.#store.consumePairing(digest, token.digest, now);
+    if (!snapshot) throw new AppError('PAIRING_UNAVAILABLE');
+    return { sessionId: snapshot.sessionId, role: 'viewer', token: token.raw, expiresAt: snapshot.expiresAt };
+  }
+
+  authenticate(token: unknown): AuthenticatedSession {
+    this.#ensureOpen();
+    const digest = tokenDigest(token);
+    const identity = digest === null ? null : this.#store.resolve(digest, this.#now());
+    if (!identity) throw new AppError('UNAUTHENTICATED');
+    return Object.freeze(identity);
+  }
+
+  // Require a current credential rather than trusting a client-supplied session ID.
+  snapshot(token: unknown): SessionSnapshot {
+    const identity = this.authenticate(token);
+    const snapshot = this.#store.snapshot(identity.sessionId, this.#now());
+    if (!snapshot) throw new AppError('UNAUTHENTICATED');
+    return snapshot;
+  }
+
+  end(token: unknown): void {
+    const identity = this.authenticate(token);
+    this.#store.remove(identity.sessionId);
+  }
+
+  sweep(): void {
+    this.#store.sweep(this.#now());
+  }
+
+  close(): void {
+    this.#closed = true;
+    this.#store.clear();
+  }
+
+  #ensureOpen(): void {
+    if (this.#closed) throw new AppError('BACKPRESSURE');
+  }
+
+  #uniqueToken(): { raw: string; digest: string } {
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const raw = createToken();
+      const digest = tokenDigest(raw);
+      if (digest !== null && !this.#store.hasCredential(digest)) return { raw, digest };
+    }
+    throw new AppError('INTERNAL_ERROR');
+  }
+}

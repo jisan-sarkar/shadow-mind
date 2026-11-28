@@ -5,6 +5,14 @@ import type { ServerConfig } from './config.js';
 import { registerErrorHandlers } from './lib/errors.js';
 import { createLoggerOptions } from './lib/logger.js';
 import { registerHealth } from './routes/health.js';
+import { registerSessionRoutes } from './sessions/session.routes.js';
+import { SessionService } from './sessions/session.service.js';
+
+declare module 'fastify' {
+  interface FastifyInstance {
+    sessions: SessionService;
+  }
+}
 
 // REST requests are small JSON contracts. WebSocket limits are separate.
 const HTTP_BODY_LIMIT = 16 * 1024;
@@ -29,5 +37,18 @@ export function buildApp(config: ServerConfig = loadConfig()) {
 
   registerErrorHandlers(app);
   registerHealth(app);
+  const sessions = new SessionService();
+  app.decorate('sessions', sessions);
+  registerSessionRoutes(app, sessions);
+
+  let sweepTimer: ReturnType<typeof setInterval> | undefined;
+  app.addHook('onReady', async () => {
+    sweepTimer = setInterval(() => sessions.sweep(), 30_000);
+    sweepTimer.unref();
+  });
+  app.addHook('onClose', async () => {
+    if (sweepTimer !== undefined) clearInterval(sweepTimer);
+    sessions.close();
+  });
   return app;
 }

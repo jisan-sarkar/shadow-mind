@@ -1,6 +1,6 @@
 # Protocol v1
 
-Status: shared schema implementation prepared; server and client behavior not implemented or runtime-tested.
+Status: shared schemas, backend foundation and REST session lifecycle implemented; compilation and runtime testing remain pending. WebSocket, capture and client integration are not implemented.
 
 All applications import the public `@shadow-mind/shared` package. Its Zod schemas are the source of truth for message shape and inferred TypeScript types. The protocol supports mock interviews, accessibility and disclosed, permitted assistance with appropriate participant consent. Acknowledging authorized use is not proof of consent. No microphone capture or restriction bypass is included.
 
@@ -15,6 +15,14 @@ All applications import the public `@shadow-mind/shared` package. Its Zod schema
 Use HTTPS/WSS outside loopback development. Session creation requires explicit authorized-use acknowledgement. Return an opaque capture token and one-time pairing code; pairing returns a separate viewer token. Tokens are 32 random bytes encoded as unpadded base64url; pairing codes are eight uniformly random characters from the specified alphabet. The server must generate them with a cryptographic RNG, store token/code hashes, consume codes atomically, rate-limit attempts, enforce expiry, and issue no more than one viewer credential per session in v1. Never put tokens in URLs, logs or persistent browser storage. Return `Cache-Control: no-store` for credential-bearing responses. Use `ApiErrorResponse` for application errors without exposing provider or internal error details.
 
 Proposed MVP defaults are five minutes for pairing and two hours for sessions. Pairing expiry cannot exceed session expiry; a session expires regardless of activity. End or expiry invalidates all credentials and clears transient data. The server enforces this; schema validation alone cannot.
+
+## Server session lifecycle (v1)
+
+The server maintains at most 100 active sessions in memory. The creation endpoint returns HTTP 201 and pairing returns HTTP 200. Both accept only JSON requests; they use strict shared schemas and do not use cookies. The creation acknowledgement is mandatory but does not establish actual consent. No media is accepted by these REST routes.
+
+Capture and viewer tokens are stored as SHA-256 digests. Pairing codes are stored as HMAC-SHA-256 digests using a random process-local key. Code lookup and consumption are synchronous, with no asynchronous gap; replay, expiry and unknown codes return the same `PAIRING_UNAVAILABLE` error for well-formed codes. Sessions begin idle. Expiry is checked on access and swept every 30 seconds; shutdown clears the session store. Ending a session invalidates both credentials and removes state. A restarted server cannot recover sessions.
+
+Creation is limited to 10 attempts per remote IP and 60 globally per minute; pairing is limited to 20 per IP and 120 globally per minute. The fixed-window limits include invalid attempts, bound limiter storage and return `RATE_LIMITED` with `Retry-After`. Proxy trust remains disabled, so a reverse proxy may aggregate clients under one address. A trusted-proxy and origin policy, WebSocket connection limits, disconnect cleanup, authorization checks on every event and per-event throttling must be implemented before remote use. These limits are conservative initial defaults, not a production abuse-prevention guarantee.
 
 ## WebSocket transport
 
