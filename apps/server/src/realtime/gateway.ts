@@ -11,6 +11,8 @@ import { RequestLimiter } from '../sessions/session.routes.js';
 import type { SessionService } from '../sessions/session.service.js';
 import { CONNECTION_LIMITS, Connections, sendEvent } from './connections.js';
 import type { Peer } from './connections.js';
+import { InputPipeline } from '../inputs/input-pipeline.js';
+import type { PipelineProviders } from '../inputs/input-pipeline.js';
 
 const version = PROTOCOL_VERSION;
 const CLOSE_GRACE_MS = 1000;
@@ -29,7 +31,17 @@ export class RealtimeGateway {
   #timer: ReturnType<typeof setInterval> | undefined;
   #stopping = false;
 
-  constructor(private readonly sessions: SessionService, private readonly origins: readonly string[]) {}
+  readonly #inputs: InputPipeline;
+  constructor(private readonly sessions: SessionService, private readonly origins: readonly string[],
+    providers: PipelineProviders = { language: null, speech: null, media: false, vision: false },
+  ) {
+    this.#inputs = new InputPipeline(sessions, providers, (id, event) => {
+      const state = this.#states.get(id);
+      if (!state || this.#stopping) return;
+      if ('revision' in event) state.revision = event.revision;
+      this.#broadcast(id, event);
+    });
+  }
 
   register(app: FastifyInstance): void {
     // Register the plugin before routes; register the WS route in a subsequent scope.
@@ -179,6 +191,7 @@ export class RealtimeGateway {
           this.#send(peer, { version, type: 'ack', requestId: event.requestId });
           return;
         }
+        if (event.state !== 'active') this.#inputs.pause(id);
         const updated = this.sessions.updateCaptureState(id, event.state);
         if (!updated) throw new AppError('UNAUTHENTICATED');
         state.seen.set(key, true);
@@ -196,12 +209,20 @@ export class RealtimeGateway {
       case 'input.audio':
       case 'input.caption':
       case 'input.frame':
-        if (snapshot.captureState !== 'active') throw new AppError('INVALID_STATE');
-        // No media accepted, retained or forwarded until authorized input handling exists.
-        throw new AppError('PROVIDER_UNAVAILABLE');
       case 'input.manual':
-      case 'assistant.cancel':
-        throw new AppError('PROVIDER_UNAVAILABLE');
+      case 'assistant.cancel': {
+        const key = `${identity.role}:${event.requestId}`;
+        if (!state.seen.has(key)) {
+          this.#inputs.handle(id, event);
+          state.seen.set(key, true);
+          if (state.seen.size > CONNECTION_LIMITS.maxRememberedRequests) {
+            const oldest = state.seen.keys().next().value;
+            if (oldest !== undefined) state.seen.delete(oldest);
+          }
+        }
+        this.#send(peer, { version, type: 'ack', requestId: event.requestId });
+        return;
+      }
     }
   }
 
@@ -241,6 +262,7 @@ export class RealtimeGateway {
     const snapshot = this.sessions.snapshotById(id);
     const revision = Math.max(state?.revision ?? 0, snapshot?.revision ?? 0) + 1;
     this.#states.delete(id);
+    this.#inputs.end(id);
     this.sessions.terminate(id);
     for (const peer of this.#connections.forSession(id)) {
       this.#send(peer, { version, type: 'session.ended', revision, reason });
@@ -259,6 +281,7 @@ export class RealtimeGateway {
     const snapshot = this.sessions.snapshotById(identity.sessionId);
     if (!state || !snapshot) return;
     state.captureLostAt = Date.now();
+    this.#inputs.pause(identity.sessionId, true);
     if (snapshot.captureState === 'active') {
       const paused = this.sessions.updateCaptureState(identity.sessionId, 'paused');
       if (paused) {
@@ -298,5 +321,6 @@ export class RealtimeGateway {
     for (const id of this.#states.keys()) this.#end(id, 'server_shutdown');
     for (const peer of this.#connections.peers) this.#close(peer, 1001);
     this.#states.clear();
+    this.#inputs.close();
   }
 }

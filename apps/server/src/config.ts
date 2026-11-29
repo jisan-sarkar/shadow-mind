@@ -23,6 +23,14 @@ const envSchema = z.object({
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   WS_ALLOWED_ORIGINS: z.string().max(4096).optional(),
   SHUTDOWN_TIMEOUT_MS: integerEnv(1000, 30000).default(10000),
+  AI_ENABLED: z.enum(['true', 'false']).default('false'),
+  AI_MEDIA_ENABLED: z.enum(['true', 'false']).default('false'),
+  AI_VISION_ENABLED: z.enum(['true', 'false']).default('false'),
+  AI_BASE_URL: z.string().max(2048).optional(),
+  AI_API_KEY: z.string().max(4096).optional(),
+  AI_LLM_MODEL: z.string().trim().min(1).max(128).optional(),
+  AI_STT_MODEL: z.string().trim().min(1).max(128).optional(),
+  AI_TIMEOUT_MS: integerEnv(1000, 60000).default(30000),
 });
 
 export function loadConfig(environment: NodeJS.ProcessEnv = process.env) {
@@ -39,7 +47,33 @@ export function loadConfig(environment: NodeJS.ProcessEnv = process.env) {
   if (origins.length > 32 || origins.some((origin) => !validOrigin(origin))) {
     throw new Error('Invalid server configuration: WS_ALLOWED_ORIGINS');
   }
+  const enabled = env.AI_ENABLED === 'true';
+  const media = env.AI_MEDIA_ENABLED === 'true';
+  const vision = env.AI_VISION_ENABLED === 'true';
+  if ((!enabled && (media || vision)) || (vision && !media)) {
+    throw new Error('Invalid server configuration: AI_ENABLED, AI_MEDIA_ENABLED, AI_VISION_ENABLED');
+  }
+  let ai: {
+    baseUrl: string; apiKey: string; llmModel: string; sttModel: string | null;
+    media: boolean; vision: boolean; timeoutMs: number;
+  } | null = null;
+  if (enabled) {
+    let url: URL;
+    try {
+      if (!env.AI_BASE_URL) throw new Error();
+      url = new URL(env.AI_BASE_URL);
+      if (url.username || url.password || url.search || url.hash ||
+        (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)))) throw new Error();
+    } catch { throw new Error('Invalid server configuration: AI_BASE_URL'); }
+    if (!env.AI_LLM_MODEL) throw new Error('Invalid server configuration: AI_LLM_MODEL');
+    if (url.protocol === 'https:' && !env.AI_API_KEY?.trim()) throw new Error('Invalid server configuration: AI_API_KEY');
+    ai = {
+      baseUrl: url.toString().replace(/\/+$/, ''), apiKey: env.AI_API_KEY ?? '', llmModel: env.AI_LLM_MODEL,
+      sttModel: env.AI_STT_MODEL ?? null, media, vision, timeoutMs: env.AI_TIMEOUT_MS,
+    };
+  }
   return {
+    ai,
     wsAllowedOrigins: [...new Set(origins)],
     host: env.HOST,
     port: env.PORT,

@@ -1,2 +1,25 @@
-// Authorized visual context — reserved for a later feature commit.
-export {};
+import sharp from 'sharp';
+import { LIMITS } from '@shadow-mind/shared';
+import type { VisualFrame } from '@shadow-mind/shared';
+import { AppError } from '../lib/errors.js';
+import type { ImageContext } from '../providers/types.js';
+
+export async function validateFrame(frame: VisualFrame): Promise<ImageContext> {
+  const bytes = Buffer.from(frame.data, 'base64');
+  if (!bytes.length || bytes.length > LIMITS.maxFrameBytes) throw new AppError('PAYLOAD_TOO_LARGE');
+  const jpeg = bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  const png = bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+  if (frame.mimeType === 'image/jpeg' ? !jpeg : !png) throw new AppError('INVALID_MESSAGE');
+  try {
+    const image = sharp(bytes, { limitInputPixels: 1280 * 720, failOn: 'warning', animated: false });
+    const meta = await image.metadata();
+    if (meta.format !== (jpeg ? 'jpeg' : 'png') || !meta.width || !meta.height || meta.width > 1280 || meta.height > 720 || (meta.pages ?? 1) !== 1) throw new AppError('INVALID_MESSAGE');
+    // Decode and re-encode; no metadata, arbitrary URLs or original bytes forwarded.
+    const encoded = await image.flatten({ background: '#ffffff' }).jpeg({ quality: 75 }).toBuffer();
+    if (encoded.length > LIMITS.maxFrameBytes) throw new AppError('PAYLOAD_TOO_LARGE');
+    return { mimeType: 'image/jpeg', data: encoded.toString('base64') };
+  } catch (error) {
+    if (error instanceof AppError) throw error;
+    throw new AppError('INVALID_MESSAGE');
+  } finally { bytes.fill(0); }
+}

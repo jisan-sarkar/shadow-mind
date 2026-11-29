@@ -1,3 +1,4 @@
+import { LIMITS, sessionSnapshotSchema } from '@shadow-mind/shared';
 import type { CaptureState, Role, SessionSnapshot } from '@shadow-mind/shared';
 import { AppError } from '../lib/errors.js';
 
@@ -84,6 +85,24 @@ export class SessionStore {
       record.snapshot.revision++;
     }
     return structuredClone(record.snapshot);
+  }
+
+  // Internal atomic state mutation: validate before replacing the authoritative state.
+  mutateSnapshot(id: string, now: number, apply: (snapshot: SessionSnapshot) => void): SessionSnapshot | null {
+    const record = this.#sessions.get(id);
+    const snapshot = this.snapshot(id, now);
+    if (!record || !snapshot) return null;
+    apply(snapshot);
+    snapshot.revision = record.snapshot.revision + 1;
+    // Keep the newest answer and transcript while preserving room for the envelope.
+    while (Buffer.byteLength(JSON.stringify(snapshot), 'utf8') > LIMITS.maxWireBytes - 4096) {
+      if (snapshot.transcripts.length > 1) snapshot.transcripts.shift();
+      else if (snapshot.answers.length > 1) snapshot.answers.shift();
+      else throw new AppError('BACKPRESSURE');
+    }
+    if (!sessionSnapshotSchema.safeParse(snapshot).success) throw new AppError('INTERNAL_ERROR');
+    record.snapshot = snapshot;
+    return structuredClone(snapshot);
   }
 
   consumePairing(digest: string, viewerDigest: string, now: number): SessionSnapshot | null {

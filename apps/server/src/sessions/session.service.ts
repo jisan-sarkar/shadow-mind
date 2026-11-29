@@ -98,6 +98,10 @@ export class SessionService {
     return this.#store.updateCaptureState(id, state, this.#now());
   }
 
+  mutateSnapshot(id: string, apply: (snapshot: SessionSnapshot) => void): SessionSnapshot | null {
+    return this.#store.mutateSnapshot(id, this.#now(), apply);
+  }
+
   terminate(id: string): void {
     this.#store.remove(id);
   }

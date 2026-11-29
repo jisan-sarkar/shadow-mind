@@ -5,6 +5,9 @@ import type { ServerConfig } from './config.js';
 import { registerErrorHandlers } from './lib/errors.js';
 import { createLoggerOptions } from './lib/logger.js';
 import { RealtimeGateway } from './realtime/gateway.js';
+import { CompatibleLanguageProvider } from './providers/llm.js';
+import { CompatibleSpeechProvider } from './providers/stt.js';
+import type { PipelineProviders } from './inputs/input-pipeline.js';
 import { registerHealth } from './routes/health.js';
 import { registerSessionRoutes } from './sessions/session.routes.js';
 import { SessionService } from './sessions/session.service.js';
@@ -18,7 +21,19 @@ declare module 'fastify' {
 // REST requests are small JSON contracts. WebSocket limits are separate.
 const HTTP_BODY_LIMIT = 16 * 1024;
 
-export function buildApp(config: ServerConfig = loadConfig()) {
+function configuredProviders(config: ServerConfig): PipelineProviders {
+  const ai = config.ai;
+  if (!ai) return { language: null, speech: null, media: false, vision: false };
+  const { baseUrl, apiKey, timeoutMs } = ai;
+  const settings = { baseUrl, apiKey, timeoutMs };
+  return {
+    language: new CompatibleLanguageProvider({ ...settings, model: ai.llmModel }),
+    speech: ai.media && ai.sttModel ? new CompatibleSpeechProvider({ ...settings, model: ai.sttModel }) : null,
+    media: ai.media, vision: ai.vision,
+  };
+}
+
+export function buildApp(config: ServerConfig = loadConfig(), providers = configuredProviders(config)) {
   const app = Fastify({
     logger: createLoggerOptions(config.logLevel),
     disableRequestLogging: true,
@@ -39,7 +54,7 @@ export function buildApp(config: ServerConfig = loadConfig()) {
   registerErrorHandlers(app);
   const sessions = new SessionService();
   app.decorate('sessions', sessions);
-  new RealtimeGateway(sessions, config.wsAllowedOrigins).register(app);
+  new RealtimeGateway(sessions, config.wsAllowedOrigins, providers).register(app);
   app.register(async (scope) => {
     registerHealth(scope);
     registerSessionRoutes(scope, sessions);

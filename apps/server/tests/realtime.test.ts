@@ -7,6 +7,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import WebSocket from 'ws';
 import { buildApp } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
+import type { PipelineProviders } from '../src/inputs/input-pipeline.js';
+import { MockLanguageProvider } from './mocks/llm.js';
 
 const origin = 'http://localhost:5173';
 const version = PROTOCOL_VERSION;
@@ -48,8 +50,8 @@ describe('realtime gateway', () => {
   let address: string;
   const sockets: WebSocket[] = [];
 
-  async function start() {
-    const server = buildApp(loadConfig({ NODE_ENV: 'test', LOG_LEVEL: 'silent' }));
+  async function start(providers?: PipelineProviders) {
+    const server = buildApp(loadConfig({ NODE_ENV: 'test', LOG_LEVEL: 'silent' }), providers);
     app = server;
     address = (await server.listen({ host: '127.0.0.1', port: 0 })).replace(/^http/, 'ws');
     return server;
@@ -63,8 +65,8 @@ describe('realtime gateway', () => {
     return client;
   }
 
-  async function pair() {
-    const server = await start();
+  async function pair(providers?: PipelineProviders) {
+    const server = await start(providers);
     const created = server.sessions.create(true);
     const viewer = server.sessions.pair(created.pairingCode);
     const captureClient = await connect();
@@ -176,6 +178,23 @@ describe('realtime gateway', () => {
     expect(await captureClient.next()).toMatchObject({ type: 'error', error: { code: 'INVALID_STATE' } });
     viewerClient.send({ ...request(), type: 'input.manual', text: 'Synthetic practice input' });
     expect(await viewerClient.next()).toMatchObject({ type: 'error', error: { code: 'PROVIDER_UNAVAILABLE' } });
+  });
+
+  it('streams an explicit manual practice request and synchronizes its answer', async () => {
+    const language = new MockLanguageProvider();
+    const { viewerClient } = await pair({ language, speech: null, media: false, vision: false });
+    const message = { ...request(), type: 'input.manual' as const, text: 'Synthetic practice request' };
+    viewerClient.send(message);
+    expect(await viewerClient.next()).toMatchObject({ type: 'ack', requestId: message.requestId });
+    expect(await viewerClient.next()).toMatchObject({ type: 'assistant.started', revision: 1 });
+    expect(await viewerClient.next()).toMatchObject({ type: 'assistant.delta', revision: 2 });
+    expect(await viewerClient.next()).toMatchObject({ type: 'assistant.delta', revision: 3 });
+    expect(await viewerClient.next()).toMatchObject({ type: 'assistant.finished', revision: 4, status: 'completed' });
+    viewerClient.send(message);
+    expect(await viewerClient.next()).toMatchObject({ type: 'ack', requestId: message.requestId });
+    viewerClient.send({ ...request(), type: 'session.sync' });
+    expect(await viewerClient.next()).toMatchObject({ type: 'session.snapshot', snapshot: { revision: 4, answers: [{ text: 'Synthetic feedback.', status: 'completed' }] } });
+    expect(language.calls).toHaveLength(1);
   });
 
   it('ends both roles and invalidates their credentials', async () => {
