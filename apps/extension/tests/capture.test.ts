@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { audioChunk, pcm16 } from '../capture/audio-processor';
 import { allowedTab } from '../capture/tab-capture';
+import { CaptureManager } from '../capture/capture-manager';
 import { audioChunkSchema, LIMITS } from '@shadow-mind/shared';
 
 describe('authorized media utilities', () => {
@@ -21,5 +22,40 @@ describe('authorized media utilities', () => {
   it('rejects empty and oversized chunks', () => {
     expect(() => audioChunk(new Float32Array(0), 0)).toThrow();
     expect(() => audioChunk(new Float32Array(3201), 0)).toThrow();
+  });
+});
+
+describe('capture resource cleanup', () => {
+  it('releases media even if audio graph disconnection throws', async () => {
+    const stop = vi.fn();
+    const close = vi.fn(async () => {});
+    const portClose = vi.fn();
+    const track = { readyState: 'live', stop, addEventListener: vi.fn() };
+    vi.stubGlobal('navigator', { mediaDevices: { getUserMedia: async () => ({ getTracks: () => [track] }) } });
+    vi.stubGlobal('chrome', { runtime: { getURL: (path: string) => path } });
+    vi.stubGlobal('AudioContext', class {
+      sampleRate = LIMITS.audioSampleRate;
+      state = 'running';
+      destination = {};
+      audioWorklet = { addModule: async () => {} };
+      createMediaStreamSource() { return { connect: vi.fn() }; }
+      resume = async () => {};
+      close = close;
+    });
+    vi.stubGlobal('AudioWorkletNode', class {
+      port = { onmessage: null, close: portClose };
+      connect = vi.fn();
+      disconnect() { throw new Error('Already disconnected'); }
+    });
+    const manager = new CaptureManager();
+    try {
+      await manager.start('synthetic-stream', async () => {}, () => {});
+      expect(() => manager.stop()).not.toThrow();
+      expect(stop).toHaveBeenCalledOnce();
+      expect(portClose).toHaveBeenCalledOnce();
+      expect(close).toHaveBeenCalledOnce();
+      manager.stop();
+      expect(stop).toHaveBeenCalledOnce();
+    } finally { manager.stop(); vi.unstubAllGlobals(); }
   });
 });

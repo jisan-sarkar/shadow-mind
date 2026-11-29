@@ -15,7 +15,7 @@
     "format:check": "prettier --check .",
     "typecheck": "pnpm --filter @shadow-mind/shared build && pnpm -r run typecheck",
     "test": "pnpm --filter @shadow-mind/shared build && pnpm -r run test",
-    "test:e2e": "playwright test",
+    "test:e2e": "pnpm --filter @shadow-mind/shared build && playwright test",
     "dev:shared": "pnpm --filter @shadow-mind/shared dev",
     "dev:server": "pnpm --filter @shadow-mind/shared build && pnpm --filter @shadow-mind/server dev",
     "dev:web": "pnpm --filter @shadow-mind/shared build && pnpm --filter @shadow-mind/web dev",

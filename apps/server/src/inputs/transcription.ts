@@ -23,16 +23,16 @@ export class AudioSegment {
   #last = -1;
   push(chunk: AudioChunk): Buffer | null {
     const pcm = Buffer.from(chunk.data, 'base64');
-    if (pcm.length === 0 || pcm.length > LIMITS.maxAudioChunkBytes || pcm.length % 2 !== 0) throw new AppError('INVALID_MESSAGE');
-    if (chunk.sequence <= this.#last) throw new AppError('INVALID_MESSAGE');
+    if (pcm.length === 0 || pcm.length > LIMITS.maxAudioChunkBytes || pcm.length % 2 !== 0) { pcm.fill(0); throw new AppError('INVALID_MESSAGE'); }
+    if (chunk.sequence <= this.#last) { pcm.fill(0); throw new AppError('INVALID_MESSAGE'); }
     // Gaps discard partial audio rather than fabricating contiguous speech.
     if (chunk.sequence !== this.#last + 1) this.clear(false);
     this.#last = chunk.sequence;
     if (this.#size + pcm.length > SEGMENT_BYTES) this.clear(false);
     this.#parts.push(pcm); this.#size += pcm.length;
     if (this.#size < SEGMENT_BYTES) return null;
-    const wav = pcmToWav(Buffer.concat(this.#parts)); this.clear(false);
-    return wav;
+    const combined = Buffer.concat(this.#parts);
+    try { return pcmToWav(combined); } finally { combined.fill(0); this.clear(false); }
   }
   clear(resetSequence = true): void {
     for (const part of this.#parts) part.fill(0);

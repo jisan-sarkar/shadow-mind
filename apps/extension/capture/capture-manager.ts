@@ -36,15 +36,21 @@ export class CaptureManager {
       };
       for (const track of stream.getTracks()) track.addEventListener('ended', () => { if (epoch === this.#epoch) { this.stop(); failed(); } }, { once: true });
       await context.resume();
-      if (epoch !== this.#epoch || context.state !== 'running') throw new Error('Capture unavailable');
+      if (epoch !== this.#epoch || context.state !== 'running' || stream.getTracks().some((track) => track.readyState !== 'live')) throw new Error('Capture unavailable');
     } catch { if (epoch === this.#epoch) this.stop(); throw new Error('Audio capture failed'); }
   }
   stop(): void {
     this.#epoch++;
-    if (this.#worklet) { this.#worklet.port.onmessage = null; this.#worklet.disconnect(); this.#worklet.port.close(); }
-    this.#worklet = null;
-    stopStream(this.#stream); this.#stream = null;
-    if (this.#context && this.#context.state !== 'closed') void this.#context.close().catch(() => {});
-    this.#context = null;
+    const worklet = this.#worklet; this.#worklet = null;
+    const stream = this.#stream; this.#stream = null;
+    const context = this.#context; this.#context = null;
+    // Release tracks first, even when audio graph cleanup fails.
+    stopStream(stream);
+    if (worklet) {
+      worklet.port.onmessage = null;
+      try { worklet.disconnect(); } catch { /* Already disconnected. */ }
+      worklet.port.close();
+    }
+    if (context && context.state !== 'closed') void context.close().catch(() => {});
   }
 }

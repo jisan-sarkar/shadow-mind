@@ -21,13 +21,17 @@ export async function* decodeCompletion(response: Response): AsyncGenerator<stri
       if (line.startsWith('data:')) data.push(line.slice(5).replace(/^ /, ''));
       if (line !== '' || data.length === 0) continue;
       const record = data.join('\n'); data = [];
+      if (record.length > 64 * 1024) throw new AppError('PROVIDER_UNAVAILABLE');
       if (record === '[DONE]') {
         if (!completed) throw new AppError('PROVIDER_UNAVAILABLE');
         return;
       }
-      const parsed = chunkSchema.safeParse(JSON.parse(record));
+      let payload: unknown;
+      try { payload = JSON.parse(record) as unknown; } catch { throw new AppError('PROVIDER_UNAVAILABLE'); }
+      const parsed = chunkSchema.safeParse(payload);
       if (!parsed.success) throw new AppError('PROVIDER_UNAVAILABLE');
       const choice = parsed.data.choices[0];
+      if (completed && choice) throw new AppError('PROVIDER_UNAVAILABLE');
       if (choice?.delta.content) yield choice.delta.content;
       if (choice?.finish_reason === 'stop' || choice?.finish_reason === 'length') completed = true;
       else if (choice?.finish_reason) throw new AppError('PROVIDER_UNAVAILABLE');

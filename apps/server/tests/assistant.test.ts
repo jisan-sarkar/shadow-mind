@@ -36,6 +36,17 @@ describe('provider configuration and streaming', () => {
   it('rejects truncated provider responses', async () => {
     await expect(collect(new Response('data: {"choices":[{"delta":{"content":"partial"}}]}\n\n'))).rejects.toThrow('PROVIDER_UNAVAILABLE');
   });
+  it('rejects malformed JSON and content after a terminal SSE choice', async () => {
+    await expect(collect(new Response('data: {bad json}\n\n'))).rejects.toThrow('PROVIDER_UNAVAILABLE');
+    const terminal = 'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\n';
+    const late = 'data: {"choices":[{"delta":{"content":"late"}}]}\n\n';
+    await expect(collect(new Response(terminal + late + 'data: [DONE]\n\n'))).rejects.toThrow('PROVIDER_UNAVAILABLE');
+  });
+  it('accepts an empty usage choice after the terminal choice', async () => {
+    const body = 'data: {"choices":[{"delta":{"content":"Synthetic"},"finish_reason":"stop"}]}\n\n' +
+      'data: {"choices":[],"usage":{}}\n\ndata: [DONE]\n\n';
+    expect(await collect(new Response(body))).toBe('Synthetic');
+  });
   it('streams revisioned answer updates and persists terminal state', async () => {
     const { assistant, sessions, id, events, input } = fixture();
     assistant.start(id, 'Practice', 'manual', input);

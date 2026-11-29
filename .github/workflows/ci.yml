@@ -32,7 +32,7 @@ jobs:
         env:
           TARGET_BRANCH: ${{ github.base_ref || github.ref_name }}
         run: |
-          echo '::warning::No lockfile: dependency installation, type checking, builds, lint, formatting and tests are not run.'
+          echo '::warning::No lockfile: dependency installation, type checking, builds, lint, formatting, unit and browser tests are not run.'
           if [ "$TARGET_BRANCH" = main ]; then
             echo '::error::A reviewed lockfile is required for main.'
             exit 1
@@ -58,4 +58,10 @@ jobs:
       - name: Check formatting
         if: hashFiles('pnpm-lock.yaml') != ''
         run: pnpm format:check
-      # Browser E2E and Docker smoke checks follow implementation and local validation.
+      - name: Install Chromium for browser tests
+        if: hashFiles('pnpm-lock.yaml') != ''
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Synthetic browser integration tests
+        if: hashFiles('pnpm-lock.yaml') != ''
+        run: pnpm test:e2e
+      # Docker smoke checks follow local container validation.

@@ -58,11 +58,18 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     if (client.current !== socket || current.current.syncing) return;
     patch({ syncing: true });
     try {
-      const event = await socket.request({ type: 'session.sync' });
-      if (client.current !== socket) return;
-      if (event.type !== 'session.snapshot' || event.snapshot.sessionId !== credential.current?.sessionId || event.snapshot.revision < syncTarget.current) throw new Error('Stale snapshot');
-      patch({ snapshot: event.snapshot, syncing: false });
-      syncTarget.current = 0;
+      // A broadcast may advance the target while a snapshot is in flight.
+      // Retry boundedly, never roll back the visible revision or replay inputs.
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const event = await socket.request({ type: 'session.sync' });
+        if (client.current !== socket) return;
+        if (event.type !== 'session.snapshot' || event.snapshot.sessionId !== credential.current?.sessionId || event.snapshot.expiresAt <= Date.now()) throw new Error('Invalid snapshot');
+        if (event.snapshot.revision < Math.max(syncTarget.current, current.current.snapshot?.revision ?? 0)) continue;
+        patch({ snapshot: event.snapshot, syncing: false });
+        syncTarget.current = 0;
+        return;
+      }
+      throw new Error('Stale snapshot');
     } catch { disconnected(socket); }
   };
   const receive = (socket: RealtimeClient, event: ServerEvent) => {
@@ -71,7 +78,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     if (event.type === 'error') { patch({ notice: friendly(new Error(event.error.code)) }); return; }
     if (!('revision' in event)) return;
     const snapshot = current.current.snapshot;
-    if (!snapshot) return;
+    if (!snapshot) { syncTarget.current = Math.max(syncTarget.current, event.revision); return; }
     if (current.current.syncing) { syncTarget.current = Math.max(syncTarget.current, event.revision); return; }
     const result = applyUpdate(snapshot, event);
     if (result.kind === 'gap') { syncTarget.current = event.revision; void synchronize(socket); }
@@ -89,6 +96,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       if (client.current !== socket) return;
       if (event.snapshot.sessionId !== issued.sessionId || event.snapshot.expiresAt <= Date.now()) { finish('Session unavailable.'); return; }
       patch({ phase: 'ready', snapshot: event.snapshot });
+      if (syncTarget.current > event.snapshot.revision) void synchronize(socket);
+      else syncTarget.current = 0;
     } catch (error) {
       if (client.current !== socket) return;
       if (error instanceof Error && error.message === 'UNAUTHENTICATED') finish('Session expired or ended. Create a new session.');

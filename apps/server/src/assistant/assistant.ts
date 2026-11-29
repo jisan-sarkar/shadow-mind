@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { LIMITS, PROTOCOL_VERSION } from '@shadow-mind/shared';
-import type { Answer, ServerEvent, SessionSnapshot } from '@shadow-mind/shared';
+import type { ServerEvent, SessionSnapshot } from '@shadow-mind/shared';
 import { AppError } from '../lib/errors.js';
 import type { LanguageProvider, GenerationInput } from '../providers/types.js';
 import type { SessionService } from '../sessions/session.service.js';
@@ -19,7 +19,7 @@ export class Assistant {
     if (!this.provider) throw new AppError('PROVIDER_UNAVAILABLE');
     if (this.#jobs.has(id) || this.#running >= 4) throw new AppError('BACKPRESSURE');
     const job: Job = { answerId: randomUUID(), controller: new AbortController(), origin };
-    const answer: Answer = { id: job.answerId, question, text: '', status: 'streaming', timestamp: Date.now() };
+    const answer: Extract<ServerEvent, { type: 'assistant.started' }>['answer'] = { id: job.answerId, question, text: '', status: 'streaming', timestamp: Date.now() };
     this.#jobs.set(id, job); this.#running++;
     // Defer publication so the gateway can acknowledge accepted work first.
     queueMicrotask(() => { void this.#run(id, job, answer, prepare).catch(() => {}); });
