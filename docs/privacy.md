@@ -1,6 +1,6 @@
 # Privacy
 
-Pairing, credential revocation and viewer storage behavior have been exercised with synthetic sessions. Native media behavior and provider retention still require review.
+Pairing, credential revocation and viewer storage behavior have been exercised with synthetic sessions. See [GroqCloud](groqcloud.md) for its documented inference retention and the organization settings to confirm before processing participant data.
 
 Only process media for disclosed, authorized sessions with appropriate participant consent. Respect browser and platform capture restrictions and assessment rules. Provide visible start, pause and stop controls, release capture resources at termination, and avoid retaining raw recordings or sensitive transcript logs by default.
 

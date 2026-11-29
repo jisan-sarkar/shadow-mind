@@ -1,6 +1,7 @@
 # Local system integration
 
 See [validation](validation.md) for the loopback Compose, Chrome and provider-adapter results.
+See [GroqCloud setup and validation](groqcloud.md) for the approved provider configuration and live results.
 
 ## Choose one local mode
 
