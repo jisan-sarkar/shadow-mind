@@ -40,15 +40,20 @@ export class RequestLimiter {
   }
 }
 
-function guard(limiter: RequestLimiter) {
+function guard(limiter: RequestLimiter, origins: readonly string[]) {
   return async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
     const retryAfter = limiter.take(request.ip);
     if (retryAfter !== null) {
       reply.header('retry-after', String(retryAfter));
       throw new AppError('RATE_LIMITED');
     }
-    // Do not accept form/simple-content requests. No cookie-based credentials or
-    // permissive CORS; authorized cross-origin extension access is future work.
+    // Browser Origin must agree with the exact configured allowlist. Native clients
+    // may omit Origin; this is defense in depth, not credential authentication.
+    const origin = request.headers.origin;
+    if (origin !== undefined && (typeof origin !== 'string' || !origins.includes(origin))) {
+      throw new AppError('FORBIDDEN');
+    }
+    // Reject simple-content requests; no cookies or permissive CORS.
     const mediaType = request.headers['content-type']?.split(';', 1)[0]?.trim().toLowerCase();
     if (mediaType !== 'application/json') throw new AppError('INVALID_MESSAGE');
   };
@@ -60,18 +65,18 @@ function checkVersion(body: unknown): void {
   }
 }
 
-export function registerSessionRoutes(app: FastifyInstance, sessions: SessionService): void {
+export function registerSessionRoutes(app: FastifyInstance, sessions: SessionService, origins: readonly string[]): void {
   const createLimit = new RequestLimiter(10, 60);
   const pairLimit = new RequestLimiter(20, 120);
 
-  app.post(API_PATHS.sessions, { onRequest: guard(createLimit) }, async (request, reply) => {
+  app.post(API_PATHS.sessions, { onRequest: guard(createLimit, origins) }, async (request, reply) => {
     checkVersion(request.body);
     const parsed = createSessionRequestSchema.safeParse(request.body);
     if (!parsed.success) throw new AppError('INVALID_MESSAGE');
     return reply.code(201).send(sessions.create(parsed.data.authorizedUse));
   });
 
-  app.post(API_PATHS.pair, { onRequest: guard(pairLimit) }, async (request, reply) => {
+  app.post(API_PATHS.pair, { onRequest: guard(pairLimit, origins) }, async (request, reply) => {
     checkVersion(request.body);
     const parsed = pairSessionRequestSchema.safeParse(request.body);
     if (!parsed.success) throw new AppError('INVALID_MESSAGE');

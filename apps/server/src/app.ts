@@ -57,7 +57,7 @@ export function buildApp(config: ServerConfig = loadConfig(), providers = config
   new RealtimeGateway(sessions, config.wsAllowedOrigins, providers).register(app);
   app.register(async (scope) => {
     registerHealth(scope);
-    registerSessionRoutes(scope, sessions);
+    registerSessionRoutes(scope, sessions, config.wsAllowedOrigins);
   });
 
   let sweepTimer: ReturnType<typeof setInterval> | undefined;

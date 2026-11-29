@@ -26,6 +26,17 @@ describe('pairing', () => {
     await expect(pairSession('bad', new AbortController().signal)).rejects.toThrow();
     expect(fetcher).not.toHaveBeenCalled();
   });
+  it('propagates cancellation to the pending pairing fetch', async () => {
+    const controller = new AbortController();
+    const fetcher = vi.fn((_url: string, options: RequestInit) => new Promise((_resolve, reject) => {
+      options.signal?.addEventListener('abort', () => reject(new Error('Aborted')), { once: true });
+    }));
+    vi.stubGlobal('fetch', fetcher);
+    const pending = pairSession('ABCDEFGH', controller.signal);
+    controller.abort();
+    await expect(pending).rejects.toThrow('Aborted');
+    expect(fetcher).toHaveBeenCalledOnce();
+  });
   it('uses the same-origin pairing route and rejects invalid credentials', async () => {
     const fetcher = vi.fn(async () => ({ ok: true, json: async () => ({ token: 'bad' }) })); vi.stubGlobal('fetch', fetcher);
     await expect(pairSession('ABCDEFGH', new AbortController().signal)).rejects.toThrow();

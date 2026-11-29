@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { initialStatus, mayCapture } from '../session/session-state';
+import { localServerUrl } from '../lib/api';
 
 describe('capture gating', () => {
   const ready = { ...initialStatus(true), phase: 'ready' as const, expiresAt: 2000, tabId: 1 };
@@ -11,4 +12,10 @@ describe('capture gating', () => {
   it('rejects expired sessions', () => { expect(mayCapture(ready, 2000)).toBe(false); });
   it('permits a valid explicitly enabled session', () => { expect(mayCapture(ready, 1000)).toBe(true); });
   it('defaults to no session or credential', () => { expect(initialStatus()).toMatchObject({ phase: 'idle', mediaEnabled: false, pairingCode: null, tabId: null }); });
+});
+
+describe('local integration endpoint', () => {
+  it('defaults to the direct development backend', () => { expect(localServerUrl()).toBe('http://127.0.0.1:3000'); });
+  it('supports the Compose gateway', () => { expect(localServerUrl('8080')).toBe('http://127.0.0.1:8080'); });
+  it.each(['', '80', '3000/path', 'https://untrusted.example', 3000])('rejects unsupported port %j', (port) => { expect(() => localServerUrl(port)).toThrow('Invalid VITE_SERVER_PORT'); });
 });

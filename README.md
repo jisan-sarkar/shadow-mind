@@ -1,25 +1,20 @@
 # Shadow Mind
 
-A planned TypeScript monorepo for real-time AI assistance in mock interviews, accessibility workflows, and sessions where assistance and media capture are authorized.
+A TypeScript monorepo for mock interviews, accessibility workflows and explicitly authorized AI-assisted practice. Only use with appropriate participant consent and where capture and assistance are permitted.
 
-## Planned workspace
+## Workspace
 
 | Path | Responsibility |
 | --- | --- |
-| `apps/extension` | Authorized browser input collection and session controls |
-| `apps/server` | Session management and AI processing |
-| `apps/web` | Responsive companion interface |
-| `packages/shared` | Shared contracts and validation |
+| `apps/extension` | Authorized browser-tab input collection and session controls |
+| `apps/server` | Session credentials, WebSocket state and opt-in AI processing |
+| `apps/web` | Responsive companion viewer and explicit practice requests |
+| `packages/shared` | Shared protocol, contracts and runtime validation |
 
 ## Development status
 
-Initial monorepo scaffolding. Applications and feature implementations will be added in subsequent commits. No working assistant or media capture functionality is provided yet.
+Initial source implementations are integrated; the MVP is **not yet runtime-validated or release-ready**. Provider selection, a real dependency lockfile, browser tests, builds, functional checks and deployment hardening remain pending. AI and media collection are off by default. No automatic answer generation from audio or captions, microphone capture, or continuous video recording.
 
-## Toolchain
+Use Node.js 24 and the pinned pnpm version. See [development](docs/development.md) and [integration](docs/integration.md) for the direct and Compose setup. [Architecture](docs/architecture.md), [protocol](docs/protocol.md), [extension](docs/extension.md), [web](docs/web.md) and [privacy](docs/privacy.md) describe the current source design.
 
-- Node.js 24
-- pnpm 10
-- TypeScript
-- ESLint and Prettier
-
-Use `dev` for development and `main` for stable releases.
+Use `dev` for development and `main` for stable releases. Do not expose this local MVP publicly.

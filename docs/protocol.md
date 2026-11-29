@@ -1,6 +1,6 @@
 # Protocol v1
 
-Status: shared schemas, backend, WebSocket transport, browser-extension and input/assistant modules implemented in source. Full compilation, browser validation and provider connectivity remain pending; companion UI and system integration are not implemented.
+Status: shared schemas, backend, transport, extension, input/assistant modules and companion UI integrated in source. Full compilation, browser validation and provider connectivity remain pending.
 
 All applications import the public `@shadow-mind/shared` package. Its Zod schemas are the source of truth for message shape and inferred TypeScript types. The protocol supports mock interviews, accessibility and disclosed, permitted assistance with appropriate participant consent. Acknowledging authorized use is not proof of consent. No microphone capture or restriction bypass is included.
 
@@ -22,7 +22,7 @@ The server maintains at most 100 active sessions in memory. The creation endpoin
 
 Capture and viewer tokens are stored as SHA-256 digests. Pairing codes are stored as HMAC-SHA-256 digests using a random process-local key. Code lookup and consumption are synchronous, with no asynchronous gap; replay, expiry and unknown codes return the same `PAIRING_UNAVAILABLE` error for well-formed codes. Sessions begin idle. Expiry is checked on access and swept every 30 seconds; shutdown clears the session store. Ending a session invalidates both credentials and removes state. A restarted server cannot recover sessions.
 
-Creation is limited to 10 attempts per remote IP and 60 globally per minute; pairing is limited to 20 per IP and 120 globally per minute. The fixed-window limits include invalid attempts, bound limiter storage and return `RATE_LIMITED` with `Retry-After`. Proxy trust remains disabled, so a reverse proxy may aggregate clients under one address. A trusted-proxy and origin policy, WebSocket connection limits, disconnect cleanup, authorization checks on every event and per-event throttling must be implemented before remote use. These limits are conservative initial defaults, not a production abuse-prevention guarantee.
+Creation is limited to 10 attempts per remote IP and 60 globally per minute; pairing is limited to 20 per IP and 120 globally per minute. The fixed-window limits include invalid attempts, bound limiter storage and return `RATE_LIMITED` with `Retry-After`. Proxy trust remains disabled, so a reverse proxy may aggregate clients under one address. REST requests carrying an Origin header must match the same exact allowlist as WebSocket upgrades; native clients may omit Origin and are still rate-limited. WebSocket limits and lifecycle checks are implemented in source. Trusted-proxy configuration and deployment validation remain required before remote use. These limits are conservative initial defaults, not a production abuse-prevention guarantee.
 
 ## WebSocket transport
 

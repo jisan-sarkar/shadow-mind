@@ -25,9 +25,12 @@ export class CaptureManager {
       source.connect(context.destination); source.connect(worklet); worklet.connect(context.destination);
       let sequence = 0; let sending = false;
       worklet.port.onmessage = (event) => {
-        if (epoch !== this.#epoch || sending || !(event.data instanceof Float32Array)) return;
+        if (epoch !== this.#epoch || !(event.data instanceof Float32Array)) return;
+        // Account for every produced chunk so the backend observes dropped audio as a gap.
+        const chunkSequence = sequence++;
+        if (sending) return;
         sending = true;
-        void Promise.resolve().then(() => submit(audioChunk(event.data as Float32Array, sequence++)))
+        void Promise.resolve().then(() => submit(audioChunk(event.data as Float32Array, chunkSequence)))
           .catch(() => { if (epoch === this.#epoch) { this.stop(); failed(); } })
           .finally(() => { sending = false; });
       };

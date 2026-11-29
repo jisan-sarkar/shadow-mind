@@ -1,8 +1,15 @@
 import { API_PATHS, PROTOCOL_VERSION, createSessionResponseSchema } from '@shadow-mind/shared';
 
-// Loopback-only until deployment configuration and TLS are reviewed.
-export const SERVER_URL = 'http://127.0.0.1:3000';
-export const SOCKET_URL = `ws://127.0.0.1:3000${API_PATHS.websocket}`;
+// Only the two documented loopback entry points are accepted. No arbitrary remote URL.
+export function localServerUrl(port: unknown = '3000'): string {
+  if (port !== '3000' && port !== '8080') throw new Error('Invalid VITE_SERVER_PORT');
+  return `http://127.0.0.1:${port}`;
+}
+
+export const SERVER_URL = localServerUrl(import.meta.env.VITE_SERVER_PORT);
+const socketUrl = new URL(API_PATHS.websocket, SERVER_URL);
+socketUrl.protocol = 'ws:';
+export const SOCKET_URL = socketUrl.toString();
 
 export async function createSession(signal: AbortSignal) {
   const response = await fetch(`${SERVER_URL}${API_PATHS.sessions}`, {

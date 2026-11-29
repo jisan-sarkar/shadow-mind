@@ -84,6 +84,27 @@ describe('session REST routes', () => {
     expect(app.sessions.size).toBe(0);
   });
 
+  it('rejects untrusted browser origins and accepts configured origins on both routes', async () => {
+    const origin = 'http://127.0.0.1:8080';
+    const extensionOrigin = `chrome-extension://${'a'.repeat(32)}`;
+    const app = buildApp(loadConfig({ NODE_ENV: 'test', LOG_LEVEL: 'silent', WS_ALLOWED_ORIGINS: `${origin},${extensionOrigin}` }));
+    try {
+      const create = { method: 'POST' as const, url: API_PATHS.sessions, payload: { version: 1, authorizedUse: true } };
+      for (const blocked of ['https://untrusted.example', 'null', 'http://127.0.0.1:9999']) {
+        const response = await app.inject({ ...create, headers: { origin: blocked } });
+        expect(response.statusCode).toBe(403);
+        expect(response.json().error.code).toBe('FORBIDDEN');
+      }
+      expect(app.sessions.size).toBe(0);
+      const allowed = await app.inject({ ...create, headers: { origin: extensionOrigin } });
+      expect(allowed.statusCode).toBe(201);
+      const capture = createSessionResponseSchema.parse(allowed.json());
+      const pair = { method: 'POST' as const, url: API_PATHS.pair, payload: { version: 1, pairingCode: capture.pairingCode } };
+      expect((await app.inject({ ...pair, headers: { origin: 'https://untrusted.example' } })).statusCode).toBe(403);
+      expect((await app.inject({ ...pair, headers: { origin } })).statusCode).toBe(200);
+    } finally { await app.close(); }
+  });
+
   it('rejects unsupported versions, unknown fields, missing consent and non-JSON bodies', async () => {
     const app = buildApp(testConfig);
     try {

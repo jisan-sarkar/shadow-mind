@@ -1,4 +1,4 @@
-name: Scaffold checks
+name: Workspace checks
 
 on:
   push:
@@ -10,8 +10,9 @@ permissions:
   contents: read
 
 jobs:
-  manifests:
+  checks:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -26,4 +27,35 @@ jobs:
               console.log(`Validated ${path}`);
             }
           '
-      # Dependency installation, builds and functional test gates follow lockfile validation.
+      - name: Report missing lockfile
+        if: hashFiles('pnpm-lock.yaml') == ''
+        env:
+          TARGET_BRANCH: ${{ github.base_ref || github.ref_name }}
+        run: |
+          echo '::warning::No lockfile: dependency installation, type checking, builds, lint, formatting and tests are not run.'
+          if [ "$TARGET_BRANCH" = main ]; then
+            echo '::error::A reviewed lockfile is required for main.'
+            exit 1
+          fi
+      - name: Install pinned dependencies
+        if: hashFiles('pnpm-lock.yaml') != ''
+        run: |
+          corepack enable
+          pnpm --version
+          pnpm install --frozen-lockfile
+      - name: Type check
+        if: hashFiles('pnpm-lock.yaml') != ''
+        run: pnpm typecheck
+      - name: Build workspace
+        if: hashFiles('pnpm-lock.yaml') != ''
+        run: pnpm build
+      - name: Unit and component tests
+        if: hashFiles('pnpm-lock.yaml') != ''
+        run: pnpm test
+      - name: Lint
+        if: hashFiles('pnpm-lock.yaml') != ''
+        run: pnpm lint
+      - name: Check formatting
+        if: hashFiles('pnpm-lock.yaml') != ''
+        run: pnpm format:check
+      # Browser E2E and Docker smoke checks follow implementation and local validation.
