@@ -201,7 +201,7 @@ export class InputPipeline {
           final: true,
           timestamp: Date.now(),
         });
-    } catch {
+    } catch (error) {
       // Provider failures expose only the stable code; no transcripts or provider details.
       if (
         !controller.signal.aborted &&
@@ -211,7 +211,13 @@ export class InputPipeline {
         this.publish(id, {
           version: PROTOCOL_VERSION,
           type: 'error',
-          error: { code: 'PROVIDER_UNAVAILABLE', retryable: true },
+          error: {
+            code:
+              error instanceof AppError && error.code === 'RATE_LIMITED'
+                ? 'RATE_LIMITED'
+                : 'PROVIDER_UNAVAILABLE',
+            retryable: true,
+          },
         });
       }
     } finally {

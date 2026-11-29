@@ -9,14 +9,15 @@ import { InputPipeline } from '../src/inputs/input-pipeline.js';
 import { SessionService } from '../src/sessions/session.service.js';
 import { MockSpeechProvider } from './mocks/stt.js';
 import { MockLanguageProvider } from './mocks/llm.js';
+import { AppError } from '../src/lib/errors.js';
 
 const envelope = () => ({ version: PROTOCOL_VERSION, requestId: randomUUID() });
-const chunk = (sequence: number) => ({
+const chunk = (sequence: number, fill = 1) => ({
   format: 'pcm_s16le' as const,
   sampleRate: LIMITS.audioSampleRate,
   channels: 1 as const,
   sequence,
-  data: Buffer.alloc(6400).toString('base64'),
+  data: Buffer.alloc(6400, fill).toString('base64'),
 });
 function setup(media = true) {
   const sessions = new SessionService();
@@ -54,6 +55,19 @@ describe('bounded input handling', () => {
     const segment = new AudioSegment();
     for (let i = 0; i < 19; i++) segment.push(chunk(i));
     expect(segment.push(chunk(21))).toBeNull();
+  });
+  it('skips digital silence and still transcribes the next complete segment', async () => {
+    const { pipeline, id, sessions, speech } = setup();
+    for (let i = 0; i < 20; i++)
+      pipeline.handle(id, { ...envelope(), type: 'input.audio', chunk: chunk(i, 0) });
+    await new Promise<void>((resolve) => queueMicrotask(resolve));
+    expect(speech.calls).toBe(0);
+    expect(sessions.snapshotById(id)?.transcripts).toEqual([]);
+    for (let i = 20; i < 40; i++)
+      pipeline.handle(id, { ...envelope(), type: 'input.audio', chunk: chunk(i) });
+    await vi.waitFor(() => expect(speech.calls).toBe(1));
+    pipeline.close();
+    sessions.close();
   });
   it('rejects a false image signature', async () => {
     await expect(validateFrame({ mimeType: 'image/jpeg', data: 'AAAA' })).rejects.toThrow(
@@ -137,6 +151,24 @@ describe('bounded input handling', () => {
     sessions.updateCaptureState(id, 'paused');
     await new Promise<void>((resolve) => queueMicrotask(resolve));
     expect(speech.calls).toBe(0);
+    expect(sessions.snapshotById(id)?.transcripts).toEqual([]);
+    pipeline.close();
+    sessions.close();
+  });
+  it('reports a transcription rate limit without publishing a transcript', async () => {
+    const { pipeline, id, sessions, speech, events } = setup();
+    vi.spyOn(speech, 'transcribe').mockRejectedValue(new AppError('RATE_LIMITED'));
+    for (let i = 0; i < 20; i++)
+      pipeline.handle(id, { ...envelope(), type: 'input.audio', chunk: chunk(i) });
+    await vi.waitFor(() =>
+      expect(events).toEqual([
+        {
+          type: 'error',
+          version: PROTOCOL_VERSION,
+          error: { code: 'RATE_LIMITED', retryable: true },
+        },
+      ]),
+    );
     expect(sessions.snapshotById(id)?.transcripts).toEqual([]);
     pipeline.close();
     sessions.close();

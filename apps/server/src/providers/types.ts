@@ -15,28 +15,35 @@ export interface SpeechProvider {
   transcribe(wav: Uint8Array, signal: AbortSignal): Promise<string>;
 }
 
-export async function providerPost(
-  settings: ProviderSettings,
-  path: string,
-  body: string | FormData,
-  signal: AbortSignal,
-  json = false,
-): Promise<Response> {
-  const headers: Record<string, string> = {};
-  if (settings.apiKey) headers.authorization = `Bearer ${settings.apiKey}`;
-  if (json) headers['content-type'] = 'application/json';
-  const response = await fetch(`${settings.baseUrl}/${path}`, {
-    method: 'POST',
-    headers,
-    body,
-    redirect: 'error',
-    signal: AbortSignal.any([signal, AbortSignal.timeout(settings.timeoutMs)]),
-  });
-  if (!response.ok || !response.body) {
+export class ProviderTransport {
+  #retryAt = 0;
+
+  constructor(private readonly settings: ProviderSettings) {}
+
+  async post(path: string, body: string | FormData, signal: AbortSignal): Promise<Response> {
+    signal.throwIfAborted();
+    if (Date.now() < this.#retryAt) throw new AppError('RATE_LIMITED');
+    const { baseUrl, apiKey, timeoutMs } = this.settings;
+    const headers: Record<string, string> = {};
+    if (apiKey) headers.authorization = `Bearer ${apiKey}`;
+    if (typeof body === 'string') headers['content-type'] = 'application/json';
+    const response = await fetch(`${baseUrl}/${path}`, {
+      method: 'POST',
+      headers,
+      body,
+      redirect: 'error',
+      signal: AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]),
+    });
+    if (response.ok && response.body) return response;
+
+    if (response.status === 429) {
+      const retryAfter = response.headers.get('retry-after') ?? '';
+      const delaySeconds = /^\d+$/.test(retryAfter) ? Math.min(Number(retryAfter), 86_400) : 5;
+      this.#retryAt = Math.max(this.#retryAt, Date.now() + delaySeconds * 1000);
+    }
     await response.body?.cancel().catch(() => {});
-    throw new AppError('PROVIDER_UNAVAILABLE');
+    throw new AppError(response.status === 429 ? 'RATE_LIMITED' : 'PROVIDER_UNAVAILABLE');
   }
-  return response;
 }
 
 // Bound provider response bytes before decoding. Never include the body in errors.

@@ -8,6 +8,7 @@ import { InputPipeline } from '../src/inputs/input-pipeline.js';
 import { SessionService } from '../src/sessions/session.service.js';
 import { MockLanguageProvider } from './mocks/llm.js';
 import { loadConfig } from '../src/config.js';
+import { AppError } from '../src/lib/errors.js';
 
 async function collect(response: Response) {
   let text = '';
@@ -125,6 +126,24 @@ describe('provider configuration and streaming', () => {
     await vi.waitFor(() =>
       expect(events.at(-1)).toMatchObject({ type: 'assistant.finished', status: 'cancelled' }),
     );
+    assistant.close();
+    sessions.close();
+  });
+  it('reports a provider rate limit and finishes the answer as failed', async () => {
+    const { assistant, sessions, id, events, input, provider } = fixture();
+    vi.spyOn(provider, 'stream').mockImplementation(async function* () {
+      yield '';
+      throw new AppError('RATE_LIMITED');
+    });
+    assistant.start(id, 'Practice', 'manual', input);
+    await vi.waitFor(() =>
+      expect(events.at(-1)).toMatchObject({ type: 'assistant.finished', status: 'failed' }),
+    );
+    expect(events).toContainEqual({
+      type: 'error',
+      version: PROTOCOL_VERSION,
+      error: { code: 'RATE_LIMITED', retryable: true },
+    });
     assistant.close();
     sessions.close();
   });

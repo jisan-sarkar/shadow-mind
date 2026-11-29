@@ -44,11 +44,14 @@ export class AudioSegment {
     this.#parts.push(pcm);
     this.#size += pcm.length;
     if (this.#size < SEGMENT_BYTES) return null;
-    const combined = Buffer.concat(this.#parts);
+    let combined: Buffer | undefined;
     try {
+      // Digital silence can produce fabricated transcripts and still costs an inference call.
+      if (!this.#parts.some((part) => part.some((byte) => byte !== 0))) return null;
+      combined = Buffer.concat(this.#parts);
       return pcmToWav(combined);
     } finally {
-      combined.fill(0);
+      combined?.fill(0);
       this.clear(false);
     }
   }

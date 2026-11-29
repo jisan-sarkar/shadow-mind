@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { pcmToWav } from '../src/inputs/transcription.js';
 import { CompatibleLanguageProvider } from '../src/providers/llm.js';
 import { CompatibleSpeechProvider } from '../src/providers/stt.js';
@@ -85,6 +85,39 @@ describe('compatible provider HTTP adapters', () => {
     ).rejects.toMatchObject({ code: 'PROVIDER_UNAVAILABLE' });
   });
 
+  it('reports a rate limit and blocks new calls until Retry-After elapses', async () => {
+    let calls = 0;
+    const settings = await start((_request, response) => {
+      calls++;
+      if (calls === 1) {
+        response.writeHead(429, { 'retry-after': '3' }).end('private upstream details');
+        return;
+      }
+      response.writeHead(200, { 'content-type': 'text/event-stream' });
+      response.end(
+        'data: {"choices":[{"delta":{"content":"Synthetic"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
+      );
+    });
+    const provider = new CompatibleLanguageProvider(settings);
+    const request = () => Array.fromAsync(provider.stream(input, new AbortController().signal));
+    const now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+    try {
+      await expect(request()).rejects.toMatchObject({
+        code: 'RATE_LIMITED',
+        message: 'RATE_LIMITED',
+      });
+      clock.mockReturnValue(now + 2999);
+      await expect(request()).rejects.toMatchObject({ code: 'RATE_LIMITED' });
+      expect(calls).toBe(1);
+      clock.mockReturnValue(now + 3000);
+      await expect(request()).resolves.toEqual(['Synthetic']);
+      expect(calls).toBe(2);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it('aborts an open response body when its deadline expires', async () => {
     const settings = await start((_request, response) => {
       response.writeHead(200, { 'content-type': 'text/event-stream' });
@@ -94,6 +127,24 @@ describe('compatible provider HTTP adapters', () => {
     const result = provider.stream(input, new AbortController().signal);
     await expect(result.next()).resolves.toEqual({ value: 'Synthetic', done: false });
     await expect(result.next()).rejects.toMatchObject({ name: 'TimeoutError' });
+  });
+
+  it('releases an open SSE response when the caller cancels', async () => {
+    const closed = vi.fn();
+    const settings = await start((_request, response) => {
+      response.once('close', closed);
+      response.writeHead(200, { 'content-type': 'text/event-stream' });
+      response.write('data: {"choices":[{"delta":{"content":"Synthetic"}}]}\n\n');
+    });
+    const controller = new AbortController();
+    const provider = new CompatibleLanguageProvider({ ...settings, timeoutMs: 5000 });
+    const result = provider.stream(input, controller.signal);
+    await expect(result.next()).resolves.toEqual({ value: 'Synthetic', done: false });
+    expect(closed).not.toHaveBeenCalled();
+    const pending = result.next();
+    controller.abort();
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+    await vi.waitFor(() => expect(closed).toHaveBeenCalledOnce());
   });
 
   it('posts multipart WAV transcription and parses the JSON response', async () => {

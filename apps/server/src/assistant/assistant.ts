@@ -107,8 +107,15 @@ export class Assistant {
         if (length >= LIMITS.maxAnswerChars - 1) break;
       }
       status = length > 0 ? 'completed' : 'failed';
-    } catch {
+    } catch (error) {
       status = job.controller.signal.aborted ? 'cancelled' : 'failed';
+      if (status === 'failed' && error instanceof AppError && error.code === 'RATE_LIMITED') {
+        this.publish(id, {
+          version: PROTOCOL_VERSION,
+          type: 'error',
+          error: { code: 'RATE_LIMITED', retryable: true },
+        });
+      }
     } finally {
       try {
         if (started) {

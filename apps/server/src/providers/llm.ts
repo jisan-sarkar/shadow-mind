@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { AppError } from '../lib/errors.js';
-import { providerPost, readProviderText } from './types.js';
+import { ProviderTransport, readProviderText } from './types.js';
 import type { GenerationInput, LanguageProvider, ProviderSettings } from './types.js';
 
 const chunkSchema = z.object({
@@ -55,7 +55,10 @@ export async function* decodeCompletion(response: Response): AsyncGenerator<stri
 }
 
 export class CompatibleLanguageProvider implements LanguageProvider {
-  constructor(private readonly settings: ProviderSettings) {}
+  readonly #transport: ProviderTransport;
+  constructor(private readonly settings: ProviderSettings) {
+    this.#transport = new ProviderTransport(settings);
+  }
   async *stream(input: GenerationInput, signal: AbortSignal): AsyncGenerator<string> {
     const content = input.image
       ? [
@@ -66,8 +69,7 @@ export class CompatibleLanguageProvider implements LanguageProvider {
           },
         ]
       : input.text;
-    const response = await providerPost(
-      this.settings,
+    const response = await this.#transport.post(
       'chat/completions',
       JSON.stringify({
         model: this.settings.model,
@@ -80,7 +82,6 @@ export class CompatibleLanguageProvider implements LanguageProvider {
         ],
       }),
       signal,
-      true,
     );
     const mediaType = response.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase();
     if (mediaType !== 'text/event-stream') {
