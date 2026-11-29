@@ -1,0 +1,11 @@
+# Companion web application
+
+The viewer supports permitted practice, accessibility and disclosed assistance with participant consent. It cannot activate capture or upload media. Open the extension, create an authorized session, and enter its eight-character pairing code in the companion. Pairing consumes the code once. If a code was redeemed but the credential was lost, create a fresh session in the extension.
+
+The viewer uses same-origin `/api/sessions/pair` and `/ws`. Vite forwards these routes and `/health` to the local backend on port 3000; the existing Caddy configuration serves production-built assets and proxies backend routes. Keep the backend origin allowlist explicit. Plain HTTP/WS is for loopback only; use HTTPS/WSS for other hosts. Public deployment is out of scope until integration and privacy controls are validated.
+
+Credentials, transcript content and answers are in memory only. Reloading, leaving, expiry and unmounting discard the viewer credential. The only localStorage value is the non-sensitive appearance preference. Leaving the viewer does not terminate the capture role; use End session or end it in the extension. A lost connection clears the displayed snapshot and requires explicit reconnect with the in-memory token. No queued inputs are replayed. Revision gaps request an authoritative snapshot; stale or invalid snapshots disconnect the viewer.
+
+The workspace displays shared transcripts and explicit practice requests. Transcripts do not automatically trigger generation; only text deliberately submitted by the viewer is passed to the language model for manual guidance. AI output is rendered as escaped plain text, never executable HTML. Capture and AI provider activation remain controlled by the extension and server configuration.
+
+The interface supports light, dark and system themes, semantic form labels, keyboard focus, a skip link and responsive panels. Transcript auto-scroll is opt-in. The unit tests cover reducer state, basic pairing and safe display; visual, keyboard, accessibility, WebSocket and end-to-end browser validation remain necessary. After dependency installation, run `pnpm --filter @shadow-mind/web test` and `pnpm --filter @shadow-mind/web typecheck`.
