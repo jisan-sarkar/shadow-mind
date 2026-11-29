@@ -13,6 +13,8 @@ export default defineConfig({
       48: 'icons/48.png',
       128: 'icons/128.png',
     },
-    // Capture permissions will be introduced with implemented consent controls.
+    permissions: ['activeTab', 'tabCapture', 'offscreen', 'scripting'],
+    host_permissions: ['http://127.0.0.1/*'],
+    incognito: 'not_allowed',
   },
 });

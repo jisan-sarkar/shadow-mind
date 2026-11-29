@@ -1,0 +1,17 @@
+# Browser extension MVP
+
+Status: implementation draft; Chromium build, permission behavior and runtime checks pending.
+
+The MV3 extension supports Chrome 116+ and explicitly authorized Google Meet sessions. The popup requires acknowledgement that participants are informed and consent to the permitted assistance and media. Acknowledgement is not proof of consent; do not use for undisclosed assistance or where capture or AI is prohibited.
+
+## Local setup (after backend integration)
+
+The server endpoint is fixed to `http://127.0.0.1:3000` (`ws://127.0.0.1:3000/ws`). Add the actual installed extension origin `chrome-extension://<extension-id>` to `WS_ALLOWED_ORIGINS` on the server while retaining any needed local viewer origins. No wildcard origins. `VITE_ENABLE_MEDIA=false` is the default: the existing gateway rejects input events, so only session creation, pairing and connection controls should be exercised now. Enable the build-time flag only after the input pipeline is implemented, authorized and tested. Production HTTPS/WSS, deployment configuration and permissions review remain future work.
+
+Use the popup on the intended Meet tab. The service worker checks the exact origin and active tab, binds a session to the selected tab, and requests a Chrome-issued tab capture stream ID only after explicit activation. The offscreen document holds the temporary credential and WebSocket. Media is never persisted or replayed; the capture client does not retain transcript or answer contents. Chrome's capture indicator and the extension's ON badge indicate active capture. Pause/end releases tracks, audio context and pending frame work. Disconnection, expiry or navigation stops capture; reconnect is explicit and never resumes capture automatically. If end cannot reach the backend, local capture/credentials are cleared immediately; server expiry or disconnect grace still applies.
+
+Audio is mono 16 kHz PCM with a 200 ms worklet buffer; the stream is routed to speakers to preserve playback. This is tab playback, not speaker-separated audio; it may contain echo or other sounds. One frame can be requested when audio is not active; the temporary tab video stream stops immediately after capture. Frames are scaled to at most 1280x720 and bounded to 512 KiB. Selected visible caption text can be shared explicitly; automatic DOM caption observation is deliberately not implemented because Meet's UI is unstable and hidden captions must not be accessed. No microphone, continuous video recording, broad website access, overlay, or platform restriction bypass.
+
+## Validation required before use
+
+Build WXT and verify generated permissions, offscreen document path, worker message sender identity and worklet asset packaging. Test real Chrome tab permission grants, local playback, track cleanup, worker suspension, reconnection, tab navigation, frame acquisition, consent controls and selected-caption sharing using synthetic or appropriately consented test data. Run the extension unit tests after dependency installation. The unit tests currently cover pure capture utilities and state gating, not browser APIs or end-to-end media behavior.

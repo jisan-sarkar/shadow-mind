@@ -11,3 +11,14 @@ body {
 main {
   padding: 16px;
 }
+
+body { min-width: 340px; max-width: 420px; }
+h1 { font-size: 1.3rem; margin: 0 0 8px; }
+h2 { font-size: 1rem; margin: 0 0 8px; }
+section { border-top: 1px solid GrayText; padding: 12px 0; }
+p { margin: 6px 0; line-height: 1.4; }
+label { display: block; line-height: 1.5; margin-bottom: 12px; }
+button { padding: 8px; min-height: 36px; cursor: pointer; }
+button:disabled { cursor: default; }
+.actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.code { display: block; font: bold 1.4rem monospace; letter-spacing: .12em; }

@@ -1,2 +1,47 @@
-// Capture lifecycle and explicit consent checks — reserved for a later feature commit.
-export {};
+import { LIMITS } from '@shadow-mind/shared';
+import type { AudioChunk } from '@shadow-mind/shared';
+import { audioChunk } from './audio-processor';
+import { WORKLET_NAME, WORKLET_PATH } from './audio.worklet';
+import { openTabStream, stopStream } from './tab-capture';
+
+export class CaptureManager {
+  #stream: MediaStream | null = null;
+  #context: AudioContext | null = null;
+  #worklet: AudioWorkletNode | null = null;
+  #epoch = 0;
+  async start(streamId: string, submit: (chunk: AudioChunk) => Promise<void>, failed: () => void): Promise<void> {
+    this.stop(); const epoch = this.#epoch;
+    const stream = await openTabStream(streamId, 'audio');
+    if (epoch !== this.#epoch) { stopStream(stream); throw new Error('Capture cancelled'); }
+    this.#stream = stream;
+    try {
+      const context = new AudioContext({ sampleRate: LIMITS.audioSampleRate }); this.#context = context;
+      if (context.sampleRate !== LIMITS.audioSampleRate) throw new Error('Unsupported sample rate');
+      await context.audioWorklet.addModule(chrome.runtime.getURL(WORKLET_PATH));
+      if (epoch !== this.#epoch) throw new Error('Capture cancelled');
+      const source = context.createMediaStreamSource(stream);
+      const worklet = new AudioWorkletNode(context, WORKLET_NAME); this.#worklet = worklet;
+      // Restore tab audio to speakers; the worklet emits silence to avoid duplication.
+      source.connect(context.destination); source.connect(worklet); worklet.connect(context.destination);
+      let sequence = 0; let sending = false;
+      worklet.port.onmessage = (event) => {
+        if (epoch !== this.#epoch || sending || !(event.data instanceof Float32Array)) return;
+        sending = true;
+        void Promise.resolve().then(() => submit(audioChunk(event.data as Float32Array, sequence++)))
+          .catch(() => { if (epoch === this.#epoch) { this.stop(); failed(); } })
+          .finally(() => { sending = false; });
+      };
+      for (const track of stream.getTracks()) track.addEventListener('ended', () => { if (epoch === this.#epoch) { this.stop(); failed(); } }, { once: true });
+      await context.resume();
+      if (epoch !== this.#epoch || context.state !== 'running') throw new Error('Capture unavailable');
+    } catch { if (epoch === this.#epoch) this.stop(); throw new Error('Audio capture failed'); }
+  }
+  stop(): void {
+    this.#epoch++;
+    if (this.#worklet) { this.#worklet.port.onmessage = null; this.#worklet.disconnect(); this.#worklet.port.close(); }
+    this.#worklet = null;
+    stopStream(this.#stream); this.#stream = null;
+    if (this.#context && this.#context.state !== 'closed') void this.#context.close().catch(() => {});
+    this.#context = null;
+  }
+}
