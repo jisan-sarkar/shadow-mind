@@ -2,9 +2,18 @@ import { Component } from 'react';
 import type { ReactNode } from 'react';
 export class ErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
-  static getDerivedStateFromError() { return { failed: true }; }
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
   render() {
-    if (this.state.failed) return <main className="shell" id="main-content" tabIndex={-1}><h1>Something went wrong</h1><p>The viewer has closed. Restart the extension session if necessary.</p><a href="/">Return to pairing</a></main>;
+    if (this.state.failed)
+      return (
+        <main className="shell" id="main-content" tabIndex={-1}>
+          <h1>Something went wrong</h1>
+          <p>The viewer has closed. Restart the extension session if necessary.</p>
+          <a href="/">Return to pairing</a>
+        </main>
+      );
     return this.props.children;
   }
 }

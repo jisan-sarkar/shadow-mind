@@ -3,14 +3,22 @@ import { z } from 'zod';
 const integerEnv = (min: number, max: number) =>
   z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().min(min).max(max));
 
-const localOrigins = ['http://localhost:5173', 'http://127.0.0.1:5173', 'http://localhost:8080', 'http://127.0.0.1:8080'];
+const localOrigins = [
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+  'http://localhost:8080',
+  'http://127.0.0.1:8080',
+];
 
 function validOrigin(value: string): boolean {
   if (/^chrome-extension:\/\/[a-p]{32}$/.test(value)) return true;
   try {
     const url = new URL(value);
-    return url.origin === value && (url.protocol === 'https:' ||
-      (url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)));
+    return (
+      url.origin === value &&
+      (url.protocol === 'https:' ||
+        (url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)))
+    );
   } catch {
     return false;
   }
@@ -41,9 +49,14 @@ export function loadConfig(environment: NodeJS.ProcessEnv = process.env) {
     throw new Error(`Invalid server configuration: ${fields.join(', ')}`);
   }
   const env = parsed.data;
-  const origins = env.WS_ALLOWED_ORIGINS === undefined
-    ? (env.NODE_ENV === 'production' ? [] : localOrigins)
-    : env.WS_ALLOWED_ORIGINS.split(',').map((origin) => origin.trim()).filter(Boolean);
+  const origins =
+    env.WS_ALLOWED_ORIGINS === undefined
+      ? env.NODE_ENV === 'production'
+        ? []
+        : localOrigins
+      : env.WS_ALLOWED_ORIGINS.split(',')
+          .map((origin) => origin.trim())
+          .filter(Boolean);
   if (origins.length > 32 || origins.some((origin) => !validOrigin(origin))) {
     throw new Error('Invalid server configuration: WS_ALLOWED_ORIGINS');
   }
@@ -51,25 +64,47 @@ export function loadConfig(environment: NodeJS.ProcessEnv = process.env) {
   const media = env.AI_MEDIA_ENABLED === 'true';
   const vision = env.AI_VISION_ENABLED === 'true';
   if ((!enabled && (media || vision)) || (vision && !media)) {
-    throw new Error('Invalid server configuration: AI_ENABLED, AI_MEDIA_ENABLED, AI_VISION_ENABLED');
+    throw new Error(
+      'Invalid server configuration: AI_ENABLED, AI_MEDIA_ENABLED, AI_VISION_ENABLED',
+    );
   }
   let ai: {
-    baseUrl: string; apiKey: string; llmModel: string; sttModel: string | null;
-    media: boolean; vision: boolean; timeoutMs: number;
+    baseUrl: string;
+    apiKey: string;
+    llmModel: string;
+    sttModel: string | null;
+    media: boolean;
+    vision: boolean;
+    timeoutMs: number;
   } | null = null;
   if (enabled) {
     let url: URL;
     try {
       if (!env.AI_BASE_URL) throw new Error();
       url = new URL(env.AI_BASE_URL);
-      if (url.username || url.password || url.search || url.hash ||
-        (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)))) throw new Error();
-    } catch { throw new Error('Invalid server configuration: AI_BASE_URL'); }
+      if (
+        url.username ||
+        url.password ||
+        url.search ||
+        url.hash ||
+        (url.protocol !== 'https:' &&
+          !(url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)))
+      )
+        throw new Error();
+    } catch {
+      throw new Error('Invalid server configuration: AI_BASE_URL');
+    }
     if (!env.AI_LLM_MODEL) throw new Error('Invalid server configuration: AI_LLM_MODEL');
-    if (url.protocol === 'https:' && !env.AI_API_KEY?.trim()) throw new Error('Invalid server configuration: AI_API_KEY');
+    if (url.protocol === 'https:' && !env.AI_API_KEY?.trim())
+      throw new Error('Invalid server configuration: AI_API_KEY');
     ai = {
-      baseUrl: url.toString().replace(/\/+$/, ''), apiKey: env.AI_API_KEY ?? '', llmModel: env.AI_LLM_MODEL,
-      sttModel: env.AI_STT_MODEL ?? null, media, vision, timeoutMs: env.AI_TIMEOUT_MS,
+      baseUrl: url.toString().replace(/\/+$/, ''),
+      apiKey: env.AI_API_KEY ?? '',
+      llmModel: env.AI_LLM_MODEL,
+      sttModel: env.AI_STT_MODEL ?? null,
+      media,
+      vision,
+      timeoutMs: env.AI_TIMEOUT_MS,
     };
   }
   return {

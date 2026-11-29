@@ -12,10 +12,18 @@ export function pcm16(samples: Float32Array): Uint8Array {
 }
 export function base64(bytes: Uint8Array): string {
   let text = '';
-  for (let i = 0; i < bytes.length; i += 8192) text += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  for (let i = 0; i < bytes.length; i += 8192)
+    text += String.fromCharCode(...bytes.subarray(i, i + 8192));
   return btoa(text);
 }
 export function audioChunk(samples: Float32Array, sequence: number): AudioChunk {
-  if (!samples.length || samples.length * 2 > LIMITS.maxAudioChunkBytes) throw new Error('Invalid audio chunk');
-  return { format: 'pcm_s16le', sampleRate: LIMITS.audioSampleRate, channels: 1, sequence, data: base64(pcm16(samples)) };
+  if (!samples.length || samples.length * 2 > LIMITS.maxAudioChunkBytes)
+    throw new Error('Invalid audio chunk');
+  return {
+    format: 'pcm_s16le',
+    sampleRate: LIMITS.audioSampleRate,
+    channels: 1,
+    sequence,
+    data: base64(pcm16(samples)),
+  };
 }

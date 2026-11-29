@@ -4,12 +4,12 @@ Status: source and configuration integration only. No installed dependencies, lo
 
 ## Choose one local mode
 
-| | Direct development | Local Compose |
-| --- | --- | --- |
-| Viewer URL | `http://127.0.0.1:5173` | `http://127.0.0.1:8080` |
-| Extension `VITE_SERVER_PORT` | `3000` (default) | `8080` |
-| Backend | `127.0.0.1:3000` | Internal `server:3000` |
-| HTTP/WS gateway | Vite proxy for viewer; extension direct | Caddy for both clients |
+|                              | Direct development                      | Local Compose           |
+| ---------------------------- | --------------------------------------- | ----------------------- |
+| Viewer URL                   | `http://127.0.0.1:5173`                 | `http://127.0.0.1:8080` |
+| Extension `VITE_SERVER_PORT` | `3000` (default)                        | `8080`                  |
+| Backend                      | `127.0.0.1:3000`                        | Internal `server:3000`  |
+| HTTP/WS gateway              | Vite proxy for viewer; extension direct | Caddy for both clients  |
 
 Use Node 24 and the pinned pnpm. A reviewed `pnpm-lock.yaml` is required before Docker or full CI checks. Copy `apps/server/.env.example` to `apps/server/.env` and `apps/extension/.env.example` to `apps/extension/.env` when configuring locally. Keep secrets only in the server environment. Do not commit either file. The extension port is a public build-time setting; changing it requires rebuilding/reloading the extension. Direct dev and preview use port 5173 and the server on 3000. Compose requires v2.24+ for the optional env file and binds only 8080 on host loopback; no direct backend publication. It explicitly sets the server's local development environment so loopback origins are allowed by default. Its provider URL refers to the container's own network namespace, not the Docker host. Do not broaden the provider URL policy to reach a host-local provider; use direct development for that case.
 

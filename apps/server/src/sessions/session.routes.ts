@@ -60,21 +60,34 @@ function guard(limiter: RequestLimiter, origins: readonly string[]) {
 }
 
 function checkVersion(body: unknown): void {
-  if (typeof body === 'object' && body !== null && 'version' in body && body.version !== PROTOCOL_VERSION) {
+  if (
+    typeof body === 'object' &&
+    body !== null &&
+    'version' in body &&
+    body.version !== PROTOCOL_VERSION
+  ) {
     throw new AppError('UNSUPPORTED_VERSION');
   }
 }
 
-export function registerSessionRoutes(app: FastifyInstance, sessions: SessionService, origins: readonly string[]): void {
+export function registerSessionRoutes(
+  app: FastifyInstance,
+  sessions: SessionService,
+  origins: readonly string[],
+): void {
   const createLimit = new RequestLimiter(10, 60);
   const pairLimit = new RequestLimiter(20, 120);
 
-  app.post(API_PATHS.sessions, { onRequest: guard(createLimit, origins) }, async (request, reply) => {
-    checkVersion(request.body);
-    const parsed = createSessionRequestSchema.safeParse(request.body);
-    if (!parsed.success) throw new AppError('INVALID_MESSAGE');
-    return reply.code(201).send(sessions.create(parsed.data.authorizedUse));
-  });
+  app.post(
+    API_PATHS.sessions,
+    { onRequest: guard(createLimit, origins) },
+    async (request, reply) => {
+      checkVersion(request.body);
+      const parsed = createSessionRequestSchema.safeParse(request.body);
+      if (!parsed.success) throw new AppError('INVALID_MESSAGE');
+      return reply.code(201).send(sessions.create(parsed.data.authorizedUse));
+    },
+  );
 
   app.post(API_PATHS.pair, { onRequest: guard(pairLimit, origins) }, async (request, reply) => {
     checkVersion(request.body);

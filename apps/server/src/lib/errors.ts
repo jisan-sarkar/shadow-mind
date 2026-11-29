@@ -64,7 +64,10 @@ export function registerErrorHandlers(app: FastifyInstance): void {
     const { status, body } = normalizeError(error);
     // Log only stable codes and server-generated correlation IDs, never raw errors.
     if (status >= 500) {
-      request.log.error({ event: 'request.failed', code: body.error.code, status }, 'Request failed');
+      request.log.error(
+        { event: 'request.failed', code: body.error.code, status },
+        'Request failed',
+      );
     }
     return reply.code(status).send(body);
   });

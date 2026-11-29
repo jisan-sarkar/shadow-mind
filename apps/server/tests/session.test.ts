@@ -66,16 +66,28 @@ describe('session REST routes', () => {
   it('creates and pairs a session using shared response contracts without caching', async () => {
     const app = buildApp(testConfig);
     try {
-      const create = await app.inject({ method: 'POST', url: API_PATHS.sessions, payload: { version: 1, authorizedUse: true } });
+      const create = await app.inject({
+        method: 'POST',
+        url: API_PATHS.sessions,
+        payload: { version: 1, authorizedUse: true },
+      });
       expect(create.statusCode).toBe(201);
       expect(create.headers['cache-control']).toBe('no-store');
       const capture = createSessionResponseSchema.parse(create.json());
-      const pair = await app.inject({ method: 'POST', url: API_PATHS.pair, payload: { version: 1, pairingCode: capture.pairingCode } });
+      const pair = await app.inject({
+        method: 'POST',
+        url: API_PATHS.pair,
+        payload: { version: 1, pairingCode: capture.pairingCode },
+      });
       expect(pair.statusCode).toBe(200);
       expect(pair.headers['cache-control']).toBe('no-store');
       const viewer = pairSessionResponseSchema.parse(pair.json());
       expect(viewer.sessionId).toBe(capture.sessionId);
-      const replay = await app.inject({ method: 'POST', url: API_PATHS.pair, payload: { version: 1, pairingCode: capture.pairingCode } });
+      const replay = await app.inject({
+        method: 'POST',
+        url: API_PATHS.pair,
+        payload: { version: 1, pairingCode: capture.pairingCode },
+      });
       expect(replay.statusCode).toBe(404);
       expect(replay.json()).toEqual({ error: { code: 'PAIRING_UNAVAILABLE', retryable: false } });
     } finally {
@@ -87,9 +99,19 @@ describe('session REST routes', () => {
   it('rejects untrusted browser origins and accepts configured origins on both routes', async () => {
     const origin = 'http://127.0.0.1:8080';
     const extensionOrigin = `chrome-extension://${'a'.repeat(32)}`;
-    const app = buildApp(loadConfig({ NODE_ENV: 'test', LOG_LEVEL: 'silent', WS_ALLOWED_ORIGINS: `${origin},${extensionOrigin}` }));
+    const app = buildApp(
+      loadConfig({
+        NODE_ENV: 'test',
+        LOG_LEVEL: 'silent',
+        WS_ALLOWED_ORIGINS: `${origin},${extensionOrigin}`,
+      }),
+    );
     try {
-      const create = { method: 'POST' as const, url: API_PATHS.sessions, payload: { version: 1, authorizedUse: true } };
+      const create = {
+        method: 'POST' as const,
+        url: API_PATHS.sessions,
+        payload: { version: 1, authorizedUse: true },
+      };
       for (const blocked of ['https://untrusted.example', 'null', 'http://127.0.0.1:9999']) {
         const response = await app.inject({ ...create, headers: { origin: blocked } });
         expect(response.statusCode).toBe(403);
@@ -99,22 +121,43 @@ describe('session REST routes', () => {
       const allowed = await app.inject({ ...create, headers: { origin: extensionOrigin } });
       expect(allowed.statusCode).toBe(201);
       const capture = createSessionResponseSchema.parse(allowed.json());
-      const pair = { method: 'POST' as const, url: API_PATHS.pair, payload: { version: 1, pairingCode: capture.pairingCode } };
-      expect((await app.inject({ ...pair, headers: { origin: 'https://untrusted.example' } })).statusCode).toBe(403);
+      const pair = {
+        method: 'POST' as const,
+        url: API_PATHS.pair,
+        payload: { version: 1, pairingCode: capture.pairingCode },
+      };
+      expect(
+        (await app.inject({ ...pair, headers: { origin: 'https://untrusted.example' } }))
+          .statusCode,
+      ).toBe(403);
       expect((await app.inject({ ...pair, headers: { origin } })).statusCode).toBe(200);
-    } finally { await app.close(); }
+    } finally {
+      await app.close();
+    }
   });
 
   it('rejects unsupported versions, unknown fields, missing consent and non-JSON bodies', async () => {
     const app = buildApp(testConfig);
     try {
-      for (const payload of [{ version: 1, authorizedUse: false }, { version: 1, authorizedUse: true, role: 'viewer' }]) {
+      for (const payload of [
+        { version: 1, authorizedUse: false },
+        { version: 1, authorizedUse: true, role: 'viewer' },
+      ]) {
         const result = await app.inject({ method: 'POST', url: API_PATHS.sessions, payload });
         expect(result.statusCode).toBe(400);
       }
-      const wrongVersion = await app.inject({ method: 'POST', url: API_PATHS.sessions, payload: { version: 2, authorizedUse: true } });
+      const wrongVersion = await app.inject({
+        method: 'POST',
+        url: API_PATHS.sessions,
+        payload: { version: 2, authorizedUse: true },
+      });
       expect(wrongVersion.json().error.code).toBe('UNSUPPORTED_VERSION');
-      const plain = await app.inject({ method: 'POST', url: API_PATHS.sessions, headers: { 'content-type': 'text/plain' }, payload: '{"version":1,"authorizedUse":true}' });
+      const plain = await app.inject({
+        method: 'POST',
+        url: API_PATHS.sessions,
+        headers: { 'content-type': 'text/plain' },
+        payload: '{"version":1,"authorizedUse":true}',
+      });
       expect(plain.statusCode).toBe(400);
       expect(app.sessions.size).toBe(0);
     } finally {
@@ -126,10 +169,18 @@ describe('session REST routes', () => {
     const app = buildApp(testConfig);
     try {
       for (let i = 0; i < 10; i++) {
-        const response = await app.inject({ method: 'POST', url: API_PATHS.sessions, payload: { version: 1 } });
+        const response = await app.inject({
+          method: 'POST',
+          url: API_PATHS.sessions,
+          payload: { version: 1 },
+        });
         expect(response.statusCode).toBe(400);
       }
-      const limited = await app.inject({ method: 'POST', url: API_PATHS.sessions, payload: { version: 1, authorizedUse: true } });
+      const limited = await app.inject({
+        method: 'POST',
+        url: API_PATHS.sessions,
+        payload: { version: 1, authorizedUse: true },
+      });
       expect(limited.statusCode).toBe(429);
       expect(Number(limited.headers['retry-after'])).toBeGreaterThan(0);
       expect(limited.json().error.code).toBe('RATE_LIMITED');

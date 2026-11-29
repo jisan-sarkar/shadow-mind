@@ -19,7 +19,8 @@ export class SessionStore {
   readonly #pairing = new Map<string, string>();
 
   constructor(private readonly capacity = 100) {
-    if (!Number.isSafeInteger(capacity) || capacity < 1) throw new Error('Invalid session capacity');
+    if (!Number.isSafeInteger(capacity) || capacity < 1)
+      throw new Error('Invalid session capacity');
   }
 
   get size(): number {
@@ -88,7 +89,11 @@ export class SessionStore {
   }
 
   // Internal atomic state mutation: validate before replacing the authoritative state.
-  mutateSnapshot(id: string, now: number, apply: (snapshot: SessionSnapshot) => void): SessionSnapshot | null {
+  mutateSnapshot(
+    id: string,
+    now: number,
+    apply: (snapshot: SessionSnapshot) => void,
+  ): SessionSnapshot | null {
     const record = this.#sessions.get(id);
     const snapshot = this.snapshot(id, now);
     if (!record || !snapshot) return null;

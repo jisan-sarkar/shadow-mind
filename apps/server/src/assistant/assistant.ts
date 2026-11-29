@@ -13,19 +13,42 @@ type Job = { answerId: string; controller: AbortController; origin: 'manual' | '
 export class Assistant {
   readonly #jobs = new Map<string, Job>();
   #running = 0;
-  constructor(private readonly sessions: SessionService, private readonly provider: LanguageProvider | null, private readonly publish: Publish) {}
+  constructor(
+    private readonly sessions: SessionService,
+    private readonly provider: LanguageProvider | null,
+    private readonly publish: Publish,
+  ) {}
 
-  start(id: string, question: string, origin: Job['origin'], prepare: (signal: AbortSignal) => Promise<GenerationInput>): void {
+  start(
+    id: string,
+    question: string,
+    origin: Job['origin'],
+    prepare: (signal: AbortSignal) => Promise<GenerationInput>,
+  ): void {
     if (!this.provider) throw new AppError('PROVIDER_UNAVAILABLE');
     if (this.#jobs.has(id) || this.#running >= 4) throw new AppError('BACKPRESSURE');
     const job: Job = { answerId: randomUUID(), controller: new AbortController(), origin };
-    const answer: Extract<ServerEvent, { type: 'assistant.started' }>['answer'] = { id: job.answerId, question, text: '', status: 'streaming', timestamp: Date.now() };
-    this.#jobs.set(id, job); this.#running++;
+    const answer: Extract<ServerEvent, { type: 'assistant.started' }>['answer'] = {
+      id: job.answerId,
+      question,
+      text: '',
+      status: 'streaming',
+      timestamp: Date.now(),
+    };
+    this.#jobs.set(id, job);
+    this.#running++;
     // Defer publication so the gateway can acknowledge accepted work first.
-    queueMicrotask(() => { void this.#run(id, job, answer, prepare).catch(() => {}); });
+    queueMicrotask(() => {
+      void this.#run(id, job, answer, prepare).catch(() => {});
+    });
   }
 
-  #update(id: string, job: Job, apply: (snapshot: SessionSnapshot) => void, event: (revision: number) => ServerEvent): boolean {
+  #update(
+    id: string,
+    job: Job,
+    apply: (snapshot: SessionSnapshot) => void,
+    event: (revision: number) => ServerEvent,
+  ): boolean {
     if (this.#jobs.get(id) !== job) return false;
     const updated = this.sessions.mutateSnapshot(id, apply);
     if (!updated) return false;
@@ -33,15 +56,25 @@ export class Assistant {
     return true;
   }
 
-  async #run(id: string, job: Job, answer: Answer, prepare: (signal: AbortSignal) => Promise<GenerationInput>): Promise<void> {
+  async #run(
+    id: string,
+    job: Job,
+    answer: Answer,
+    prepare: (signal: AbortSignal) => Promise<GenerationInput>,
+  ): Promise<void> {
     let started = false;
     let status: 'completed' | 'cancelled' | 'failed' = 'failed';
     try {
       if (job.controller.signal.aborted || this.#jobs.get(id) !== job) return;
-      started = this.#update(id, job, (s) => {
-        s.answers.push({ ...answer });
-        if (s.answers.length > LIMITS.maxHistory) s.answers.shift();
-      }, (revision) => ({ version: PROTOCOL_VERSION, type: 'assistant.started', revision, answer }));
+      started = this.#update(
+        id,
+        job,
+        (s) => {
+          s.answers.push({ ...answer });
+          if (s.answers.length > LIMITS.maxHistory) s.answers.shift();
+        },
+        (revision) => ({ version: PROTOCOL_VERSION, type: 'assistant.started', revision, answer }),
+      );
       if (!started) return;
       const input = await prepare(job.controller.signal);
       job.controller.signal.throwIfAborted();
@@ -50,11 +83,25 @@ export class Assistant {
       for await (const chunk of this.provider.stream(input, job.controller.signal)) {
         job.controller.signal.throwIfAborted();
         for (const delta of boundedDeltas(chunk, LIMITS.maxAnswerChars - length)) {
-          if (!this.#update(id, job, (s) => {
-            const current = s.answers.find((a) => a.id === job.answerId);
-            if (!current || current.status !== 'streaming') throw new AppError('INVALID_STATE');
-            current.text += delta;
-          }, (revision) => ({ version: PROTOCOL_VERSION, type: 'assistant.delta', revision, answerId: job.answerId, delta }))) return;
+          if (
+            !this.#update(
+              id,
+              job,
+              (s) => {
+                const current = s.answers.find((a) => a.id === job.answerId);
+                if (!current || current.status !== 'streaming') throw new AppError('INVALID_STATE');
+                current.text += delta;
+              },
+              (revision) => ({
+                version: PROTOCOL_VERSION,
+                type: 'assistant.delta',
+                revision,
+                answerId: job.answerId,
+                delta,
+              }),
+            )
+          )
+            return;
           length += delta.length;
         }
         if (length >= LIMITS.maxAnswerChars - 1) break;
@@ -66,10 +113,21 @@ export class Assistant {
       try {
         if (started) {
           if (job.controller.signal.aborted) status = 'cancelled';
-          this.#update(id, job, (s) => {
-            const current = s.answers.find((a) => a.id === job.answerId);
-            if (current) current.status = status;
-          }, (revision) => ({ version: PROTOCOL_VERSION, type: 'assistant.finished', revision, answerId: job.answerId, status }));
+          this.#update(
+            id,
+            job,
+            (s) => {
+              const current = s.answers.find((a) => a.id === job.answerId);
+              if (current) current.status = status;
+            },
+            (revision) => ({
+              version: PROTOCOL_VERSION,
+              type: 'assistant.finished',
+              revision,
+              answerId: job.answerId,
+              status,
+            }),
+          );
         }
       } finally {
         if (this.#jobs.get(id) === job) this.#jobs.delete(id);
@@ -87,5 +145,7 @@ export class Assistant {
     const job = this.#jobs.get(id);
     if (job && (!visualOnly || job.origin === 'visual')) job.controller.abort();
   }
-  close(): void { for (const job of this.#jobs.values()) job.controller.abort(); }
+  close(): void {
+    for (const job of this.#jobs.values()) job.controller.abort();
+  }
 }

@@ -6,11 +6,11 @@ All applications import the public `@shadow-mind/shared` package. Its Zod schema
 
 ## REST and credentials
 
-| Method | Path | Contract |
-| --- | --- | --- |
-| GET | `/health` | Basic process health |
-| POST | `/api/sessions` | `CreateSessionRequest` / `CreateSessionResponse` |
-| POST | `/api/sessions/pair` | `PairSessionRequest` / `PairSessionResponse` |
+| Method | Path                 | Contract                                         |
+| ------ | -------------------- | ------------------------------------------------ |
+| GET    | `/health`            | Basic process health                             |
+| POST   | `/api/sessions`      | `CreateSessionRequest` / `CreateSessionResponse` |
+| POST   | `/api/sessions/pair` | `PairSessionRequest` / `PairSessionResponse`     |
 
 Use HTTPS/WSS outside loopback development. Session creation requires explicit authorized-use acknowledgement. Return an opaque capture token and one-time pairing code; pairing returns a separate viewer token. Tokens are 32 random bytes encoded as unpadded base64url; pairing codes are eight uniformly random characters from the specified alphabet. The server must generate them with a cryptographic RNG, store token/code hashes, consume codes atomically, rate-limit attempts, enforce expiry, and issue no more than one viewer credential per session in v1. Never put tokens in URLs, logs or persistent browser storage. Return `Cache-Control: no-store` for credential-bearing responses. Use `ApiErrorResponse` for application errors without exposing provider or internal error details.
 
@@ -30,16 +30,16 @@ Connect to `/ws`. The first JSON text message is `auth` with an opaque token, pr
 
 Each client event has `version: 1`, a UUIDv4 `requestId` and a discriminant `type`. Replies reuse the request ID. Broadcast state changes have monotonically increasing per-session `revision` values and no request ID. Reject unknown fields, wrong-direction events, unknown versions and invalid shapes. Use stable error codes, not sensitive free-form server messages.
 
-| Client event | Server handling |
-| --- | --- |
-| `auth` | Authenticate, respond `auth.ok` or reject and close |
-| `ping` | `pong`; authenticated liveness check |
-| `session.sync` | `session.snapshot` with current revision |
-| `session.end` | `ack`, then `session.ended` and cleanup |
-| `capture.state` | `ack` and `capture.updated` when state changes |
+| Client event                                  | Server handling                                              |
+| --------------------------------------------- | ------------------------------------------------------------ |
+| `auth`                                        | Authenticate, respond `auth.ok` or reject and close          |
+| `ping`                                        | `pong`; authenticated liveness check                         |
+| `session.sync`                                | `session.snapshot` with current revision                     |
+| `session.end`                                 | `ack`, then `session.ended` and cleanup                      |
+| `capture.state`                               | `ack` and `capture.updated` when state changes               |
 | `input.audio`, `input.caption`, `input.frame` | Validate permissions and active capture, then `ack` or error |
-| `input.manual` | Validate viewer session and text, then `ack` or error |
-| `assistant.cancel` | `ack` or error; stop generation and emit terminal update |
+| `input.manual`                                | Validate viewer session and text, then `ack` or error        |
+| `assistant.cancel`                            | `ack` or error; stop generation and emit terminal update     |
 
 An `ack` means the request was accepted, not that transcription or generation is complete. Use bounded request-ID deduplication for state-changing actions. Never automatically replay captured media or stale commands. Use application heartbeats every 20 seconds and a 60-second timeout; network disconnects do not authorize continued collection. Capture must stop or pause locally when connectivity is lost, and the server must stop accepting capture input and clear the active flag on capture disconnect. Resume capture only after explicit user action and verified authorization. Reconnect with a valid token within a 60-second grace window; otherwise end the session on capture loss. Viewer disconnect need not stop authorized capture, but must not create unbounded buffers. On reconnect, use the new authoritative snapshot and ignore events from old connections. Ignore revisions already applied and request `session.sync` on gaps; snapshots replace state. Direct `ack`, `error` and `pong` messages do not advance revisions.
 

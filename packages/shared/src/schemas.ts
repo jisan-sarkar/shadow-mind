@@ -4,7 +4,10 @@ import { LIMITS } from './constants.js';
 export const idSchema = z.uuidv4();
 export const timestampSchema = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 export const sequenceSchema = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
-export const textSchema = z.string().max(LIMITS.maxTextChars).refine((s) => s.trim().length > 0);
+export const textSchema = z
+  .string()
+  .max(LIMITS.maxTextChars)
+  .refine((s) => s.trim().length > 0);
 export const roleSchema = z.enum(['capture', 'viewer']);
 export const captureStateSchema = z.enum(['idle', 'active', 'paused', 'unavailable']);
 export const inputSourceSchema = z.enum(['remote_audio', 'caption', 'manual']);
@@ -26,7 +29,10 @@ export const errorCodeSchema = z.enum([
 
 // Shape checks only; tokens must be generated with a cryptographic RNG on the server.
 export const tokenSchema = z.base64url().length(43);
-export const pairingCodeSchema = z.string().length(LIMITS.pairingCodeLength).regex(/^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]+$/);
+export const pairingCodeSchema = z
+  .string()
+  .length(LIMITS.pairingCodeLength)
+  .regex(/^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]+$/);
 
 function decodedBytes(value: string): number {
   const padding = value.endsWith('==') ? 2 : value.endsWith('=') ? 1 : 0;

@@ -1,18 +1,35 @@
-import { API_PATHS, PROTOCOL_VERSION, apiErrorResponseSchema, pairSessionResponseSchema, pairingCodeSchema } from '@shadow-mind/shared';
+import {
+  API_PATHS,
+  PROTOCOL_VERSION,
+  apiErrorResponseSchema,
+  pairSessionResponseSchema,
+  pairingCodeSchema,
+} from '@shadow-mind/shared';
 import type { PairSessionResponse } from '@shadow-mind/shared';
 
 export async function pairSession(code: string, signal: AbortSignal): Promise<PairSessionResponse> {
-  if (!pairingCodeSchema.safeParse(code).success) throw new Error('Enter a valid eight-character pairing code.');
-  if (location.protocol !== 'https:' && !(location.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname))) {
+  if (!pairingCodeSchema.safeParse(code).success)
+    throw new Error('Enter a valid eight-character pairing code.');
+  if (
+    location.protocol !== 'https:' &&
+    !(
+      location.protocol === 'http:' &&
+      ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)
+    )
+  ) {
     throw new Error('A secure connection is required.');
   }
   const controller = new AbortController();
   const abort = () => controller.abort();
-  if (signal.aborted) abort(); else signal.addEventListener('abort', abort, { once: true });
+  if (signal.aborted) abort();
+  else signal.addEventListener('abort', abort, { once: true });
   const timeout = setTimeout(abort, 8000);
   try {
     const response = await fetch(API_PATHS.pair, {
-      method: 'POST', credentials: 'omit', cache: 'no-store', redirect: 'error',
+      method: 'POST',
+      credentials: 'omit',
+      cache: 'no-store',
+      redirect: 'error',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ version: PROTOCOL_VERSION, pairingCode: code }),
       signal: controller.signal,
@@ -20,11 +37,13 @@ export async function pairSession(code: string, signal: AbortSignal): Promise<Pa
     const data: unknown = await response.json();
     if (!response.ok) {
       const error = apiErrorResponseSchema.safeParse(data);
-      if (error.success && error.data.error.code === 'RATE_LIMITED') throw new Error('Too many attempts. Try again later.');
+      if (error.success && error.data.error.code === 'RATE_LIMITED')
+        throw new Error('Too many attempts. Try again later.');
       throw new Error('Pairing failed. Check the code or create a new session.');
     }
     const result = pairSessionResponseSchema.safeParse(data);
-    if (!result.success || result.data.expiresAt <= Date.now()) throw new Error('Session unavailable. Create a new session.');
+    if (!result.success || result.data.expiresAt <= Date.now())
+      throw new Error('Session unavailable. Create a new session.');
     return result.data;
   } finally {
     clearTimeout(timeout);

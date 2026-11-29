@@ -37,20 +37,32 @@ export class Connections {
 
   open(socket: WebSocket, ip: string, now: number): Peer {
     const peer: Peer = {
-      socket, ip, openedAt: now, lastPingAt: now, windowStartedAt: now,
-      messages: 0, bytes: 0, identity: null, digest: null, closing: false,
+      socket,
+      ip,
+      openedAt: now,
+      lastPingAt: now,
+      windowStartedAt: now,
+      messages: 0,
+      bytes: 0,
+      identity: null,
+      digest: null,
+      closing: false,
     };
     this.peers.add(peer);
     return peer;
   }
 
   role(sessionId: string, role: Role): Peer | undefined {
-    return [...this.peers].find((peer) => !peer.closing &&
-      peer.identity?.sessionId === sessionId && peer.identity.role === role);
+    return [...this.peers].find(
+      (peer) =>
+        !peer.closing && peer.identity?.sessionId === sessionId && peer.identity.role === role,
+    );
   }
 
   forSession(sessionId: string): Peer[] {
-    return [...this.peers].filter((peer) => !peer.closing && peer.identity?.sessionId === sessionId);
+    return [...this.peers].filter(
+      (peer) => !peer.closing && peer.identity?.sessionId === sessionId,
+    );
   }
 
   take(peer: Peer, bytes: number, now: number): boolean {
@@ -61,8 +73,10 @@ export class Connections {
     }
     peer.messages++;
     peer.bytes += bytes;
-    return peer.messages <= CONNECTION_LIMITS.maxMessagesPerSecond &&
-      peer.bytes <= CONNECTION_LIMITS.maxBytesPerSecond;
+    return (
+      peer.messages <= CONNECTION_LIMITS.maxMessagesPerSecond &&
+      peer.bytes <= CONNECTION_LIMITS.maxBytesPerSecond
+    );
   }
 }
 
@@ -71,7 +85,10 @@ export function sendEvent(peer: Peer, event: ServerEvent): boolean {
   if (peer.closing || peer.socket.readyState !== peer.socket.OPEN) return false;
   const raw = JSON.stringify(event);
   const bytes = Buffer.byteLength(raw, 'utf8');
-  if (bytes > LIMITS.maxWireBytes || peer.socket.bufferedAmount + bytes > CONNECTION_LIMITS.maxBufferedBytes) {
+  if (
+    bytes > LIMITS.maxWireBytes ||
+    peer.socket.bufferedAmount + bytes > CONNECTION_LIMITS.maxBufferedBytes
+  ) {
     return false;
   }
   try {

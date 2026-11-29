@@ -12,7 +12,7 @@ describe('authorized media utilities', () => {
     expect(allowedTab(undefined)).toBe(false);
   });
   it('encodes clamped signed little-endian PCM', () => {
-    expect([...pcm16(new Float32Array([-2, 0, 2, NaN]))]).toEqual([0,128,0,0,255,127,0,0]);
+    expect([...pcm16(new Float32Array([-2, 0, 2, NaN]))]).toEqual([0, 128, 0, 0, 255, 127, 0, 0]);
   });
   it('produces a schema-compatible 200 ms audio chunk', () => {
     const chunk = audioChunk(new Float32Array(3200), 0);
@@ -31,31 +31,50 @@ describe('capture resource cleanup', () => {
     const close = vi.fn(async () => {});
     const portClose = vi.fn();
     const track = { readyState: 'live', stop, addEventListener: vi.fn() };
-    vi.stubGlobal('navigator', { mediaDevices: { getUserMedia: async () => ({ getTracks: () => [track] }) } });
+    vi.stubGlobal('navigator', {
+      mediaDevices: { getUserMedia: async () => ({ getTracks: () => [track] }) },
+    });
     vi.stubGlobal('chrome', { runtime: { getURL: (path: string) => path } });
-    vi.stubGlobal('AudioContext', class {
-      sampleRate = LIMITS.audioSampleRate;
-      state = 'running';
-      destination = {};
-      audioWorklet = { addModule: async () => {} };
-      createMediaStreamSource() { return { connect: vi.fn() }; }
-      resume = async () => {};
-      close = close;
-    });
-    vi.stubGlobal('AudioWorkletNode', class {
-      port = { onmessage: null, close: portClose };
-      connect = vi.fn();
-      disconnect() { throw new Error('Already disconnected'); }
-    });
+    vi.stubGlobal(
+      'AudioContext',
+      class {
+        sampleRate = LIMITS.audioSampleRate;
+        state = 'running';
+        destination = {};
+        audioWorklet = { addModule: async () => {} };
+        createMediaStreamSource() {
+          return { connect: vi.fn() };
+        }
+        resume = async () => {};
+        close = close;
+      },
+    );
+    vi.stubGlobal(
+      'AudioWorkletNode',
+      class {
+        port = { onmessage: null, close: portClose };
+        connect = vi.fn();
+        disconnect() {
+          throw new Error('Already disconnected');
+        }
+      },
+    );
     const manager = new CaptureManager();
     try {
-      await manager.start('synthetic-stream', async () => {}, () => {});
+      await manager.start(
+        'synthetic-stream',
+        async () => {},
+        () => {},
+      );
       expect(() => manager.stop()).not.toThrow();
       expect(stop).toHaveBeenCalledOnce();
       expect(portClose).toHaveBeenCalledOnce();
       expect(close).toHaveBeenCalledOnce();
       manager.stop();
       expect(stop).toHaveBeenCalledOnce();
-    } finally { manager.stop(); vi.unstubAllGlobals(); }
+    } finally {
+      manager.stop();
+      vi.unstubAllGlobals();
+    }
   });
 });

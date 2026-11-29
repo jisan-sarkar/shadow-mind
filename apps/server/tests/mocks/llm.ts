@@ -5,6 +5,9 @@ export class MockLanguageProvider implements LanguageProvider {
   constructor(private readonly chunks: readonly string[] = ['Synthetic ', 'feedback.']) {}
   async *stream(input: GenerationInput, signal: AbortSignal): AsyncGenerator<string> {
     this.calls.push(input);
-    for (const chunk of this.chunks) { signal.throwIfAborted(); yield chunk; }
+    for (const chunk of this.chunks) {
+      signal.throwIfAborted();
+      yield chunk;
+    }
   }
 }

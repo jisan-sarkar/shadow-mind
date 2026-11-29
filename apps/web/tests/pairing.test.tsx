@@ -6,13 +6,21 @@ import { pairSession } from '../src/lib/api';
 
 const mounted: Array<() => void> = [];
 function mount() {
-  const container = document.createElement('div'); document.body.append(container);
-  const root = createRoot(container); const pair = vi.fn(async () => true);
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root = createRoot(container);
+  const pair = vi.fn(async () => true);
   act(() => root.render(<PairingForm busy={false} onPair={pair} />));
-  mounted.push(() => { act(() => root.unmount()); container.remove(); });
+  mounted.push(() => {
+    act(() => root.unmount());
+    container.remove();
+  });
   return { container, pair };
 }
-afterEach(() => { mounted.splice(0).forEach((close) => close()); vi.unstubAllGlobals(); });
+afterEach(() => {
+  mounted.splice(0).forEach((close) => close());
+  vi.unstubAllGlobals();
+});
 
 describe('pairing', () => {
   it('requires a code and explicit acknowledgment', () => {
@@ -22,15 +30,21 @@ describe('pairing', () => {
     expect(container.querySelector('label[for=pair-code]')?.textContent).toBe('Pairing code');
   });
   it('rejects malformed codes before networking', async () => {
-    const fetcher = vi.fn(); vi.stubGlobal('fetch', fetcher);
+    const fetcher = vi.fn();
+    vi.stubGlobal('fetch', fetcher);
     await expect(pairSession('bad', new AbortController().signal)).rejects.toThrow();
     expect(fetcher).not.toHaveBeenCalled();
   });
   it('propagates cancellation to the pending pairing fetch', async () => {
     const controller = new AbortController();
-    const fetcher = vi.fn((_url: string, options: RequestInit) => new Promise((_resolve, reject) => {
-      options.signal?.addEventListener('abort', () => reject(new Error('Aborted')), { once: true });
-    }));
+    const fetcher = vi.fn(
+      (_url: string, options: RequestInit) =>
+        new Promise((_resolve, reject) => {
+          options.signal?.addEventListener('abort', () => reject(new Error('Aborted')), {
+            once: true,
+          });
+        }),
+    );
     vi.stubGlobal('fetch', fetcher);
     const pending = pairSession('ABCDEFGH', controller.signal);
     controller.abort();
@@ -38,8 +52,17 @@ describe('pairing', () => {
     expect(fetcher).toHaveBeenCalledOnce();
   });
   it('uses the same-origin pairing route and rejects invalid credentials', async () => {
-    const fetcher = vi.fn(async () => ({ ok: true, json: async () => ({ token: 'bad' }) })); vi.stubGlobal('fetch', fetcher);
+    const fetcher = vi.fn(async () => ({ ok: true, json: async () => ({ token: 'bad' }) }));
+    vi.stubGlobal('fetch', fetcher);
     await expect(pairSession('ABCDEFGH', new AbortController().signal)).rejects.toThrow();
-    expect(fetcher).toHaveBeenCalledWith('/api/sessions/pair', expect.objectContaining({ method: 'POST', credentials: 'omit', cache: 'no-store', redirect: 'error' }));
+    expect(fetcher).toHaveBeenCalledWith(
+      '/api/sessions/pair',
+      expect.objectContaining({
+        method: 'POST',
+        credentials: 'omit',
+        cache: 'no-store',
+        redirect: 'error',
+      }),
+    );
   });
 });

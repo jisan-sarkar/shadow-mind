@@ -4,12 +4,12 @@ A TypeScript monorepo for mock interviews, accessibility workflows and explicitl
 
 ## Workspace
 
-| Path | Responsibility |
-| --- | --- |
-| `apps/extension` | Authorized browser-tab input collection and session controls |
-| `apps/server` | Session credentials, WebSocket state and opt-in AI processing |
-| `apps/web` | Responsive companion viewer and explicit practice requests |
-| `packages/shared` | Shared protocol, contracts and runtime validation |
+| Path              | Responsibility                                                |
+| ----------------- | ------------------------------------------------------------- |
+| `apps/extension`  | Authorized browser-tab input collection and session controls  |
+| `apps/server`     | Session credentials, WebSocket state and opt-in AI processing |
+| `apps/web`        | Responsive companion viewer and explicit practice requests    |
+| `packages/shared` | Shared protocol, contracts and runtime validation             |
 
 ## Development status
 

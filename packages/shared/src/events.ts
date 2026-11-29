@@ -55,10 +55,23 @@ export const serverEventSchema = z.discriminatedUnion('type', [
   }),
   z.strictObject({ ...request, type: z.literal('pong') }),
   z.strictObject({ ...request, type: z.literal('ack') }),
-  z.strictObject({ ...request, type: z.literal('session.snapshot'), snapshot: sessionSnapshotSchema }),
-  z.strictObject({ version, type: z.literal('error'), requestId: idSchema.optional(), error: errorSchema }),
+  z.strictObject({
+    ...request,
+    type: z.literal('session.snapshot'),
+    snapshot: sessionSnapshotSchema,
+  }),
+  z.strictObject({
+    version,
+    type: z.literal('error'),
+    requestId: idSchema.optional(),
+    error: errorSchema,
+  }),
   z.strictObject({ ...update, type: z.literal('capture.updated'), state: captureStateSchema }),
-  z.strictObject({ ...update, type: z.literal('transcript.updated'), transcript: transcriptSchema }),
+  z.strictObject({
+    ...update,
+    type: z.literal('transcript.updated'),
+    transcript: transcriptSchema,
+  }),
   z.strictObject({
     ...update,
     type: z.literal('assistant.started'),
@@ -85,7 +98,16 @@ export type ClientEventType = ClientEvent['type'];
 export type ServerEventType = ServerEvent['type'];
 
 const roleEvents = {
-  capture: ['ping', 'session.sync', 'session.end', 'capture.state', 'input.audio', 'input.caption', 'input.frame', 'assistant.cancel'],
+  capture: [
+    'ping',
+    'session.sync',
+    'session.end',
+    'capture.state',
+    'input.audio',
+    'input.caption',
+    'input.frame',
+    'assistant.cancel',
+  ],
   viewer: ['ping', 'session.sync', 'session.end', 'input.manual', 'assistant.cancel'],
 } as const satisfies Record<Role, readonly ClientEventType[]>;
 

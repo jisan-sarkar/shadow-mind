@@ -10,7 +10,12 @@ describe('server configuration', () => {
   it('uses local-safe defaults', () => {
     expect(loadConfig({})).toEqual({
       ai: null,
-      wsAllowedOrigins: ['http://localhost:5173', 'http://127.0.0.1:5173', 'http://localhost:8080', 'http://127.0.0.1:8080'],
+      wsAllowedOrigins: [
+        'http://localhost:5173',
+        'http://127.0.0.1:5173',
+        'http://localhost:8080',
+        'http://127.0.0.1:8080',
+      ],
       host: '127.0.0.1',
       port: 3000,
       nodeEnv: 'development',
@@ -20,8 +25,9 @@ describe('server configuration', () => {
   });
 
   it('parses explicit environment settings', () => {
-    expect(loadConfig({ PORT: '8080', LOG_LEVEL: 'warn', SHUTDOWN_TIMEOUT_MS: '5000' }))
-      .toMatchObject({ port: 8080, logLevel: 'warn', shutdownTimeoutMs: 5000 });
+    expect(
+      loadConfig({ PORT: '8080', LOG_LEVEL: 'warn', SHUTDOWN_TIMEOUT_MS: '5000' }),
+    ).toMatchObject({ port: 8080, logLevel: 'warn', shutdownTimeoutMs: 5000 });
   });
 
   it.each(['', '0', '65536', '1e3', 'secret-value'])('rejects invalid port %j', (port) => {
@@ -29,8 +35,9 @@ describe('server configuration', () => {
   });
 
   it('rejects invalid log levels and shutdown timeouts without echoing values', () => {
-    expect(() => loadConfig({ LOG_LEVEL: 'secret', SHUTDOWN_TIMEOUT_MS: '0' }))
-      .toThrow(/^Invalid server configuration: LOG_LEVEL, SHUTDOWN_TIMEOUT_MS$/);
+    expect(() => loadConfig({ LOG_LEVEL: 'secret', SHUTDOWN_TIMEOUT_MS: '0' })).toThrow(
+      /^Invalid server configuration: LOG_LEVEL, SHUTDOWN_TIMEOUT_MS$/,
+    );
   });
 });
 
@@ -48,7 +55,9 @@ describe('HTTP foundation', () => {
   it('returns liveness and protective headers with a server-generated request ID', async () => {
     const server = createApp();
     const result = await server.inject({
-      method: 'GET', url: API_PATHS.health, headers: { 'request-id': 'untrusted-id' },
+      method: 'GET',
+      url: API_PATHS.health,
+      headers: { 'request-id': 'untrusted-id' },
     });
     expect(result.statusCode).toBe(200);
     expect(result.json()).toEqual({ status: 'ok' });
@@ -67,7 +76,9 @@ describe('HTTP foundation', () => {
 
   it('maps typed application errors', async () => {
     const server = createApp();
-    server.get('/test-forbidden', async () => { throw new AppError('FORBIDDEN'); });
+    server.get('/test-forbidden', async () => {
+      throw new AppError('FORBIDDEN');
+    });
     const result = await server.inject('/test-forbidden');
     expect(result.statusCode).toBe(403);
     expect(result.json()).toEqual({ error: { code: 'FORBIDDEN', retryable: false } });
@@ -75,7 +86,9 @@ describe('HTTP foundation', () => {
 
   it('does not expose raw internal error details', async () => {
     const server = createApp();
-    server.get('/test-error', async () => { throw new Error('private-payload'); });
+    server.get('/test-error', async () => {
+      throw new Error('private-payload');
+    });
     const result = await server.inject('/test-error');
     expect(result.statusCode).toBe(500);
     expect(result.json()).toEqual({ error: { code: 'INTERNAL_ERROR', retryable: false } });
@@ -85,9 +98,14 @@ describe('HTTP foundation', () => {
   it('rejects oversized JSON before the handler', async () => {
     const server = createApp();
     let called = false;
-    server.post('/test-body', async () => { called = true; return { ok: true }; });
+    server.post('/test-body', async () => {
+      called = true;
+      return { ok: true };
+    });
     const result = await server.inject({
-      method: 'POST', url: '/test-body', payload: { text: 'x'.repeat(16 * 1024) },
+      method: 'POST',
+      url: '/test-body',
+      payload: { text: 'x'.repeat(16 * 1024) },
     });
     expect(result.statusCode).toBe(413);
     expect(result.json()).toEqual({ error: { code: 'PAYLOAD_TOO_LARGE', retryable: false } });
@@ -98,7 +116,10 @@ describe('HTTP foundation', () => {
     const server = createApp();
     server.post('/test-json', async () => ({ ok: true }));
     const result = await server.inject({
-      method: 'POST', url: '/test-json', headers: { 'content-type': 'application/json' }, payload: '{',
+      method: 'POST',
+      url: '/test-json',
+      headers: { 'content-type': 'application/json' },
+      payload: '{',
     });
     expect(result.statusCode).toBe(400);
     expect(result.json()).toEqual({ error: { code: 'INVALID_MESSAGE', retryable: false } });
@@ -110,7 +131,11 @@ describe('bounded shutdown', () => {
     expect(await closeWithDeadline(async () => {}, 100)).toBe('closed');
   });
   it('reports a failed close', async () => {
-    expect(await closeWithDeadline(async () => { throw new Error('private'); }, 100)).toBe('failed');
+    expect(
+      await closeWithDeadline(async () => {
+        throw new Error('private');
+      }, 100),
+    ).toBe('failed');
   });
   it('returns when a close operation stalls', async () => {
     expect(await closeWithDeadline(() => new Promise<void>(() => {}), 10)).toBe('timed_out');

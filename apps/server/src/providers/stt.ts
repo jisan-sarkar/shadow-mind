@@ -14,7 +14,9 @@ export class CompatibleSpeechProvider implements SpeechProvider {
     const response = await providerPost(this.settings, 'audio/transcriptions', form, signal);
     let body = '';
     for await (const part of readProviderText(response, 64 * 1024)) body += part;
-    const parsed = z.object({ text: z.string().max(LIMITS.maxTextChars) }).safeParse(JSON.parse(body));
+    const parsed = z
+      .object({ text: z.string().max(LIMITS.maxTextChars) })
+      .safeParse(JSON.parse(body));
     if (!parsed.success) throw new AppError('PROVIDER_UNAVAILABLE');
     return parsed.data.text.trim();
   }

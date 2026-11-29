@@ -37,18 +37,36 @@ const snapshot = {
 
 describe('REST contracts', () => {
   it('requires acknowledgement of authorized use', () => {
-    expect(createSessionRequestSchema.safeParse({ version: 1, authorizedUse: true }).success).toBe(true);
-    expect(createSessionRequestSchema.safeParse({ version: 1, authorizedUse: false }).success).toBe(false);
+    expect(createSessionRequestSchema.safeParse({ version: 1, authorizedUse: true }).success).toBe(
+      true,
+    );
+    expect(createSessionRequestSchema.safeParse({ version: 1, authorizedUse: false }).success).toBe(
+      false,
+    );
     expect(createSessionRequestSchema.safeParse({ version: 1 }).success).toBe(false);
   });
 
   it('separates pairing credentials and client roles', () => {
-    const creation = { sessionId: id, role: 'capture', token, pairingCode: 'ABCD2345', pairingExpiresAt: 1, expiresAt: 2 };
+    const creation = {
+      sessionId: id,
+      role: 'capture',
+      token,
+      pairingCode: 'ABCD2345',
+      pairingExpiresAt: 1,
+      expiresAt: 2,
+    };
     expect(createSessionResponseSchema.safeParse(creation).success).toBe(true);
     expect(pairSessionResponseSchema.safeParse(creation).success).toBe(false);
-    expect(pairSessionResponseSchema.safeParse({ sessionId: id, role: 'viewer', token, expiresAt: 2 }).success).toBe(true);
-    expect(pairSessionRequestSchema.safeParse({ version: 1, pairingCode: 'ABCD2345' }).success).toBe(true);
-    expect(pairSessionRequestSchema.safeParse({ version: 1, pairingCode: 'ABCD012I' }).success).toBe(false);
+    expect(
+      pairSessionResponseSchema.safeParse({ sessionId: id, role: 'viewer', token, expiresAt: 2 })
+        .success,
+    ).toBe(true);
+    expect(
+      pairSessionRequestSchema.safeParse({ version: 1, pairingCode: 'ABCD2345' }).success,
+    ).toBe(true);
+    expect(
+      pairSessionRequestSchema.safeParse({ version: 1, pairingCode: 'ABCD012I' }).success,
+    ).toBe(false);
   });
 });
 
@@ -63,17 +81,29 @@ describe('versioned event decoding', () => {
   it('rejects malformed JSON, wrong versions and oversized strings', () => {
     expect(decodeClientEvent('{')).toEqual({ ok: false, error: 'INVALID_MESSAGE' });
     expect(decodeClientEvent('[]')).toEqual({ ok: false, error: 'INVALID_MESSAGE' });
-    expect(decodeClientEvent(JSON.stringify({ ...request, version: 2, type: 'ping' }))).toEqual({ ok: false, error: 'UNSUPPORTED_VERSION' });
-    expect(decodeClientEvent('x'.repeat(LIMITS.maxWireBytes + 1))).toEqual({ ok: false, error: 'PAYLOAD_TOO_LARGE' });
+    expect(decodeClientEvent(JSON.stringify({ ...request, version: 2, type: 'ping' }))).toEqual({
+      ok: false,
+      error: 'UNSUPPORTED_VERSION',
+    });
+    expect(decodeClientEvent('x'.repeat(LIMITS.maxWireBytes + 1))).toEqual({
+      ok: false,
+      error: 'PAYLOAD_TOO_LARGE',
+    });
   });
 
   it('rejects wrong direction, unknown types and injected fields', () => {
     expect(clientEventSchema.safeParse({ ...request, type: 'unknown' }).success).toBe(false);
     expect(clientEventSchema.safeParse({ ...request, type: 'pong' }).success).toBe(false);
     expect(serverEventSchema.safeParse({ ...request, type: 'auth', token }).success).toBe(false);
-    expect(clientEventSchema.safeParse({ ...request, type: 'auth', token, role: 'capture' }).success).toBe(false);
-    expect(clientEventSchema.safeParse({ ...request, type: 'ping', sessionId: id }).success).toBe(false);
-    expect(clientEventSchema.safeParse({ ...request, type: 'auth', token: 'short' }).success).toBe(false);
+    expect(
+      clientEventSchema.safeParse({ ...request, type: 'auth', token, role: 'capture' }).success,
+    ).toBe(false);
+    expect(clientEventSchema.safeParse({ ...request, type: 'ping', sessionId: id }).success).toBe(
+      false,
+    );
+    expect(clientEventSchema.safeParse({ ...request, type: 'auth', token: 'short' }).success).toBe(
+      false,
+    );
   });
 
   it('enforces post-authentication role boundaries', () => {
@@ -100,18 +130,48 @@ describe('bounded payloads', () => {
   });
 
   it('rejects unknown image formats and oversized frames', () => {
-    expect(visualFrameSchema.safeParse({ mimeType: 'image/svg+xml', data: 'AAA=' }).success).toBe(false);
+    expect(visualFrameSchema.safeParse({ mimeType: 'image/svg+xml', data: 'AAA=' }).success).toBe(
+      false,
+    );
     const oversized = 'AAAA'.repeat(Math.ceil((LIMITS.maxFrameBytes + 1) / 3));
-    expect(visualFrameSchema.safeParse({ mimeType: 'image/png', data: oversized }).success).toBe(false);
+    expect(visualFrameSchema.safeParse({ mimeType: 'image/png', data: oversized }).success).toBe(
+      false,
+    );
     // Shape validation is not image-content validation; the server must decode safely.
     expect(visualFrameSchema.safeParse({ mimeType: 'image/png', data: 'AAA=' }).success).toBe(true);
   });
 
   it('rejects blank or oversized text and excessive history', () => {
-    expect(clientEventSchema.safeParse({ ...request, type: 'input.manual', text: '  ' }).success).toBe(false);
-    expect(clientEventSchema.safeParse({ ...request, type: 'input.manual', text: 'x'.repeat(LIMITS.maxTextChars + 1) }).success).toBe(false);
-    const answer = { id, question: 'Practice question', text: '', status: 'streaming', timestamp: 0 };
-    expect(sessionSnapshotSchema.safeParse({ ...snapshot, answers: Array(LIMITS.maxHistory + 1).fill(answer) }).success).toBe(false);
-    expect(serverEventSchema.safeParse({ version: 1, revision: 1, type: 'assistant.started', answer: { ...answer, status: 'completed' } }).success).toBe(false);
+    expect(
+      clientEventSchema.safeParse({ ...request, type: 'input.manual', text: '  ' }).success,
+    ).toBe(false);
+    expect(
+      clientEventSchema.safeParse({
+        ...request,
+        type: 'input.manual',
+        text: 'x'.repeat(LIMITS.maxTextChars + 1),
+      }).success,
+    ).toBe(false);
+    const answer = {
+      id,
+      question: 'Practice question',
+      text: '',
+      status: 'streaming',
+      timestamp: 0,
+    };
+    expect(
+      sessionSnapshotSchema.safeParse({
+        ...snapshot,
+        answers: Array(LIMITS.maxHistory + 1).fill(answer),
+      }).success,
+    ).toBe(false);
+    expect(
+      serverEventSchema.safeParse({
+        version: 1,
+        revision: 1,
+        type: 'assistant.started',
+        answer: { ...answer, status: 'completed' },
+      }).success,
+    ).toBe(false);
   });
 });

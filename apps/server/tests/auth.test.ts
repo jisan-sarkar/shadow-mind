@@ -27,9 +27,17 @@ describe('session credentials', () => {
     const capture = sessions.create(true);
     const viewer = sessions.pair(capture.pairingCode);
     expect(viewer.token).not.toBe(capture.token);
-    expect(sessions.authenticate(capture.token)).toEqual({ sessionId: capture.sessionId, role: 'capture' });
-    expect(sessions.authenticate(viewer.token)).toEqual({ sessionId: capture.sessionId, role: 'viewer' });
-    expect(sessions.authenticate(sessions.create(true).token).sessionId).not.toBe(capture.sessionId);
+    expect(sessions.authenticate(capture.token)).toEqual({
+      sessionId: capture.sessionId,
+      role: 'capture',
+    });
+    expect(sessions.authenticate(viewer.token)).toEqual({
+      sessionId: capture.sessionId,
+      role: 'viewer',
+    });
+    expect(sessions.authenticate(sessions.create(true).token).sessionId).not.toBe(
+      capture.sessionId,
+    );
   });
 
   it('checks role permissions without trusting client claims', () => {

@@ -16,7 +16,10 @@ export async function createSession(signal: AbortSignal) {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ version: PROTOCOL_VERSION, authorizedUse: true }),
-    credentials: 'omit', cache: 'no-store', redirect: 'error', signal,
+    credentials: 'omit',
+    cache: 'no-store',
+    redirect: 'error',
+    signal,
   });
   if (!response.ok) throw new Error('Session creation failed');
   return createSessionResponseSchema.parse(await response.json());

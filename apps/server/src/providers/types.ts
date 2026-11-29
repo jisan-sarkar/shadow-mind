@@ -16,14 +16,20 @@ export interface SpeechProvider {
 }
 
 export async function providerPost(
-  settings: ProviderSettings, path: string, body: BodyInit, signal: AbortSignal,
+  settings: ProviderSettings,
+  path: string,
+  body: BodyInit,
+  signal: AbortSignal,
   json = false,
 ): Promise<Response> {
   const headers: Record<string, string> = {};
   if (settings.apiKey) headers.authorization = `Bearer ${settings.apiKey}`;
   if (json) headers['content-type'] = 'application/json';
   const response = await fetch(`${settings.baseUrl}/${path}`, {
-    method: 'POST', headers, body, redirect: 'error',
+    method: 'POST',
+    headers,
+    body,
+    redirect: 'error',
     signal: AbortSignal.any([signal, AbortSignal.timeout(settings.timeoutMs)]),
   });
   if (!response.ok || !response.body) {
@@ -34,7 +40,10 @@ export async function providerPost(
 }
 
 // Bound provider response bytes before decoding. Never include the body in errors.
-export async function* readProviderText(response: Response, maxBytes: number): AsyncGenerator<string> {
+export async function* readProviderText(
+  response: Response,
+  maxBytes: number,
+): AsyncGenerator<string> {
   if (!response.body) throw new AppError('PROVIDER_UNAVAILABLE');
   const reader = response.body.getReader();
   const decoder = new TextDecoder('utf-8', { fatal: true });

@@ -12,7 +12,10 @@ export async function closeWithDeadline(
   });
   const closing = Promise.resolve()
     .then(close)
-    .then<CloseOutcome, CloseOutcome>(() => 'closed', () => 'failed');
+    .then<CloseOutcome, CloseOutcome>(
+      () => 'closed',
+      () => 'failed',
+    );
   try {
     return await Promise.race([closing, deadline]);
   } finally {
@@ -34,8 +37,12 @@ export function registerShutdown(app: FastifyInstance, timeoutMs: number): () =>
     app.log.info({ event: 'server.closed' }, 'Server closed');
     // Keep the guard installed until the process exits or the caller unregisters it.
   };
-  const onInterrupt = () => { void shutdown('SIGINT'); };
-  const onTerminate = () => { void shutdown('SIGTERM'); };
+  const onInterrupt = () => {
+    void shutdown('SIGINT');
+  };
+  const onTerminate = () => {
+    void shutdown('SIGTERM');
+  };
   process.on('SIGINT', onInterrupt);
   process.on('SIGTERM', onTerminate);
   return () => {

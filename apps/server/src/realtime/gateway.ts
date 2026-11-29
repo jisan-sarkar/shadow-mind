@@ -1,8 +1,18 @@
 import websocket from '@fastify/websocket';
 import {
-  API_PATHS, LIMITS, PROTOCOL_VERSION, decodeClientEvent, isEventAllowed,
+  API_PATHS,
+  LIMITS,
+  PROTOCOL_VERSION,
+  decodeClientEvent,
+  isEventAllowed,
 } from '@shadow-mind/shared';
-import type { ClientEvent, EndReason, ErrorCode, ServerEvent, SessionSnapshot } from '@shadow-mind/shared';
+import type {
+  ClientEvent,
+  EndReason,
+  ErrorCode,
+  ServerEvent,
+  SessionSnapshot,
+} from '@shadow-mind/shared';
 import type { FastifyInstance } from 'fastify';
 import type { RawData, WebSocket } from 'ws';
 import { tokenDigest } from '../auth/tokens.js';
@@ -32,7 +42,9 @@ export class RealtimeGateway {
   #stopping = false;
 
   readonly #inputs: InputPipeline;
-  constructor(private readonly sessions: SessionService, private readonly origins: readonly string[],
+  constructor(
+    private readonly sessions: SessionService,
+    private readonly origins: readonly string[],
     providers: PipelineProviders = { language: null, speech: null, media: false, vision: false },
   ) {
     this.#inputs = new InputPipeline(sessions, providers, (id, event) => {
@@ -47,7 +59,9 @@ export class RealtimeGateway {
     // Register the plugin before routes; register the WS route in a subsequent scope.
     app.register(websocket, {
       options: { maxPayload: LIMITS.maxWireBytes, perMessageDeflate: false },
-      errorHandler: (_error, socket) => { socket.terminate(); },
+      errorHandler: (_error, socket) => {
+        socket.terminate();
+      },
       preClose: (done) => {
         this.stop();
         // The plugin's custom preClose must close its own WebSocket server.
@@ -55,18 +69,26 @@ export class RealtimeGateway {
       },
     });
     app.register(async (scope) => {
-      scope.get(API_PATHS.websocket, {
-        websocket: true,
-        preValidation: async (request) => {
-          if (this.#stopping || this.#upgrades.take(request.ip) !== null || !this.#connections.canOpen(request.ip)) {
-            throw new AppError('RATE_LIMITED');
-          }
-          const origin = request.headers.origin;
-          if (typeof origin !== 'string' || !this.origins.includes(origin)) {
-            throw new AppError('FORBIDDEN');
-          }
+      scope.get(
+        API_PATHS.websocket,
+        {
+          websocket: true,
+          preValidation: async (request) => {
+            if (
+              this.#stopping ||
+              this.#upgrades.take(request.ip) !== null ||
+              !this.#connections.canOpen(request.ip)
+            ) {
+              throw new AppError('RATE_LIMITED');
+            }
+            const origin = request.headers.origin;
+            if (typeof origin !== 'string' || !this.origins.includes(origin)) {
+              throw new AppError('FORBIDDEN');
+            }
+          },
         },
-      }, (socket, request) => this.#open(socket, request.ip));
+        (socket, request) => this.#open(socket, request.ip),
+      );
     });
     app.addHook('onReady', async () => {
       this.#timer = setInterval(() => this.#sweep(), SWEEP_MS);
@@ -87,7 +109,9 @@ export class RealtimeGateway {
     });
     // Attach synchronously: no awaiting credentials before the listener exists.
     socket.on('message', (raw, binary) => {
-      try { this.#receive(peer, raw, binary); } catch {
+      try {
+        this.#receive(peer, raw, binary);
+      } catch {
         this.#error(peer, 'INTERNAL_ERROR');
         this.#close(peer, 1011);
       }
@@ -97,7 +121,11 @@ export class RealtimeGateway {
   #receive(peer: Peer, data: RawData, binary: boolean): void {
     if (peer.closing || this.#stopping || peer.socket.readyState !== peer.socket.OPEN) return;
     const now = Date.now();
-    const bytes = Array.isArray(data) ? Buffer.concat(data) : Buffer.isBuffer(data) ? data : Buffer.from(data);
+    const bytes = Array.isArray(data)
+      ? Buffer.concat(data)
+      : Buffer.isBuffer(data)
+        ? data
+        : Buffer.from(data);
     if (!this.#connections.take(peer, bytes.length, now)) {
       this.#error(peer, 'RATE_LIMITED');
       this.#close(peer, 1008);
@@ -128,7 +156,8 @@ export class RealtimeGateway {
     } catch (error) {
       const code = normalizeError(error).body.error.code;
       this.#error(peer, code, event.requestId);
-      if (!peer.identity || code === 'UNAUTHENTICATED' || code === 'INTERNAL_ERROR') this.#close(peer, 1008);
+      if (!peer.identity || code === 'UNAUTHENTICATED' || code === 'INTERNAL_ERROR')
+        this.#close(peer, 1008);
     }
   }
 
@@ -142,7 +171,8 @@ export class RealtimeGateway {
       throw new AppError('UNAUTHENTICATED');
     }
     // Reject duplicate live role connections, rather than let them take over.
-    if (this.#connections.role(identity.sessionId, identity.role)) throw new AppError('INVALID_STATE');
+    if (this.#connections.role(identity.sessionId, identity.role))
+      throw new AppError('INVALID_STATE');
     const snapshot = this.sessions.snapshotById(identity.sessionId);
     if (!snapshot) throw new AppError('UNAUTHENTICATED');
     if (!state) {
@@ -202,7 +232,12 @@ export class RealtimeGateway {
         state.revision = updated.revision;
         this.#send(peer, { version, type: 'ack', requestId: event.requestId });
         if (updated.revision !== snapshot.revision) {
-          this.#broadcast(id, { version, type: 'capture.updated', revision: updated.revision, state: updated.captureState });
+          this.#broadcast(id, {
+            version,
+            type: 'capture.updated',
+            revision: updated.revision,
+            state: updated.captureState,
+          });
         }
         return;
       }
@@ -226,17 +261,26 @@ export class RealtimeGateway {
     }
   }
 
-  #snapshot(peer: Peer, type: 'auth.ok' | 'session.snapshot', requestId: string, snapshot: SessionSnapshot): void {
+  #snapshot(
+    peer: Peer,
+    type: 'auth.ok' | 'session.snapshot',
+    requestId: string,
+    snapshot: SessionSnapshot,
+  ): void {
     const identity = peer.identity;
     if (!identity) return;
-    const event = (): ServerEvent => type === 'auth.ok'
-      ? { version, type, requestId, role: identity.role, snapshot }
-      : { version, type, requestId, snapshot };
+    const event = (): ServerEvent =>
+      type === 'auth.ok'
+        ? { version, type, requestId, role: identity.role, snapshot }
+        : { version, type, requestId, snapshot };
     // Snapshot is a detached copy; trim oldest history if encoding exceeds the wire cap.
     while (Buffer.byteLength(JSON.stringify(event()), 'utf8') > LIMITS.maxWireBytes) {
       if (snapshot.transcripts.length) snapshot.transcripts.shift();
       else if (snapshot.answers.length) snapshot.answers.shift();
-      else { this.#close(peer, 1009); return; }
+      else {
+        this.#close(peer, 1009);
+        return;
+      }
     }
     this.#send(peer, event());
   }
@@ -286,7 +330,12 @@ export class RealtimeGateway {
       const paused = this.sessions.updateCaptureState(identity.sessionId, 'paused');
       if (paused) {
         state.revision = paused.revision;
-        this.#broadcast(identity.sessionId, { version, type: 'capture.updated', revision: paused.revision, state: 'paused' });
+        this.#broadcast(identity.sessionId, {
+          version,
+          type: 'capture.updated',
+          revision: paused.revision,
+          state: 'paused',
+        });
       }
     }
   }
@@ -294,7 +343,11 @@ export class RealtimeGateway {
   #close(peer: Peer, code: number): void {
     if (peer.closing) return;
     this.#detach(peer);
-    try { peer.socket.close(code); } catch { peer.socket.terminate(); }
+    try {
+      peer.socket.close(code);
+    } catch {
+      peer.socket.terminate();
+    }
     const timer = setTimeout(() => peer.socket.terminate(), CLOSE_GRACE_MS);
     timer.unref();
     peer.socket.once('close', () => clearTimeout(timer));
@@ -305,12 +358,17 @@ export class RealtimeGateway {
     const now = Date.now();
     for (const [id, state] of this.#states) {
       if (!this.sessions.snapshotById(id)) this.#end(id, 'expired');
-      else if (state.captureLostAt !== null && now - state.captureLostAt >= LIMITS.reconnectWindowMs) this.#end(id, 'disconnected');
+      else if (
+        state.captureLostAt !== null &&
+        now - state.captureLostAt >= LIMITS.reconnectWindowMs
+      )
+        this.#end(id, 'disconnected');
     }
     for (const peer of this.#connections.peers) {
       if (peer.closing) continue;
       if (!peer.identity && now - peer.openedAt >= LIMITS.authTimeoutMs) this.#close(peer, 1008);
-      else if (peer.identity && now - peer.lastPingAt >= LIMITS.heartbeatTimeoutMs) this.#close(peer, 1008);
+      else if (peer.identity && now - peer.lastPingAt >= LIMITS.heartbeatTimeoutMs)
+        this.#close(peer, 1008);
     }
   }
 

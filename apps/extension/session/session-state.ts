@@ -9,8 +9,23 @@ export type SessionStatus = {
   notice: string;
 };
 export function initialStatus(mediaEnabled = false): SessionStatus {
-  return { phase: 'idle', capture: 'idle', pairingCode: null, pairingExpiresAt: null, expiresAt: null, tabId: null, mediaEnabled, notice: '' };
+  return {
+    phase: 'idle',
+    capture: 'idle',
+    pairingCode: null,
+    pairingExpiresAt: null,
+    expiresAt: null,
+    tabId: null,
+    mediaEnabled,
+    notice: '',
+  };
 }
 export function mayCapture(status: SessionStatus, now: number): boolean {
-  return status.mediaEnabled && status.phase === 'ready' && status.expiresAt !== null && now < status.expiresAt && status.tabId !== null;
+  return (
+    status.mediaEnabled &&
+    status.phase === 'ready' &&
+    status.expiresAt !== null &&
+    now < status.expiresAt &&
+    status.tabId !== null
+  );
 }

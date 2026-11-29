@@ -1,13 +1,29 @@
 import { expect, test } from '@playwright/test';
 import { createCapture, endViewer, openCapture, pairViewer, sendCapture } from './support/session';
 
-test('displays synthetic captions and explicit practice feedback independently', async ({ page, context, request }) => {
+test('displays synthetic captions and explicit practice feedback independently', async ({
+  page,
+  context,
+  request,
+}) => {
   const session = await createCapture(request);
   const capture = await context.newPage();
-  expect(await openCapture(capture, session.token)).toMatchObject({ type: 'auth.ok', role: 'capture' });
+  expect(await openCapture(capture, session.token)).toMatchObject({
+    type: 'auth.ok',
+    role: 'capture',
+  });
   await pairViewer(page, session.pairingCode);
-  expect(await sendCapture(capture, { type: 'capture.state', state: 'active' })).toMatchObject({ type: 'ack' });
-  expect(await sendCapture(capture, { type: 'input.caption', utteranceId: '00000000-0000-4000-8000-000000000001', text: 'Synthetic caption', final: true })).toMatchObject({ type: 'ack' });
+  expect(await sendCapture(capture, { type: 'capture.state', state: 'active' })).toMatchObject({
+    type: 'ack',
+  });
+  expect(
+    await sendCapture(capture, {
+      type: 'input.caption',
+      utteranceId: '00000000-0000-4000-8000-000000000001',
+      text: 'Synthetic caption',
+      final: true,
+    }),
+  ).toMatchObject({ type: 'ack' });
   await expect(page.getByText('Synthetic caption', { exact: true })).toBeVisible();
   await expect(page.getByText('No requests yet.', { exact: false })).toBeVisible();
   await page.getByLabel('Practice question').fill('Explain synthetic indexing practice');

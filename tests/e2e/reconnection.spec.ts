@@ -1,7 +1,11 @@
 import { expect, test } from '@playwright/test';
 import { createCapture, endViewer, openCapture, pairViewer, sendCapture } from './support/session';
 
-test('capture disconnect pauses server state and reauthentication does not resume it', async ({ page, context, request }) => {
+test('capture disconnect pauses server state and reauthentication does not resume it', async ({
+  page,
+  context,
+  request,
+}) => {
   const session = await createCapture(request);
   const capture = await context.newPage();
   await openCapture(capture, session.token);
@@ -11,12 +15,18 @@ test('capture disconnect pauses server state and reauthentication does not resum
   await capture.close();
   await expect(page.getByText('Capture: paused', { exact: true })).toBeVisible();
   const reconnected = await context.newPage();
-  expect(await openCapture(reconnected, session.token)).toMatchObject({ type: 'auth.ok', snapshot: { captureState: 'paused' } });
+  expect(await openCapture(reconnected, session.token)).toMatchObject({
+    type: 'auth.ok',
+    snapshot: { captureState: 'paused' },
+  });
   await expect(page.getByText('Capture: paused', { exact: true })).toBeVisible();
   await endViewer(page);
 });
 
-test('viewer disconnect hides content until explicit reconnect restores the snapshot', async ({ page, request }) => {
+test('viewer disconnect hides content until explicit reconnect restores the snapshot', async ({
+  page,
+  request,
+}) => {
   const session = await createCapture(request);
   // Instrument only the synthetic test page's own session socket; no payloads are recorded.
   await page.addInitScript(() => {
@@ -34,7 +44,9 @@ test('viewer disconnect hides content until explicit reconnect restores the snap
   await page.getByLabel('Practice question').fill('Synthetic reconnect question');
   await page.getByRole('button', { name: 'Ask for guidance' }).click();
   await expect(page.getByText('Synthetic practice feedback.', { exact: true })).toBeVisible();
-  await page.evaluate(() => (window as Window & { testViewerSocket?: WebSocket }).testViewerSocket?.close());
+  await page.evaluate(() =>
+    (window as Window & { testViewerSocket?: WebSocket }).testViewerSocket?.close(),
+  );
   await expect(page.getByRole('button', { name: 'Reconnect' })).toBeVisible();
   await expect(page.getByText('Synthetic reconnect question', { exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Reconnect' }).click();

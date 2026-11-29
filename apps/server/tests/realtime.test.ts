@@ -71,8 +71,14 @@ describe('realtime gateway', () => {
     const viewer = server.sessions.pair(created.pairingCode);
     const captureClient = await connect();
     const viewerClient = await connect();
-    expect(await captureClient.authenticate(created.token)).toMatchObject({ type: 'auth.ok', role: 'capture' });
-    expect(await viewerClient.authenticate(viewer.token)).toMatchObject({ type: 'auth.ok', role: 'viewer' });
+    expect(await captureClient.authenticate(created.token)).toMatchObject({
+      type: 'auth.ok',
+      role: 'capture',
+    });
+    expect(await viewerClient.authenticate(viewer.token)).toMatchObject({
+      type: 'auth.ok',
+      role: 'viewer',
+    });
     return { server, created, viewer, captureClient, viewerClient };
   }
 
@@ -94,8 +100,9 @@ describe('realtime gateway', () => {
   it('defaults production origins to empty and rejects wildcard origins', () => {
     expect(loadConfig({ NODE_ENV: 'production' }).wsAllowedOrigins).toEqual([]);
     expect(() => loadConfig({ WS_ALLOWED_ORIGINS: '*' })).toThrow('WS_ALLOWED_ORIGINS');
-    expect(loadConfig({ WS_ALLOWED_ORIGINS: 'https://practice.example' }).wsAllowedOrigins)
-      .toEqual(['https://practice.example']);
+    expect(loadConfig({ WS_ALLOWED_ORIGINS: 'https://practice.example' }).wsAllowedOrigins).toEqual(
+      ['https://practice.example'],
+    );
   });
 
   it('rejects binary frames', async () => {
@@ -103,7 +110,10 @@ describe('realtime gateway', () => {
     const client = await connect();
     const closed = once(client.socket, 'close');
     client.socket.send(Buffer.from([0, 1]));
-    expect(await client.next()).toMatchObject({ type: 'error', error: { code: 'INVALID_MESSAGE' } });
+    expect(await client.next()).toMatchObject({
+      type: 'error',
+      error: { code: 'INVALID_MESSAGE' },
+    });
     await closed;
   });
 
@@ -112,14 +122,20 @@ describe('realtime gateway', () => {
     const client = await connect();
     const closed = once(client.socket, 'close');
     client.send({ ...request(), type: 'ping' });
-    expect(await client.next()).toMatchObject({ type: 'error', error: { code: 'UNAUTHENTICATED' } });
+    expect(await client.next()).toMatchObject({
+      type: 'error',
+      error: { code: 'UNAUTHENTICATED' },
+    });
     await closed;
   });
 
   it('rejects invalid credentials', async () => {
     await start();
     const client = await connect();
-    expect(await client.authenticate('A'.repeat(43))).toMatchObject({ type: 'error', error: { code: 'UNAUTHENTICATED' } });
+    expect(await client.authenticate('A'.repeat(43))).toMatchObject({
+      type: 'error',
+      error: { code: 'UNAUTHENTICATED' },
+    });
   });
 
   it('authenticates roles and correlates ping and sync replies', async () => {
@@ -129,13 +145,20 @@ describe('realtime gateway', () => {
     expect(await captureClient.next()).toEqual({ ...ping, type: 'pong' });
     const sync = request();
     captureClient.send({ ...sync, type: 'session.sync' });
-    expect(await captureClient.next()).toMatchObject({ ...sync, type: 'session.snapshot', snapshot: { sessionId: created.sessionId, revision: 0, captureState: 'idle' } });
+    expect(await captureClient.next()).toMatchObject({
+      ...sync,
+      type: 'session.snapshot',
+      snapshot: { sessionId: created.sessionId, revision: 0, captureState: 'idle' },
+    });
   });
 
   it('rejects a duplicate live connection without evicting the first', async () => {
     const { created, captureClient } = await pair();
     const duplicate = await connect();
-    expect(await duplicate.authenticate(created.token)).toMatchObject({ type: 'error', error: { code: 'INVALID_STATE' } });
+    expect(await duplicate.authenticate(created.token)).toMatchObject({
+      type: 'error',
+      error: { code: 'INVALID_STATE' },
+    });
     captureClient.send({ ...request(), type: 'ping' });
     expect(await captureClient.next()).toMatchObject({ type: 'pong' });
   });
@@ -143,7 +166,10 @@ describe('realtime gateway', () => {
   it('rejects viewer capture-state commands', async () => {
     const { viewerClient } = await pair();
     viewerClient.send({ ...request(), type: 'capture.state', state: 'active' });
-    expect(await viewerClient.next()).toMatchObject({ type: 'error', error: { code: 'FORBIDDEN' } });
+    expect(await viewerClient.next()).toMatchObject({
+      type: 'error',
+      error: { code: 'FORBIDDEN' },
+    });
   });
 
   it('broadcasts revisioned capture state and deduplicates requests', async () => {
@@ -157,7 +183,10 @@ describe('realtime gateway', () => {
     captureClient.send({ ...message, state: 'paused' });
     expect(await captureClient.next()).toMatchObject({ type: 'ack' });
     captureClient.send({ ...request(), type: 'session.sync' });
-    expect(await captureClient.next()).toMatchObject({ type: 'session.snapshot', snapshot: { revision: 1, captureState: 'active' } });
+    expect(await captureClient.next()).toMatchObject({
+      type: 'session.snapshot',
+      snapshot: { revision: 1, captureState: 'active' },
+    });
   });
 
   it('pauses capture on disconnect and does not automatically resume it', async () => {
@@ -167,33 +196,63 @@ describe('realtime gateway', () => {
     await captureClient.next();
     await viewerClient.next();
     captureClient.socket.terminate();
-    expect(await viewerClient.next()).toMatchObject({ type: 'capture.updated', revision: 2, state: 'paused' });
+    expect(await viewerClient.next()).toMatchObject({
+      type: 'capture.updated',
+      revision: 2,
+      state: 'paused',
+    });
     const reconnected = await connect();
-    expect(await reconnected.authenticate(created.token)).toMatchObject({ type: 'auth.ok', snapshot: { revision: 2, captureState: 'paused' } });
+    expect(await reconnected.authenticate(created.token)).toMatchObject({
+      type: 'auth.ok',
+      snapshot: { revision: 2, captureState: 'paused' },
+    });
   });
 
   it('rejects unavailable processing without accepting media or text', async () => {
     const { captureClient, viewerClient } = await pair();
-    captureClient.send({ ...request(), type: 'input.caption', utteranceId: randomUUID(), text: 'Synthetic', final: true });
-    expect(await captureClient.next()).toMatchObject({ type: 'error', error: { code: 'INVALID_STATE' } });
+    captureClient.send({
+      ...request(),
+      type: 'input.caption',
+      utteranceId: randomUUID(),
+      text: 'Synthetic',
+      final: true,
+    });
+    expect(await captureClient.next()).toMatchObject({
+      type: 'error',
+      error: { code: 'INVALID_STATE' },
+    });
     viewerClient.send({ ...request(), type: 'input.manual', text: 'Synthetic practice input' });
-    expect(await viewerClient.next()).toMatchObject({ type: 'error', error: { code: 'PROVIDER_UNAVAILABLE' } });
+    expect(await viewerClient.next()).toMatchObject({
+      type: 'error',
+      error: { code: 'PROVIDER_UNAVAILABLE' },
+    });
   });
 
   it('streams an explicit manual practice request and synchronizes its answer', async () => {
     const language = new MockLanguageProvider();
     const { viewerClient } = await pair({ language, speech: null, media: false, vision: false });
-    const message = { ...request(), type: 'input.manual' as const, text: 'Synthetic practice request' };
+    const message = {
+      ...request(),
+      type: 'input.manual' as const,
+      text: 'Synthetic practice request',
+    };
     viewerClient.send(message);
     expect(await viewerClient.next()).toMatchObject({ type: 'ack', requestId: message.requestId });
     expect(await viewerClient.next()).toMatchObject({ type: 'assistant.started', revision: 1 });
     expect(await viewerClient.next()).toMatchObject({ type: 'assistant.delta', revision: 2 });
     expect(await viewerClient.next()).toMatchObject({ type: 'assistant.delta', revision: 3 });
-    expect(await viewerClient.next()).toMatchObject({ type: 'assistant.finished', revision: 4, status: 'completed' });
+    expect(await viewerClient.next()).toMatchObject({
+      type: 'assistant.finished',
+      revision: 4,
+      status: 'completed',
+    });
     viewerClient.send(message);
     expect(await viewerClient.next()).toMatchObject({ type: 'ack', requestId: message.requestId });
     viewerClient.send({ ...request(), type: 'session.sync' });
-    expect(await viewerClient.next()).toMatchObject({ type: 'session.snapshot', snapshot: { revision: 4, answers: [{ text: 'Synthetic feedback.', status: 'completed' }] } });
+    expect(await viewerClient.next()).toMatchObject({
+      type: 'session.snapshot',
+      snapshot: { revision: 4, answers: [{ text: 'Synthetic feedback.', status: 'completed' }] },
+    });
     expect(language.calls).toHaveLength(1);
   });
 
@@ -213,8 +272,12 @@ describe('realtime gateway', () => {
     vi.spyOn(Date, 'now').mockReturnValue(now);
     const { captureClient } = await pair();
     for (let index = 0; index < 30; index++) captureClient.send({ ...request(), type: 'ping' });
-    for (let index = 0; index < 29; index++) expect(await captureClient.next()).toMatchObject({ type: 'pong' });
-    expect(await captureClient.next()).toMatchObject({ type: 'error', error: { code: 'RATE_LIMITED' } });
+    for (let index = 0; index < 29; index++)
+      expect(await captureClient.next()).toMatchObject({ type: 'pong' });
+    expect(await captureClient.next()).toMatchObject({
+      type: 'error',
+      error: { code: 'RATE_LIMITED' },
+    });
   });
 
   it('rejects a reconnect after the capture grace period', async () => {
@@ -222,11 +285,16 @@ describe('realtime gateway', () => {
     vi.spyOn(Date, 'now').mockImplementation(() => now);
     const { created, captureClient, viewerClient } = await pair();
     captureClient.send({ ...request(), type: 'capture.state', state: 'active' });
-    await captureClient.next(); await captureClient.next(); await viewerClient.next();
+    await captureClient.next();
+    await captureClient.next();
+    await viewerClient.next();
     captureClient.socket.terminate();
     await viewerClient.next();
     now += LIMITS.reconnectWindowMs + 1;
     const client = await connect();
-    expect(await client.authenticate(created.token)).toMatchObject({ type: 'error', error: { code: 'UNAUTHENTICATED' } });
+    expect(await client.authenticate(created.token)).toMatchObject({
+      type: 'error',
+      error: { code: 'UNAUTHENTICATED' },
+    });
   });
 });

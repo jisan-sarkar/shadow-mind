@@ -17,7 +17,12 @@ function parseEnvelope(raw: string): DecodeResult<unknown> {
     return { ok: false, error: 'INVALID_MESSAGE' };
   }
 
-  if (typeof value !== 'object' || value === null || Array.isArray(value) || !('version' in value)) {
+  if (
+    typeof value !== 'object' ||
+    value === null ||
+    Array.isArray(value) ||
+    !('version' in value)
+  ) {
     return { ok: false, error: 'INVALID_MESSAGE' };
   }
   if (value.version !== PROTOCOL_VERSION) {

@@ -1,6 +1,12 @@
 import { z } from 'zod';
 import { PROTOCOL_VERSION } from './constants.js';
-import { errorSchema, idSchema, pairingCodeSchema, timestampSchema, tokenSchema } from './schemas.js';
+import {
+  errorSchema,
+  idSchema,
+  pairingCodeSchema,
+  timestampSchema,
+  tokenSchema,
+} from './schemas.js';
 
 // Acknowledgement is necessary but does not prove actual participant consent.
 export const createSessionRequestSchema = z.strictObject({

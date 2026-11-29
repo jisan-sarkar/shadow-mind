@@ -11,9 +11,21 @@ export async function validateFrame(frame: VisualFrame): Promise<ImageContext> {
   const png = bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
   if (frame.mimeType === 'image/jpeg' ? !jpeg : !png) throw new AppError('INVALID_MESSAGE');
   try {
-    const image = sharp(bytes, { limitInputPixels: 1280 * 720, failOn: 'warning', animated: false });
+    const image = sharp(bytes, {
+      limitInputPixels: 1280 * 720,
+      failOn: 'warning',
+      animated: false,
+    });
     const meta = await image.metadata();
-    if (meta.format !== (jpeg ? 'jpeg' : 'png') || !meta.width || !meta.height || meta.width > 1280 || meta.height > 720 || (meta.pages ?? 1) !== 1) throw new AppError('INVALID_MESSAGE');
+    if (
+      meta.format !== (jpeg ? 'jpeg' : 'png') ||
+      !meta.width ||
+      !meta.height ||
+      meta.width > 1280 ||
+      meta.height > 720 ||
+      (meta.pages ?? 1) !== 1
+    )
+      throw new AppError('INVALID_MESSAGE');
     // Decode and re-encode; no metadata, arbitrary URLs or original bytes forwarded.
     const encoded = await image.flatten({ background: '#ffffff' }).jpeg({ quality: 75 }).toBuffer();
     if (encoded.length > LIMITS.maxFrameBytes) throw new AppError('PAYLOAD_TOO_LARGE');
@@ -21,5 +33,7 @@ export async function validateFrame(frame: VisualFrame): Promise<ImageContext> {
   } catch (error) {
     if (error instanceof AppError) throw error;
     throw new AppError('INVALID_MESSAGE');
-  } finally { bytes.fill(0); }
+  } finally {
+    bytes.fill(0);
+  }
 }

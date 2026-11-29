@@ -13,7 +13,11 @@ const language: LanguageProvider = {
     yield 'practice feedback.';
   },
 };
-const config = loadConfig({ NODE_ENV: 'test', LOG_LEVEL: 'silent', WS_ALLOWED_ORIGINS: 'http://127.0.0.1:5173' });
+const config = loadConfig({
+  NODE_ENV: 'test',
+  LOG_LEVEL: 'silent',
+  WS_ALLOWED_ORIGINS: 'http://127.0.0.1:5173',
+});
 const app = buildApp(config, { language, speech: null, media: true, vision: false });
 await app.listen({ host: '127.0.0.1', port: 3000 });
 registerShutdown(app, 5000);

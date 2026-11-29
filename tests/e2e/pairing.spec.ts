@@ -7,7 +7,9 @@ test('requires consent, pairs once and rejects code replay', async ({ page, requ
   await page.getByLabel('Pairing code').fill(capture.pairingCode);
   await expect(page.getByRole('button', { name: 'Connect session' })).toBeDisabled();
   await pairViewer(page, capture.pairingCode);
-  const replay = await request.post('/api/sessions/pair', { data: { version: 1, pairingCode: capture.pairingCode } });
+  const replay = await request.post('/api/sessions/pair', {
+    data: { version: 1, pairingCode: capture.pairingCode },
+  });
   expect(replay.status()).toBe(404);
   expect(await replay.json()).toMatchObject({ error: { code: 'PAIRING_UNAVAILABLE' } });
   await endViewer(page);

@@ -28,12 +28,19 @@ function configuredProviders(config: ServerConfig): PipelineProviders {
   const settings = { baseUrl, apiKey, timeoutMs };
   return {
     language: new CompatibleLanguageProvider({ ...settings, model: ai.llmModel }),
-    speech: ai.media && ai.sttModel ? new CompatibleSpeechProvider({ ...settings, model: ai.sttModel }) : null,
-    media: ai.media, vision: ai.vision,
+    speech:
+      ai.media && ai.sttModel
+        ? new CompatibleSpeechProvider({ ...settings, model: ai.sttModel })
+        : null,
+    media: ai.media,
+    vision: ai.vision,
   };
 }
 
-export function buildApp(config: ServerConfig = loadConfig(), providers = configuredProviders(config)) {
+export function buildApp(
+  config: ServerConfig = loadConfig(),
+  providers = configuredProviders(config),
+) {
   const app = Fastify({
     logger: createLoggerOptions(config.logLevel),
     disableRequestLogging: true,

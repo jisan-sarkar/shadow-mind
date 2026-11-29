@@ -1,6 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { LIMITS } from '@shadow-mind/shared';
-import type { CaptureState, CreateSessionResponse, PairSessionResponse, Role, SessionSnapshot } from '@shadow-mind/shared';
+import type {
+  CaptureState,
+  CreateSessionResponse,
+  PairSessionResponse,
+  Role,
+  SessionSnapshot,
+} from '@shadow-mind/shared';
 import { createToken, tokenDigest } from '../auth/tokens.js';
 import { AppError } from '../lib/errors.js';
 import { PairingCodes } from './pairing.js';
@@ -39,12 +45,26 @@ export class SessionService {
       const digest = this.#codes.digest(pairingCode);
       if (digest === null || this.#store.hasPairing(digest)) continue;
       this.#store.insert({
-        snapshot: { sessionId, revision: 0, expiresAt, captureState: 'idle', transcripts: [], answers: [] },
+        snapshot: {
+          sessionId,
+          revision: 0,
+          expiresAt,
+          captureState: 'idle',
+          transcripts: [],
+          answers: [],
+        },
         captureDigest: token.digest,
         viewerDigest: null,
         pairing: { digest, expiresAt: pairingExpiresAt },
       });
-      return { sessionId, role: 'capture', token: token.raw, pairingCode, pairingExpiresAt, expiresAt };
+      return {
+        sessionId,
+        role: 'capture',
+        token: token.raw,
+        pairingCode,
+        pairingExpiresAt,
+        expiresAt,
+      };
     }
     throw new AppError('INTERNAL_ERROR');
   }
@@ -54,11 +74,17 @@ export class SessionService {
     const now = this.#now();
     this.#store.sweep(now);
     const digest = this.#codes.digest(code);
-    if (digest === null || !this.#store.hasPairing(digest)) throw new AppError('PAIRING_UNAVAILABLE');
+    if (digest === null || !this.#store.hasPairing(digest))
+      throw new AppError('PAIRING_UNAVAILABLE');
     const token = this.#uniqueToken();
     const snapshot = this.#store.consumePairing(digest, token.digest, now);
     if (!snapshot) throw new AppError('PAIRING_UNAVAILABLE');
-    return { sessionId: snapshot.sessionId, role: 'viewer', token: token.raw, expiresAt: snapshot.expiresAt };
+    return {
+      sessionId: snapshot.sessionId,
+      role: 'viewer',
+      token: token.raw,
+      expiresAt: snapshot.expiresAt,
+    };
   }
 
   authenticate(token: unknown): AuthenticatedSession {
