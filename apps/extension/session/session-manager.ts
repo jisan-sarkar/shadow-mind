@@ -63,11 +63,21 @@ export class SessionManager {
     });
   }
   #receive(event: ServerEvent): void {
+    if (event.type === 'auth.ok') {
+      // A new connection cannot resume local capture.
+      const capture = event.snapshot.captureState === 'idle' ? 'idle' : 'paused';
+      if (capture !== this.#state.capture) this.#patch({ capture });
+      return;
+    }
     if (event.type === 'session.ended') {
       this.#reset('Session ended.');
       return;
     }
-    if (event.type === 'capture.updated' && event.state !== 'active') this.#stopLocal();
+    if (event.type === 'capture.updated' && event.state !== 'active') {
+      this.#stopLocal();
+      if (event.state === 'paused' && this.#state.capture === 'idle')
+        this.#patch({ capture: 'paused' });
+    }
     // Transcript and answer contents are never retained by the capture client.
   }
   async #create(tabId: number): Promise<void> {
@@ -117,7 +127,7 @@ export class SessionManager {
     try {
       await this.#client.connect(this.#token);
       if (epoch !== this.#epoch) throw new Error('Cancelled');
-      this.#patch({ phase: 'ready', capture: 'paused' });
+      this.#patch({ phase: 'ready' });
     } catch {
       if (epoch === this.#epoch) this.#lost();
       throw new Error('Reconnect failed');

@@ -1,0 +1,124 @@
+import { createServer } from 'node:http';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { afterEach, describe, expect, it } from 'vitest';
+import { pcmToWav } from '../src/inputs/transcription.js';
+import { CompatibleLanguageProvider } from '../src/providers/llm.js';
+import { CompatibleSpeechProvider } from '../src/providers/stt.js';
+
+describe('compatible provider HTTP adapters', () => {
+  let server: ReturnType<typeof createServer> | undefined;
+  afterEach(async () => {
+    const instance = server;
+    if (!instance) return;
+    server = undefined;
+    const closed = new Promise<void>((resolve) => instance.close(() => resolve()));
+    instance.closeAllConnections();
+    await closed;
+  });
+
+  async function start(handler: (request: IncomingMessage, response: ServerResponse) => void) {
+    const instance = createServer(handler);
+    server = instance;
+    await new Promise<void>((resolve) => instance.listen(0, '127.0.0.1', resolve));
+    const address = instance.address();
+    if (!address || typeof address === 'string') throw new Error('Missing test listener');
+    return {
+      baseUrl: `http://127.0.0.1:${address.port}/v1`,
+      model: 'fixture-model',
+      apiKey: 'synthetic-test-key',
+      timeoutMs: 1000,
+    };
+  }
+
+  async function readBody(request: IncomingMessage): Promise<Buffer> {
+    const chunks: Buffer[] = [];
+    for await (const chunk of request) chunks.push(chunk);
+    return Buffer.concat(chunks);
+  }
+
+  const input = { system: 'Synthetic instruction', text: 'Synthetic request' };
+
+  it('posts a private streaming chat request and decodes the response', async () => {
+    const settings = await start((request, response) => {
+      void readBody(request).then((body) => {
+        const expected = {
+          model: 'fixture-model',
+          stream: true,
+          max_completion_tokens: 1024,
+          store: false,
+          messages: [
+            { role: 'system', content: input.system },
+            { role: 'user', content: input.text },
+          ],
+        };
+        if (
+          request.url !== '/v1/chat/completions' ||
+          request.method !== 'POST' ||
+          request.headers.authorization !== 'Bearer synthetic-test-key' ||
+          request.headers['content-type'] !== 'application/json' ||
+          body.toString('utf8') !== JSON.stringify(expected)
+        ) {
+          response.writeHead(400).end();
+          return;
+        }
+        response.writeHead(200, { 'content-type': 'Text/Event-Stream; charset=utf-8' });
+        response.write('data: {"choices":[{"delta":{"content":"Synthetic "}}]}\n\n');
+        response.end(
+          'data: {"choices":[{"delta":{"content":"feedback"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
+        );
+      });
+    });
+    const provider = new CompatibleLanguageProvider(settings);
+    await expect(
+      Array.fromAsync(provider.stream(input, new AbortController().signal)),
+    ).resolves.toEqual(['Synthetic ', 'feedback']);
+  });
+
+  it('rejects similar but unsupported media types', async () => {
+    const settings = await start((_request, response) => {
+      response.writeHead(200, { 'content-type': 'application/text/event-stream' });
+      response.end('data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n');
+    });
+    const provider = new CompatibleLanguageProvider(settings);
+    await expect(
+      Array.fromAsync(provider.stream(input, new AbortController().signal)),
+    ).rejects.toMatchObject({ code: 'PROVIDER_UNAVAILABLE' });
+  });
+
+  it('aborts an open response body when its deadline expires', async () => {
+    const settings = await start((_request, response) => {
+      response.writeHead(200, { 'content-type': 'text/event-stream' });
+      response.write('data: {"choices":[{"delta":{"content":"Synthetic"}}]}\n\n');
+    });
+    const provider = new CompatibleLanguageProvider(settings);
+    const result = provider.stream(input, new AbortController().signal);
+    await expect(result.next()).resolves.toEqual({ value: 'Synthetic', done: false });
+    await expect(result.next()).rejects.toMatchObject({ name: 'TimeoutError' });
+  });
+
+  it('posts multipart WAV transcription and parses the JSON response', async () => {
+    const wav = pcmToWav(Buffer.alloc(320));
+    const settings = await start((request, response) => {
+      void readBody(request).then((body) => {
+        if (
+          request.url !== '/v1/audio/transcriptions' ||
+          request.method !== 'POST' ||
+          !request.headers['content-type']?.startsWith('multipart/form-data; boundary=') ||
+          !body.includes('name="model"\r\n\r\nfixture-model') ||
+          !body.includes('name="response_format"\r\n\r\njson') ||
+          !body.includes('filename="segment.wav"\r\nContent-Type: audio/wav') ||
+          !body.includes(wav)
+        ) {
+          response.writeHead(400).end();
+          return;
+        }
+        response.writeHead(200, { 'content-type': 'application/json' });
+        response.end(JSON.stringify({ text: ' Synthetic transcript ' }));
+      });
+    });
+    const provider = new CompatibleSpeechProvider(settings);
+    await expect(provider.transcribe(wav, new AbortController().signal)).resolves.toBe(
+      'Synthetic transcript',
+    );
+  });
+});

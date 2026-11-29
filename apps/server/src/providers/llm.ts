@@ -82,7 +82,8 @@ export class CompatibleLanguageProvider implements LanguageProvider {
       signal,
       true,
     );
-    if (!response.headers.get('content-type')?.includes('text/event-stream')) {
+    const mediaType = response.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase();
+    if (mediaType !== 'text/event-stream') {
       await response.body?.cancel().catch(() => {});
       throw new AppError('PROVIDER_UNAVAILABLE');
     }
