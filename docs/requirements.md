@@ -1,6 +1,6 @@
 # MVP requirements
 
-Status: planned, not implemented.
+This page defines the scope and release criteria for the local MVP.
 
 Shadow Mind supports mock interviews, accessibility and sessions with disclosed, permitted AI assistance and appropriate participant consent.
 
@@ -13,4 +13,4 @@ Shadow Mind supports mock interviews, accessibility and sessions with disclosed,
 
 ## Acceptance
 
-Validate permissions, termination, data minimization, secure session boundaries and browser compatibility before release. Respect platform restrictions and assessment rules. Features are not yet implemented.
+Validate permissions, termination, data minimization, secure session boundaries and browser compatibility before release. Respect platform restrictions and assessment rules. See [validation](validation.md) for current evidence and remaining checks.

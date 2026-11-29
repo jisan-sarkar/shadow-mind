@@ -1,6 +1,6 @@
 # Protocol v1
 
-Status: shared schemas, backend, transport, extension, input/assistant modules and companion UI integrated in source. Full compilation, browser validation and provider connectivity remain pending.
+Shared schemas back the REST, WebSocket, extension and companion implementations. See [validation](validation.md) for exercised paths and provider checks.
 
 All applications import the public `@shadow-mind/shared` package. Its Zod schemas are the source of truth for message shape and inferred TypeScript types. The protocol supports mock interviews, accessibility and disclosed, permitted assistance with appropriate participant consent. Acknowledging authorized use is not proof of consent. No microphone capture or restriction bypass is included.
 
@@ -49,7 +49,7 @@ The proposed gateway uses `@fastify/websocket` with text-only JSON and disables 
 
 The gateway bounds upgrades to 30/minute/IP and 240/minute globally, with at most 16 sockets per IP and 256 globally. It limits each socket to 30 messages and 2 MiB per second, a 2 MiB outbound buffer and a 256-entry per-session request-ID ledger for accepted state and input operations. Excessive input closes the connection; a slow consumer disconnects and must synchronize on reconnect. Authentication and heartbeat deadlines are swept every second. The service invalidates credentials and clears snapshots on termination; the gateway emits terminal events before closing, with a bounded close grace. A reconnect never resumes active capture automatically; new capture activation requires a new request ID and explicit user action. Server-side state alone does not establish actual consent.
 
-Authentication, liveness, synchronization, capture-state reporting and termination are available without an AI provider. Input and generation are rejected when their configuration or lifecycle prerequisites are not satisfied. The shared snapshot size ceiling is enforced on outbound messages. Runtime verification remains deferred.
+Authentication, liveness, synchronization, capture-state reporting and termination are available without an AI provider. Input and generation are rejected when their configuration or lifecycle prerequisites are not satisfied. The shared snapshot size ceiling is enforced on outbound messages.
 
 ## Input and output
 
@@ -63,7 +63,7 @@ The server emits `transcript.updated` and answer events (`assistant.started`, `a
 
 ## Provider integration (Section 7)
 
-No provider is selected by default and no external calls are made unless `AI_ENABLED=true` is configured. Set an operator-controlled `AI_BASE_URL` (including the API prefix, e.g. `/v1`), `AI_LLM_MODEL` and, for HTTPS, `AI_API_KEY`. Only HTTPS or HTTP loopback URLs are accepted, with no embedded credentials, query or fragment; redirects are rejected. Loopback must refer to the server's own network namespace. The adapter uses the OpenAI-compatible Chat Completions SSE and Audio Transcriptions multipart WAV interfaces; specific models and third-party implementations must be verified before use. The chat model must accept streaming, `max_completion_tokens`, `store: false` and, if vision is enabled, image data URLs. The transcription model must accept WAV and JSON output. No external service is silently chosen and no provider is connected during tests. `store: false` is not a provider retention guarantee.
+No provider is selected by default and no external calls are made unless `AI_ENABLED=true` is configured. Set an operator-controlled `AI_BASE_URL` (including the API prefix, e.g. `/v1`), `AI_LLM_MODEL` and, for HTTPS, `AI_API_KEY`. Only HTTPS or HTTP loopback URLs are accepted, with no embedded credentials, query or fragment; redirects are rejected. Loopback must refer to the server's own network namespace. The adapter uses the OpenAI-compatible Chat Completions SSE and Audio Transcriptions multipart WAV interfaces; specific models and third-party implementations must be verified before use. The chat model must accept streaming, `max_completion_tokens`, `store: false` and, if vision is enabled, image data URLs. The transcription model must accept WAV and JSON output. Automated tests use synthetic provider doubles and loopback HTTP fixtures. `store: false` is not a provider retention guarantee.
 
 Enable `AI_MEDIA_ENABLED=true` separately only after obtaining appropriate participant consent and reviewing provider processing/retention, pricing, and platform rules. Set `AI_STT_MODEL` for audio. Audio is transcribed in non-overlapping four-second segments; incomplete segments are discarded on pause, disconnect or sequence gaps. This is batch speech recognition, not streaming STT or speaker identification. Only one STT request per session and four globally can run at once. Overloaded completed segments are dropped and rejected; no unbounded queue. Capture pause discards audio and aborts pending transcription; stopping cannot undo already-transmitted data. Captions are explicitly supplied by the user, upserted in memory using a bounded per-session utterance-ID mapping, and never automatically sent to the LLM.
 

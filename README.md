@@ -13,7 +13,7 @@ A TypeScript monorepo for mock interviews, accessibility workflows and explicitl
 
 ## Development status
 
-Initial source implementations are integrated; the MVP is **not yet runtime-validated or release-ready**. Provider selection, a real dependency lockfile, browser tests, builds, functional checks and deployment hardening remain pending. AI and media collection are off by default. No automatic answer generation from audio or captions, microphone capture, or continuous video recording.
+The local MVP supports consent-based pairing and session control. Workspace, synthetic browser and loopback container checks are documented in [validation](docs/validation.md). AI and media collection are off by default. Native media, live provider compatibility and production deployment remain release gates.
 
 Use Node.js 24 and the pinned pnpm version. See [development](docs/development.md) and [integration](docs/integration.md) for the direct and Compose setup. [Architecture](docs/architecture.md), [protocol](docs/protocol.md), [extension](docs/extension.md), [web](docs/web.md) and [privacy](docs/privacy.md) describe the current source design.
 

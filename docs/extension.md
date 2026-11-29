@@ -1,10 +1,10 @@
 # Browser extension MVP
 
-Status: implementation draft; Chromium build, permission behavior and runtime checks pending.
+The packaged MV3 extension has been exercised in Chrome with media disabled. See [validation](validation.md) for verified behavior and native media checks still required.
 
 The MV3 extension supports Chrome 116+ and explicitly authorized Google Meet sessions. The popup requires acknowledgement that participants are informed and consent to the permitted assistance and media. Acknowledgement is not proof of consent; do not use for undisclosed assistance or where capture or AI is prohibited.
 
-## Local setup (after backend integration)
+## Local setup
 
 Set `VITE_SERVER_PORT=3000` (default direct development) or `8080` (Compose gateway) in the extension env file and rebuild. Both HTTP and WebSocket use that exact loopback port. Add the actual installed extension origin `chrome-extension://<extension-id>` to `WS_ALLOWED_ORIGINS` on the server while retaining needed local viewer origins; restart the server after changes. No wildcard origins. `VITE_ENABLE_MEDIA=false` remains the default even though input processing is implemented in source. Enable media only after consent, provider and browser validation. Public HTTPS/WSS and permissions review remain future work. See [integration](integration.md).
 
@@ -14,4 +14,4 @@ Audio is mono 16 kHz PCM with a 200 ms worklet buffer; chunks dropped while an e
 
 ## Validation required before use
 
-Build WXT and verify generated permissions, offscreen document path, worker message sender identity and worklet asset packaging. Test real Chrome tab permission grants, local playback, track cleanup, worker suspension, reconnection, tab navigation, frame acquisition, consent controls and selected-caption sharing using synthetic or appropriately consented test data. Run the extension unit tests after dependency installation. The unit tests currently cover pure capture utilities and state gating, not browser APIs or end-to-end media behavior.
+Build and reload the unpacked extension. Open a private authorized test tab, invoke the toolbar popup, acknowledge consent, create a session and pair the companion. Before enabling media, verify tab permission grants, local playback, worklet processing, indicators, pause and termination cleanup, suspension, reconnect, one-shot frames and selected-caption sharing with authorized synthetic fixtures. Extension unit tests cover capture utilities and state gating. Native browser APIs require a separate Chrome check.
