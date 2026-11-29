@@ -35,7 +35,7 @@ export function createLoggerOptions(level: ServerConfig['logLevel']) {
     serializers: {
       req: () => ({}),
       res: () => ({}),
-      err: () => ({}),
+      err: () => ({ type: 'Error', message: 'Redacted', stack: '' }),
     },
   };
 }

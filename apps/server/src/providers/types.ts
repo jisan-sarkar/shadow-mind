@@ -18,7 +18,7 @@ export interface SpeechProvider {
 export async function providerPost(
   settings: ProviderSettings,
   path: string,
-  body: BodyInit,
+  body: string | FormData,
   signal: AbortSignal,
   json = false,
 ): Promise<Response> {

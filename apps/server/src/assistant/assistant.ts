@@ -59,7 +59,7 @@ export class Assistant {
   async #run(
     id: string,
     job: Job,
-    answer: Answer,
+    answer: Extract<ServerEvent, { type: 'assistant.started' }>['answer'],
     prepare: (signal: AbortSignal) => Promise<GenerationInput>,
   ): Promise<void> {
     let started = false;

@@ -50,7 +50,15 @@ export default defineBackground(() => {
           return workerCommand({ type: 'caption', tabId, text });
         }
         // Native user invocation and activeTab restrictions remain in force.
-        const streamId = await chrome.tabCapture.getMediaStreamId({ targetTabId: tabId });
+        const streamId = await new Promise<string>((resolve, reject) => {
+          chrome.tabCapture.getMediaStreamId({ targetTabId: tabId }, (id) => {
+            if (chrome.runtime.lastError || !id) {
+              reject(new Error('Tab capture unavailable'));
+              return;
+            }
+            resolve(id);
+          });
+        });
         if (!streamId || (await activeTab()) !== tabId) return fail();
         return workerCommand({ type: command.type, tabId, streamId });
       }

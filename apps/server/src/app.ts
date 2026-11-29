@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import Fastify from 'fastify';
+import Fastify, { LogController } from 'fastify';
 import { loadConfig } from './config.js';
 import type { ServerConfig } from './config.js';
 import { registerErrorHandlers } from './lib/errors.js';
@@ -43,7 +43,7 @@ export function buildApp(
 ) {
   const app = Fastify({
     logger: createLoggerOptions(config.logLevel),
-    disableRequestLogging: true,
+    logController: new LogController({ disableRequestLogging: true }),
     requestIdHeader: false,
     genReqId: () => randomUUID(),
     trustProxy: false,

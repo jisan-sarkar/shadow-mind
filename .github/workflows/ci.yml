@@ -15,6 +15,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
@@ -27,41 +29,22 @@ jobs:
               console.log(`Validated ${path}`);
             }
           '
-      - name: Report missing lockfile
-        if: hashFiles('pnpm-lock.yaml') == ''
-        env:
-          TARGET_BRANCH: ${{ github.base_ref || github.ref_name }}
-        run: |
-          echo '::warning::No lockfile: dependency installation, type checking, builds, lint, formatting, unit and browser tests are not run.'
-          if [ "$TARGET_BRANCH" = main ]; then
-            echo '::error::A reviewed lockfile is required for main.'
-            exit 1
-          fi
       - name: Install pinned dependencies
-        if: hashFiles('pnpm-lock.yaml') != ''
         run: |
           corepack enable
           pnpm --version
-          pnpm install --frozen-lockfile
+          pnpm install --frozen-lockfile --strict-peer-dependencies
       - name: Type check
-        if: hashFiles('pnpm-lock.yaml') != ''
         run: pnpm typecheck
       - name: Build workspace
-        if: hashFiles('pnpm-lock.yaml') != ''
         run: pnpm build
       - name: Unit and component tests
-        if: hashFiles('pnpm-lock.yaml') != ''
         run: pnpm test
       - name: Lint
-        if: hashFiles('pnpm-lock.yaml') != ''
         run: pnpm lint
       - name: Check formatting
-        if: hashFiles('pnpm-lock.yaml') != ''
         run: pnpm format:check
       - name: Install Chromium for browser tests
-        if: hashFiles('pnpm-lock.yaml') != ''
         run: pnpm exec playwright install --with-deps chromium
       - name: Synthetic browser integration tests
-        if: hashFiles('pnpm-lock.yaml') != ''
         run: pnpm test:e2e
-      # Docker smoke checks follow local container validation.
