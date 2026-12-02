@@ -21,47 +21,26 @@ const language: LanguageProvider = {
       return;
     }
     if (input.system.startsWith('Generate concise talking points')) {
+      if (input.text.includes('synthetic layout')) {
+        yield (
+          '### Worked example\n\n' +
+          'A practical explanation with enough text to exercise wrapping. '.repeat(14)
+        );
+        await delay(30, undefined, { signal });
+        yield (
+          '\n\n| Item | Value |\n| --- | --- |\n| Key | ' +
+          'wide'.repeat(42) +
+          ' |\n\n```js\nconst value = "' +
+          'long-code'.repeat(55) +
+          '";\n```'
+        );
+        return;
+      }
       yield '• Start with a definition.';
       await delay(input.text.includes('slow') ? 30_000 : 20, undefined, { signal });
       yield '\n• Give a concrete example.';
       return;
     }
-    if (input.text.includes('Synthetic clipboard fixture')) {
-      yield '```js\nconst fixture = 1;\n```';
-      return;
-    }
-    if (input.text.includes('Synthetic provider failure')) throw new AppError('RATE_LIMITED');
-    if (input.system.includes('Select one follow-up')) {
-      if (input.text.includes('Cancel this coaching request'))
-        await delay(30_000, undefined, { signal });
-      yield '{"dimension":2}';
-      return;
-    }
-    if (input.system.includes('Score the three dimensions')) {
-      const { responses } = JSON.parse(input.text) as {
-        responses: Array<{ step: number; text: string }>;
-      };
-      yield JSON.stringify({
-        grades: [0, 2, 1].map((score, index) => ({
-          score,
-          explanation: 'Synthetic rubric feedback.',
-          evidence: { step: index, excerpt: responses[index]?.text },
-        })),
-      });
-      return;
-    }
-    if (input.system.includes('Score only the given rubric')) {
-      const { response } = JSON.parse(input.text) as { response: { text: string } };
-      yield JSON.stringify({
-        score: 2,
-        explanation: 'Synthetic retry feedback.',
-        evidence: { step: 0, excerpt: response.text },
-      });
-      return;
-    }
-    yield 'Synthetic ';
-    await delay(input.text.includes('Cancel this synthetic') ? 30_000 : 100, undefined, { signal });
-    yield 'practice feedback.';
   },
 };
 const config = loadConfig({

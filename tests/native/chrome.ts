@@ -1,4 +1,4 @@
-import { PROTOCOL_VERSION } from '../../packages/shared/dist/index.js';
+import { LIMITS, PROTOCOL_VERSION } from '../../packages/shared/dist/index.js';
 import { RuntimeClient } from '../../apps/server/tests/runtime-client.ts';
 import { RequestLimiter } from '../../apps/server/dist/sessions/session.routes.js';
 import assert from 'node:assert/strict';
@@ -268,9 +268,8 @@ try {
   }
   async function pairWebsite(website: import('@playwright/test').Page, code: string) {
     await website.getByLabel('Pairing code').fill(code);
-    await website.getByRole('checkbox').check();
-    await website.getByRole('button', { name: 'Connect session' }).click();
-    await expect(website.getByText('Live answering off', { exact: true })).toBeVisible();
+    await website.getByRole('button', { name: 'Connect', exact: true }).click();
+    await expect(website.getByRole('region', { name: 'Live answers' })).toBeVisible();
   }
 
   await expect.poll(popupText).toContain('Connect companion');
@@ -370,7 +369,9 @@ try {
       line.textContent = 'What is a process?';
     });
     await expect(website.getByRole('heading', { name: 'What is a process?' })).toBeVisible();
-    await expect(website.getByText('Answer ready', { exact: true })).toBeVisible();
+    await expect(
+      website.getByText('Give a relevant example.', { exact: false }).first(),
+    ).toBeVisible();
     await expect(website.getByText('What is a hidden caption?')).toHaveCount(0);
     assert.equal(speechCalls, beforeCaptions);
     if (meetingUrl === fixture) {
@@ -390,8 +391,10 @@ try {
     await expect(website.getByRole('heading', { name: 'What is a cache?' })).toBeVisible({
       timeout: 10000,
     });
-    if (meetingUrl === fixture) await click('End');
-    else await meeting.goto(new URL('/profile', meetingUrl).href);
+    if (meetingUrl === fixture) {
+      website.once('dialog', (dialog) => void dialog.accept());
+      await website.getByRole('button', { name: 'Disconnect' }).click();
+    } else await meeting.goto(new URL('/profile', meetingUrl).href);
     await expect.poll(indicators).toEqual(stopped);
     await expect.poll(() => sessions.size).toBe(0);
     await expect(website.getByLabel('Pairing code')).toBeVisible();
@@ -400,6 +403,29 @@ try {
       `Native Live Answers passed on ${hostname}: captions first, explicit audio switch, and cleanup.`,
     );
   }
+  const expiryPage = await context.newPage();
+  await expiryPage.goto(viewerOrigin);
+  const expired = sessions.create();
+  timeOffset = LIMITS.pairingTtlMs + 1000;
+  await expiryPage.getByLabel('Pairing code').fill(expired.pairingCode);
+  await expiryPage.getByRole('button', { name: 'Connect', exact: true }).click();
+  await expect(expiryPage.getByRole('alert')).toContainText('This code is unavailable');
+  sessions.terminate(expired.sessionId);
+  timeOffset = 0;
+
+  await meeting.goto(fixture);
+  popup = await openPopup();
+  await click('Connect');
+  await pairWebsite(expiryPage, await readCode());
+  timeOffset = LIMITS.sessionTtlMs + 1000;
+  await expect(expiryPage.getByRole('alert')).toContainText('Session expired');
+  await expect(expiryPage.getByRole('region', { name: 'Live answers' })).toHaveCount(0);
+  await expect.poll(indicators).toEqual(stopped);
+  await expect.poll(() => sessions.size).toBe(0);
+  await expiryPage.close();
+  console.log(
+    'Native companion rejected expired pairing and cleared the viewer and extension at session expiry.',
+  );
 } finally {
   await context.close();
   await app?.close();

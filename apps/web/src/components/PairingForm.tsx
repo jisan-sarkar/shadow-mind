@@ -3,61 +3,63 @@ import { LIMITS, pairingCodeSchema } from '@shadow-mind/shared';
 
 export function PairingForm({
   busy,
+  notice,
   onPair,
 }: {
   busy: boolean;
-  onPair: (code: string) => Promise<boolean>;
+  notice: string;
+  onPair: (code: string) => Promise<void>;
 }) {
   const [code, setCode] = useState('');
-  const [consent, setConsent] = useState(false);
+  const [edited, setEdited] = useState(false);
   const input = useRef<HTMLInputElement>(null);
-  const wasBusy = useRef(false);
   useEffect(() => {
-    if (wasBusy.current && !busy) input.current?.focus();
-    wasBusy.current = busy;
+    if (!busy) input.current?.focus();
   }, [busy]);
   const valid = pairingCodeSchema.safeParse(code).success;
+  const invalid = edited && code !== '' && !valid;
   return (
     <form
-      className="form-stack"
+      className="pair-form"
       onSubmit={(event) => {
         event.preventDefault();
-        if (valid && consent && !busy) void onPair(code);
+        if (!busy && valid) void onPair(code);
       }}
     >
       <label htmlFor="pair-code">Pairing code</label>
       <input
         ref={input}
         id="pair-code"
-        className="code-input"
-        autoComplete="off"
+        name="pair-code"
         inputMode="numeric"
+        autoComplete="off"
         spellCheck={false}
-        maxLength={LIMITS.pairingCodeLength + 1}
+        placeholder="000 000"
         value={code}
-        onChange={(event) => setCode(event.target.value.replace(/ /g, ''))}
-        disabled={busy}
-        aria-describedby="pair-help"
-        required
+        readOnly={busy}
+        aria-invalid={invalid || undefined}
+        aria-describedby={invalid ? 'pair-validation' : 'pair-help'}
+        onChange={(event) => {
+          setCode(event.target.value.replace(/\s/g, '').slice(0, LIMITS.pairingCodeLength + 1));
+          setEdited(true);
+        }}
       />
       <p id="pair-help" className="muted">
-        Enter the six-digit code shown in the extension.
+        Enter the six-digit code from your extension.
       </p>
-      <label className="consent">
-        <input
-          type="checkbox"
-          checked={consent}
-          onChange={(event) => setConsent(event.target.checked)}
-          disabled={busy}
-          required
-        />{' '}
-        <span>
-          I will use this session only for practice, accessibility or disclosed assistance with
-          appropriate consent.
-        </span>
-      </label>
-      <button className="primary" type="submit" disabled={!valid || !consent || busy}>
-        {busy ? 'Connecting…' : 'Connect session'}
+      {invalid && (
+        <p id="pair-validation" className="error">
+          Use exactly six digits.
+        </p>
+      )}
+      {notice && (
+        <p className="error" role="alert">
+          {notice}
+        </p>
+      )}
+      <button className="primary" type="submit" disabled={!valid || busy}>
+        {busy ? 'Connecting…' : 'Connect'}
+        <span aria-hidden="true">{busy ? '' : ' →'}</span>
       </button>
     </form>
   );

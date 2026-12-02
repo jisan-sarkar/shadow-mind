@@ -9,8 +9,8 @@ function mount() {
   const container = document.createElement('div');
   document.body.append(container);
   const root = createRoot(container);
-  const pair = vi.fn(async () => true);
-  act(() => root.render(<PairingForm busy={false} onPair={pair} />));
+  const pair = vi.fn(async () => {});
+  act(() => root.render(<PairingForm busy={false} notice="" onPair={pair} />));
   mounted.push(() => {
     act(() => root.unmount());
     container.remove();
@@ -23,10 +23,11 @@ afterEach(() => {
 });
 
 describe('pairing', () => {
-  it('requires a code and explicit acknowledgment', () => {
+  it('requires a code and uses a numeric field', () => {
     const { container } = mount();
     expect(container.querySelector('button')?.disabled).toBe(true);
-    expect(container.querySelector('input[type=checkbox]')).not.toBeNull();
+    expect(container.querySelector('input[inputmode=numeric]')).not.toBeNull();
+    expect(container.querySelector('input[type=checkbox]')).toBeNull();
     expect(container.querySelector('label[for=pair-code]')?.textContent).toBe('Pairing code');
   });
   it('rejects malformed codes before networking', async () => {

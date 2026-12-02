@@ -19,13 +19,9 @@ export async function createCapture(request: APIRequestContext): Promise<Capture
   return (await response.json()) as Capture;
 }
 export async function pairViewer(page: Page, code: string): Promise<void> {
-  await page.goto('/');
-  await page.getByLabel('Session mode').selectOption('manual');
   await page.getByLabel('Pairing code').fill(code);
-  await page.getByRole('checkbox').check();
-  await page.getByRole('button', { name: 'Connect session' }).click();
-  await expect(page.getByRole('heading', { name: 'Practice workspace' })).toBeVisible();
-  await expect(page.getByText('Connected', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Live answers' })).toBeVisible();
 }
 export async function openCapture(page: Page, token: string): Promise<Reply> {
   await page.goto('/health');
@@ -89,6 +85,6 @@ export async function endViewer(page: Page): Promise<void> {
   page.once('dialog', (dialog) => {
     void dialog.accept();
   });
-  await page.getByRole('button', { name: 'End session' }).click();
-  await expect(page.getByRole('heading', { name: 'Session unavailable' })).toBeVisible();
+  await page.getByRole('button', { name: 'Disconnect' }).click();
+  await expect(page.getByRole('heading', { name: 'Connect to your session' })).toBeVisible();
 }

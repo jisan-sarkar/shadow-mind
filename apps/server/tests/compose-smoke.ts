@@ -68,10 +68,7 @@ try {
   assert.equal(response.type, 'error');
   assert.equal(response.error.code, 'UNAUTHENTICATED');
 
-  const practicePage = await fetch(new URL('/practice', base), {
-    signal: AbortSignal.timeout(5000),
-  });
-  assert.equal(practicePage.status, 200);
+  // The practice protocol remains available to clients after the companion UI moved to /live.
   const practice = await post(API_PATHS.practiceSessions, { authorizedUse: true });
   assert.equal(practice.status, 201);
   const practiceSession = viewerSessionResponseSchema.parse(await practice.json());
@@ -95,7 +92,7 @@ try {
   assert.equal(coached.round.next.kind, 'answer');
   assert.equal((await participant.request({ type: 'session.end' })).type, 'ack');
   console.log(
-    'Compose passed: gateway, health, pairing, standalone practice, WebSocket, cleanup and credential revocation.',
+    'Compose passed: gateway, health, pairing, practice API, WebSocket, cleanup and credential revocation.',
   );
 } finally {
   for (const client of clients) client.socket.terminate();

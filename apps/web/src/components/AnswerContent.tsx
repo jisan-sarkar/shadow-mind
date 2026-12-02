@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import Markdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 
 function CodeBlock({ text }: { text: string }) {
   const [notice, setNotice] = useState('');
@@ -29,6 +30,7 @@ export default function AnswerContent({ text }: { text: string }) {
     <div className="markdown">
       <Markdown
         skipHtml
+        remarkPlugins={[remarkGfm]}
         allowedElements={[
           'p',
           'strong',
@@ -43,15 +45,29 @@ export default function AnswerContent({ text }: { text: string }) {
           'h2',
           'h3',
           'h4',
+          'h5',
+          'h6',
           'hr',
           'br',
+          'table',
+          'thead',
+          'tbody',
+          'tr',
+          'th',
+          'td',
         ]}
         unwrapDisallowed
         components={{
-          h1: ({ children }) => <h4>{children}</h4>,
-          h2: ({ children }) => <h4>{children}</h4>,
-          h3: ({ children }) => <h4>{children}</h4>,
+          h1: ({ children }) => <h3>{children}</h3>,
+          h2: ({ children }) => <h3>{children}</h3>,
+          h5: ({ children }) => <h4>{children}</h4>,
+          h6: ({ children }) => <h4>{children}</h4>,
           pre: ({ children }) => <>{children}</>,
+          table: ({ children }) => (
+            <div className="table-scroll" role="region" aria-label="Answer table" tabIndex={0}>
+              <table>{children}</table>
+            </div>
+          ),
           code: ({ children, className }) =>
             className || String(children).includes('\n') ? (
               <CodeBlock text={String(children).replace(/\n$/, '')} />

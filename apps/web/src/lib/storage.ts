@@ -1,17 +1,8 @@
-export type Theme = 'system' | 'light' | 'dark';
-const key = 'shadow-mind.theme';
-export function readTheme(): Theme {
+export function readTheme(): 'system' | 'light' | 'dark' {
   try {
-    const value = localStorage.getItem(key);
+    const value = localStorage.getItem('shadow-mind.theme');
     return value === 'light' || value === 'dark' ? value : 'system';
   } catch {
     return 'system';
-  }
-}
-export function writeTheme(theme: Theme): void {
-  try {
-    localStorage.setItem(key, theme);
-  } catch {
-    /* Preferences are optional. */
   }
 }

@@ -6,16 +6,7 @@ export type ViewerCommand = Strip<
   Extract<
     ClientEvent,
     {
-      type:
-        | 'ping'
-        | 'session.sync'
-        | 'session.end'
-        | 'input.manual'
-        | 'practice.debrief'
-        | 'coach.action'
-        | 'live.sync'
-        | 'viewer.ready'
-        | 'assistant.cancel';
+      type: 'ping' | 'session.sync' | 'session.end' | 'live.sync';
     }
   >
 >;
@@ -138,11 +129,9 @@ export class RealtimeClient {
         ? 'pong'
         : command.type === 'session.sync'
           ? 'session.snapshot'
-          : command.type === 'coach.action'
-            ? 'coach.snapshot'
-            : command.type === 'live.sync'
-              ? 'live.snapshot'
-              : 'ack',
+          : command.type === 'live.sync'
+            ? 'live.snapshot'
+            : 'ack',
     );
   }
   #request(command: Command, expected: ServerEvent['type']): Promise<ServerEvent> {

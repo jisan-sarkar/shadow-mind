@@ -89,21 +89,7 @@ export default function App() {
     void run({ type });
   };
   const openCompanion = (
-    <a
-      className="quiet"
-      href={
-        new URL(
-          status.viewerMode === 'manual'
-            ? '/session'
-            : status.viewerMode === 'live'
-              ? '/live'
-              : '/',
-          LIVE_VIEWER_URL,
-        ).href
-      }
-      target="_blank"
-      rel="noreferrer"
-    >
+    <a className="quiet" href={LIVE_VIEWER_URL} target="_blank" rel="noreferrer">
       Open companion ↗
     </a>
   );

@@ -1,6 +1,5 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
-import tailwindcss from '@tailwindcss/vite';
 
 export default defineConfig(({ mode }) => {
   const port = mode === 'test' ? (process.env.SHADOW_MIND_TEST_SERVER_PORT ?? '3000') : '3000';
@@ -10,7 +9,7 @@ export default defineConfig(({ mode }) => {
     '/ws': { target: `ws://127.0.0.1:${port}`, ws: true },
   };
   return {
-    plugins: [react(), tailwindcss()],
+    plugins: [react()],
     server: {
       host: '127.0.0.1',
       port: 5173,

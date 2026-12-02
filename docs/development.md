@@ -8,7 +8,7 @@ Use a permitted, consented Google Meet, Zoom Web App, or commercial Teams Web se
 
 1. Open the extension and choose **Connect**, then enter the six-digit code in the companion. You can pair before joining a meeting.
 2. Open the authorized meeting tab, turn on platform captions, and choose **Start session** in the extension. Read and confirm the capture consent. Shadow Mind waits for visible captions. If captions stay unavailable, choose **Switch to tab audio** and confirm audio consent. The source switch pauses captions first.
-3. Check the companion for the question, streamed answer, and transcript. **Pause** stops collection and **Resume** requires fresh confirmation. After a companion refresh, choose **Reconnect companion** in the extension and use its fresh code to recover the same session. **End** clears the session and pairing.
+3. Check the companion for the question and streamed answer. **Pause** stops collection and **Resume** requires fresh confirmation. After a companion refresh, choose **Reconnect companion** in the extension and use its fresh code to recover the same session. **End** in the extension or confirmed **Disconnect** in the companion clears the session and pairing.
 
 Run `bash tests/runtime/native-chrome.sh` with ports 3000 and 5173 available for the local synthetic end-to-end check. With an approved AI account configured, run `pnpm --filter @shadow-mind/shared build` and then `AI_ENABLED=true pnpm --filter @shadow-mind/server exec node --env-file-if-exists=.env --import tsx tests/evaluate-live.ts --live` for the 40-fixture model check. It measures detection and first text after transcript submission. Also run a 30-minute rehearsal with the intended provider and measure end-to-end time from the last spoken word or submitted caption to visible answer text. Verify audio and caption deduplication, pause, reconnect, expiry, provider failures, and spoken screen-reader output. Record only aggregate counts and timings.
 
@@ -22,9 +22,11 @@ Use `pnpm typecheck`, `pnpm build`, `pnpm lint`, `pnpm format:check` and `pnpm t
 - Run `bash tests/runtime/compose-smoke.sh` to mirror the CI container check. It creates an isolated Compose project on loopback port 18080, disables external providers, checks the proxy and session cleanup, then removes the stack. Set `SHADOW_MIND_SMOKE_PORT` when 18080 is occupied.
 - Run `pnpm --filter @shadow-mind/server exec tsx tests/load-local.ts 60` after building shared to check the local socket and generation limits. Add `--live` after the duration to exercise simultaneous Live Answers sessions. Both commands report completion latency, peak process RSS, and backpressure responses using synthetic providers.
 
-For screen reader QA, use an authorized synthetic session at desktop and 360 px viewport widths. Verify the skip link, pairing fields and failure notice, focus on the workspace after pairing, practice input, answer status, transcript view and Follow latest checkbox. Check a streamed and completed synthetic answer with sound enabled in the screen reader.
+For screen reader QA, use an authorized synthetic session at desktop and 360 px viewport widths. Verify the skip link, pairing fields and failure notice, focus on the workspace after pairing, answer status and the Jump to latest button. Check a streamed and completed synthetic answer with sound enabled in the screen reader.
 
 ## v0.2 mock interview pilot
+
+These instructions apply to the archived v0.2 frontend.
 
 Use the reviewed `dev` commit whose workspace and Compose checks passed. Record `git rev-parse HEAD` with the aggregate pilot results so the tested build can be reproduced.
 
@@ -37,6 +39,8 @@ Record aggregate counts only. Include the number of participants, unassisted com
 
 ## v0.3 coached interview
 
+These instructions apply to the archived v0.3 frontend.
+
 Start the loopback stack as above and open **Start mock interview → Coached interview**. Run both tracks with AI disabled before rehearsing live text. Every round has three core questions and two follow-ups. Use an area button for a follow-up, self-score the responses, then revise the answer for the weakest rubric dimension. **Save progress** stores scores and retry completion on that browser and origin. Use the progress page to delete individual attempts or clear all history.
 
 From the root, build shared with `pnpm --filter @shadow-mind/shared build`. With the intended provider configured and approved for fictional inputs, run the 20-case quality check using `AI_ENABLED=true AI_MEDIA_ENABLED=false AI_VISION_ENABLED=false pnpm --filter @shadow-mind/server exec node --env-file-if-exists=.env --import tsx tests/evaluate-coaching.ts --live`. The runner sends only built-in fictional inputs and reports aggregate results. It passes when at least 18 rounds have scores within one point of all three expected rubric scores. Responses with unsupported evidence are rejected before scoring. The runner spaces requests and allows up to four cooldowns on rate-limit responses.
@@ -47,8 +51,8 @@ Finish the five-person v0.2 pilot before inviting v0.3 participants. Verify the 
 
 Run 3–5 consented sessions on the loopback build. Use a mock interview or an accessibility exercise that permits the selected assistance. Rehearse with synthetic inputs first. Before participant data is processed, confirm the visible capture indicator and screen reader checks on the pilot setup. Verify the retention policy in GroqCloud Data Controls for the organization that owns the pilot API key and confirm it covers the endpoints in use. Record the setting and date without saving any key or participant data.
 
-1. Tell everyone what will be shared, where it will be sent, and how to stop. Get agreement before creating the session. Start with manual practice and add captions or tab audio only when each input has been agreed to.
-2. Ask the operator to create a session and pair the companion. Time setup from opening the popup to a connected viewer. Ask the participant to submit one practice question and describe whether the answer helped.
+1. Tell everyone what will be shared, where it will be sent, and how to stop. Get agreement before creating the session. Start with a fictional prompt and enable captions or tab audio after participants agree to that source.
+2. Ask the operator to create a session and pair the companion. Time setup from opening the popup to a connected viewer. Ask the participant to say one practice question and describe whether the answer helped.
 3. If the session includes capture, ask the operator to show how they can tell capture is active and how they stop it. Confirm the indicator clears after pause. End the session and confirm the companion clears.
 4. Record the results below using a session number. Keep participant names, pairing codes, prompts, transcripts and recordings out of pilot notes.
 

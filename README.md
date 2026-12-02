@@ -13,7 +13,7 @@ Shadow Mind pairs a Chromium extension with a separate Live Answers website for 
 
 ## Development status
 
-Open **Live Answers**, pair with the extension, and explicitly enable answering. Tab audio, caption sharing, and automatic answering are opt-in. The companion also has standalone Quick Practice and Coached Interview. See [Live Answers setup and release checks](docs/development.md#v04-live-answers) and [validation](docs/validation.md).
+Open the companion and pair with the extension. Start the session in the extension after getting participant consent. Tab audio, caption sharing, and automatic answering are opt-in. See [Live Answers setup and release checks](docs/development.md#v04-live-answers) and [validation](docs/validation.md).
 
 Use Node.js 24 and the pinned pnpm version. See [development](docs/development.md) and [integration](docs/integration.md) for the direct and Compose setup. [Architecture](docs/architecture.md), [protocol](docs/protocol.md), [extension](docs/extension.md), [web](docs/web.md) and [privacy](docs/privacy.md) describe the current source design.
 
