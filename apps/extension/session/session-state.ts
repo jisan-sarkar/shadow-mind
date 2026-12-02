@@ -3,6 +3,7 @@ export type SessionStatus = {
   capture: 'idle' | 'active' | 'paused';
   pairingCode: string | null;
   pairingExpiresAt: number | null;
+  viewerPaired: boolean;
   expiresAt: number | null;
   tabId: number | null;
   mediaEnabled: boolean;
@@ -14,6 +15,7 @@ export function initialStatus(mediaEnabled = false): SessionStatus {
     capture: 'idle',
     pairingCode: null,
     pairingExpiresAt: null,
+    viewerPaired: false,
     expiresAt: null,
     tabId: null,
     mediaEnabled,

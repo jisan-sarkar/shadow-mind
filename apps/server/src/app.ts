@@ -61,10 +61,13 @@ export function buildApp(
 
   registerErrorHandlers(app);
   app.decorate('sessions', sessions);
-  new RealtimeGateway(sessions, config.wsAllowedOrigins, providers).register(app);
+  const realtime = new RealtimeGateway(sessions, config.wsAllowedOrigins, providers);
+  realtime.register(app);
   app.register(async (scope) => {
     registerHealth(scope);
-    registerSessionRoutes(scope, sessions, config.wsAllowedOrigins);
+    registerSessionRoutes(scope, sessions, config.wsAllowedOrigins, (id) =>
+      realtime.viewerPaired(id),
+    );
   });
 
   let sweepTimer: ReturnType<typeof setInterval> | undefined;

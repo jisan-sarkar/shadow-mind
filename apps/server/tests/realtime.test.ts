@@ -102,6 +102,39 @@ describe('realtime gateway', () => {
     await expect(connect('https://untrusted.example')).rejects.toThrow(/403/);
   });
 
+  it('notifies a capture subscriber on redemption and recovers the state after reconnect', async () => {
+    const server = await start();
+    const created = server.sessions.create(true);
+    const capture = await connect();
+    await capture.authenticate(created.token);
+    const subscription = request();
+    capture.send({ ...subscription, type: 'pairing.watch' });
+    expect(await capture.next()).toMatchObject({
+      type: 'pairing.status',
+      requestId: subscription.requestId,
+      paired: false,
+    });
+    const paired = await server.inject({
+      method: 'POST',
+      url: API_PATHS.pair,
+      payload: { version, pairingCode: created.pairingCode },
+    });
+    expect(paired.statusCode).toBe(200);
+    expect(await capture.next()).toEqual({ version, type: 'pairing.status', paired: true });
+    const viewer = await connect();
+    await viewer.authenticate(paired.json().token);
+    viewer.send({ ...request(), type: 'pairing.watch' });
+    expect(await viewer.next()).toMatchObject({ type: 'error', error: { code: 'FORBIDDEN' } });
+
+    const closed = once(capture.socket, 'close');
+    capture.socket.close();
+    await closed;
+    const reopened = await connect();
+    await reopened.authenticate(created.token);
+    reopened.send({ ...request(), type: 'pairing.watch' });
+    expect(await reopened.next()).toMatchObject({ type: 'pairing.status', paired: true });
+  });
+
   it('ends both roles when a request discovers session expiry before the sweep', async () => {
     let now = Date.now();
     const sessions = new SessionService({ now: () => now });

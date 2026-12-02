@@ -23,6 +23,7 @@ export type Peer = {
   identity: AuthenticatedSession | null;
   digest: string | null;
   closing: boolean;
+  watchesPairing: boolean;
 };
 
 export class Connections {
@@ -47,6 +48,7 @@ export class Connections {
       identity: null,
       digest: null,
       closing: false,
+      watchesPairing: false,
     };
     this.peers.add(peer);
     return peer;

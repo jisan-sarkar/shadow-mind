@@ -120,6 +120,10 @@ export class SessionService {
     return this.#store.snapshot(id, this.#now());
   }
 
+  hasViewer(id: string): boolean {
+    return this.#store.hasViewer(id);
+  }
+
   updateCaptureState(id: string, state: CaptureState): SessionSnapshot | null {
     return this.#store.updateCaptureState(id, state, this.#now());
   }

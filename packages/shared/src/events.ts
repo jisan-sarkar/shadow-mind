@@ -28,6 +28,7 @@ export const clientEventSchema = z.discriminatedUnion('type', [
   z.strictObject({ ...request, type: z.literal('ping') }),
   z.strictObject({ ...request, type: z.literal('session.sync') }),
   z.strictObject({ ...request, type: z.literal('session.end') }),
+  z.strictObject({ ...request, type: z.literal('pairing.watch') }),
   z.strictObject({
     ...request,
     type: z.literal('capture.state'),
@@ -55,6 +56,12 @@ export const serverEventSchema = z.discriminatedUnion('type', [
   }),
   z.strictObject({ ...request, type: z.literal('pong') }),
   z.strictObject({ ...request, type: z.literal('ack') }),
+  z.strictObject({
+    version,
+    type: z.literal('pairing.status'),
+    requestId: idSchema.optional(),
+    paired: z.boolean(),
+  }),
   z.strictObject({
     ...request,
     type: z.literal('session.snapshot'),
@@ -102,6 +109,7 @@ const roleEvents = {
     'ping',
     'session.sync',
     'session.end',
+    'pairing.watch',
     'capture.state',
     'input.audio',
     'input.caption',

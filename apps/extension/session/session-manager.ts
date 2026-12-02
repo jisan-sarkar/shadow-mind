@@ -81,6 +81,10 @@ export class SessionManager {
     });
   }
   #receive(event: ServerEvent): void {
+    if (event.type === 'pairing.status' && event.paired && !this.#state.viewerPaired) {
+      this.#patch({ viewerPaired: true, pairingCode: null, pairingExpiresAt: null });
+      return;
+    }
     if (event.type === 'auth.ok') {
       // A new connection cannot resume local capture.
       const capture = event.snapshot.captureState === 'idle' ? 'idle' : 'paused';
@@ -130,6 +134,7 @@ export class SessionManager {
       await this.#client.connect(result.token);
       if (epoch !== this.#epoch) throw new Error('Cancelled');
       this.#patch({ phase: 'ready' });
+      void this.#watchPairing(result.token);
     } catch {
       if (epoch === this.#epoch) {
         if (this.#token) this.#lost();
@@ -156,6 +161,7 @@ export class SessionManager {
       await this.#client.connect(token);
       if (epoch !== this.#epoch) throw new Error('Cancelled');
       this.#patch({ phase: 'ready' });
+      void this.#watchPairing(token);
     } catch (error) {
       if (epoch === this.#epoch) {
         if (error instanceof Error && error.message === 'UNAUTHENTICATED')
@@ -163,6 +169,14 @@ export class SessionManager {
         else this.#lost();
       }
       throw new Error('Reconnect failed');
+    }
+  }
+  async #watchPairing(token: string): Promise<void> {
+    try {
+      const event = await this.#client.request({ type: 'pairing.watch' });
+      if (token === this.#token && event.type === 'pairing.status') this.#receive(event);
+    } catch {
+      // Older servers reject the optional subscription. The code still expires locally.
     }
   }
   async #pause(notice?: string): Promise<void> {

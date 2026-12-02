@@ -74,6 +74,7 @@ export function registerSessionRoutes(
   app: FastifyInstance,
   sessions: SessionService,
   origins: readonly string[],
+  viewerPaired: (sessionId: string) => void,
 ): void {
   const createLimit = new RequestLimiter(10, 60);
   const pairLimit = new RequestLimiter(20, 120);
@@ -93,6 +94,8 @@ export function registerSessionRoutes(
     checkVersion(request.body);
     const parsed = pairSessionRequestSchema.safeParse(request.body);
     if (!parsed.success) throw new AppError('INVALID_MESSAGE');
-    return reply.code(200).send(sessions.pair(parsed.data.pairingCode));
+    const paired = sessions.pair(parsed.data.pairingCode);
+    viewerPaired(paired.sessionId);
+    return reply.code(200).send(paired);
   });
 }

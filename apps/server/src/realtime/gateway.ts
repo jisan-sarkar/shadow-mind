@@ -58,6 +58,12 @@ export class RealtimeGateway {
     });
   }
 
+  viewerPaired(id: string): void {
+    const capture = this.#connections.role(id, 'capture');
+    if (capture?.watchesPairing)
+      this.#send(capture, { version, type: 'pairing.status', paired: true });
+  }
+
   register(app: FastifyInstance): void {
     // Register the plugin before routes; register the WS route in a subsequent scope.
     app.register(websocket, {
@@ -222,6 +228,15 @@ export class RealtimeGateway {
         return;
       case 'session.sync':
         this.#snapshot(peer, 'session.snapshot', event.requestId, snapshot);
+        return;
+      case 'pairing.watch':
+        peer.watchesPairing = true;
+        this.#send(peer, {
+          version,
+          type: 'pairing.status',
+          requestId: event.requestId,
+          paired: this.sessions.hasViewer(id),
+        });
         return;
       case 'session.end':
         this.#send(peer, { version, type: 'ack', requestId: event.requestId });

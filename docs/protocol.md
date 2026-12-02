@@ -36,12 +36,15 @@ Each client event has `version: 1`, a UUIDv4 `requestId` and a discriminant `typ
 | `ping`                                        | `pong`; authenticated liveness check                         |
 | `session.sync`                                | `session.snapshot` with current revision                     |
 | `session.end`                                 | `ack`, then `session.ended` and cleanup                      |
+| `pairing.watch`                               | Capture-only subscription with an immediate `pairing.status` |
 | `capture.state`                               | `ack` and `capture.updated` when state changes               |
 | `input.audio`, `input.caption`, `input.frame` | Validate permissions and active capture, then `ack` or error |
 | `input.manual`                                | Validate viewer session and text, then `ack` or error        |
 | `assistant.cancel`                            | `ack` or error; stop generation and emit terminal update     |
 
 An `ack` means the request was accepted, not that transcription or generation is complete. Use bounded request-ID deduplication for state-changing actions. Never automatically replay captured media or stale commands. Use application heartbeats every 20 seconds and a 60-second timeout; network disconnects do not authorize continued collection. Capture must stop or pause locally when connectivity is lost, and the server must stop accepting capture input and clear the active flag on capture disconnect. Resume capture only after explicit user action and verified authorization. Reconnect with a valid token within a 60-second grace window; otherwise end the session on capture loss. Viewer disconnect need not stop authorized capture, but must not create unbounded buffers. On reconnect, use the new authoritative snapshot and ignore events from old connections. Ignore revisions already applied and request `session.sync` on gaps; snapshots replace state. Direct `ack`, `error` and `pong` messages do not advance revisions.
+
+`pairing.watch` is optional. The server replies with `pairing.status`, the request ID and a boolean `paired` indicating whether a viewer credential was issued. On redemption, the server immediately sends `paired: true` without a request ID to the subscribed capture connection. These notifications contain no credentials and do not advance the snapshot revision. Subscribe again after reconnect to recover a redemption that happened while disconnected. Servers that predate the subscription still accept the normal pairing flow.
 
 ### Transport implementation (Section 5)
 

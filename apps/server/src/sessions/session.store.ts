@@ -35,6 +35,10 @@ export class SessionStore {
     return this.#pairing.has(digest);
   }
 
+  hasViewer(id: string): boolean {
+    return this.#sessions.get(id)?.viewerDigest != null;
+  }
+
   insert(record: SessionRecord): void {
     const id = record.snapshot.sessionId;
     if (this.size >= this.capacity) throw new AppError('BACKPRESSURE');
