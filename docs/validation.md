@@ -55,8 +55,9 @@ The existing assistant event type uses the streaming answer contract. The provid
 
 ## December 2 follow-up
 
-- The native Chromium fixture sustained synthetic tab audio for 65 seconds and continued after the service worker stopped. The Chrome tab capture status and extension badge cleared on pause, disconnection, expiry and bound-tab navigation. Explicit reconnect left capture paused. The native toolbar icon still needs a visual check on the intended Chrome installation.
-- Playwright covered the desktop keyboard flow at 1440 px and the mobile transcript at 360 px. Orca observed the pairing and practice fields in an isolated session. Audible announcements and full transcript navigation with a screen reader still need verification on the release platform.
+- The native Chromium fixture sustained synthetic tab audio for 65 seconds and continued after the service worker stopped. The Chrome tab capture status and extension badge cleared on pause, disconnection, expiry and bound-tab navigation. Explicit reconnect left capture paused. A separate visual check in installed Google Chrome 158.0.8127.107 used an isolated profile and synthetic inputs. Chrome's tab capture icon and the extension's ON badge were visible during capture and cleared on pause.
+- The pilot operator confirmed that GroqCloud Zero Data Retention is enabled for chat and transcription in the organization that owns the pilot key. No credentials or participant data were used in the rehearsal. [GroqCloud data controls](https://console.groq.com/docs/your-data)
+- Playwright covered the desktop keyboard flow at 1440 px and the mobile transcript at 360 px. In the synthetic Orca rehearsal, Speech Dispatcher received the pairing code label, the start and completion announcements for guidance, and the mobile transcript and Follow latest labels. Use the participant's screen reader and audio output for the final device check.
 - The Compose smoke check passed through Caddy with external providers disabled. It verified health, pairing, WebSocket authentication and heartbeat, session end and credential revocation. CI now runs the same check.
 - A 60-second loopback load run held 16 open sockets and rejected the next connection. Four concurrent mock generation jobs completed at a time. It recorded 28 completions and 28 backpressure responses, with 256 ms p95 completion latency and process RSS rising from 113 to 131 MiB at peak. All sessions cleared. These measurements include the load client and the in-process provider.
 - Loading the completed-answer renderer separately reduced the initial JavaScript bundle from about 557 kB to 437 kB before gzip. The renderer is a separate 121 kB chunk.
@@ -67,10 +68,20 @@ The existing assistant event type uses the streaming answer contract. The provid
 - **Important improvements** — Exercise speech recognition with a diverse set of authorized synthetic speech inputs. Repeat the assistive technology checks on the intended release platform.
 - **Minor refinement** — The offscreen document can remain open after end while its session credentials and state are cleared.
 - **Optional optimizations** — Review the next WXT upgrade, deduplicate compatible Vite toolchains and measure bundle or container changes before tuning.
-- **Manual verification or approval** — Reload the extension in the intended Chrome profile. Confirm Groq organization retention settings and repeat the capture indicator check visually before processing participant data.
+- **Manual verification** — Reload the extension in the intended Chrome profile. Confirm the capture indicator and spoken screen-reader output on the participant's setup before processing participant data.
 
 ## Reproduce the gates
 
 Run `corepack pnpm install --frozen-lockfile --strict-peer-dependencies`, then `corepack pnpm typecheck`, `corepack pnpm lint`, `corepack pnpm format:check`, `corepack pnpm test` and `corepack pnpm build`. Run `corepack pnpm exec playwright install chromium` before `corepack pnpm test:e2e` when the Chromium fixture browser is absent. Leave ports 3000 and 5173 free for the Playwright services.
 
 Run `docker compose config --quiet`, `docker compose build` and `docker compose up -d --wait`. Check the gateway at `http://127.0.0.1:8080/health`. Build the unpacked extension with `VITE_SERVER_PORT=8080 VITE_ENABLE_MEDIA=false corepack pnpm --filter @shadow-mind/extension build`. Follow the [integration guide](integration.md) for the Chrome origin and direct development settings. For a host-local provider, use direct backend development so the provider URL refers to the host's loopback namespace.
+
+## v0.2 standalone practice verification
+
+On December 2, 2026, typecheck, lint, formatting, all workspace builds, 148 workspace tests and 14 Playwright scenarios passed locally. The browser scenarios exercise both tracks, mobile self-review, keyboard focus, debrief announcements, explicit reconnect, cancellation, a synthetic provider rate limit and cleanup on reload or end.
+
+The isolated Compose smoke check passed with external providers disabled. It exercised standalone viewer issuance, WebSocket authentication, provider-disabled rejection and end alongside the existing pairing and revocation checks. A separate Chromium rehearsal used the built viewer and the provider-disabled backend at a 360 px viewport. Self-review remained usable after a feedback request was declined, and ending the interview cleared the session.
+
+The native Chrome regression passed with synthetic capture. It covered 65 seconds of capture across worker suspension, plus pause, disconnect, explicit reconnect, expiry and cleanup on bound-tab navigation.
+
+The five-participant pilot, the intended device's spoken screen-reader checks and the pilot account's retention preflight are pending. See the [pilot runbook](development.md#v02-mock-interview-pilot).

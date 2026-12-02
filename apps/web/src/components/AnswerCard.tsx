@@ -17,7 +17,7 @@ export function AnswerCard({
       <QuestionCard answer={answer} />
       <div className="answer-heading">
         <h4>AI guidance</h4>
-        <span className="status-pill" role="status">
+        <span className="status-pill">
           {answer.status === 'streaming' ? 'Generating' : answer.status}
         </span>
       </div>

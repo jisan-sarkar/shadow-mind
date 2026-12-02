@@ -6,15 +6,18 @@ All applications import the public `@shadow-mind/shared` package. Its Zod schema
 
 ## REST and credentials
 
-| Method | Path                 | Contract                                         |
-| ------ | -------------------- | ------------------------------------------------ |
-| GET    | `/health`            | Basic process health                             |
-| POST   | `/api/sessions`      | `CreateSessionRequest` / `CreateSessionResponse` |
-| POST   | `/api/sessions/pair` | `PairSessionRequest` / `PairSessionResponse`     |
+| Method | Path                     | Contract                                         |
+| ------ | ------------------------ | ------------------------------------------------ |
+| GET    | `/health`                | Basic process health                             |
+| POST   | `/api/sessions`          | `CreateSessionRequest` / `CreateSessionResponse` |
+| POST   | `/api/sessions/pair`     | `PairSessionRequest` / `PairSessionResponse`     |
+| POST   | `/api/practice/sessions` | `CreateSessionRequest` / `ViewerSessionResponse` |
 
 Use HTTPS/WSS outside loopback development. Session creation requires explicit authorized-use acknowledgement. Return an opaque capture token and one-time pairing code; pairing returns a separate viewer token. Tokens are 32 random bytes encoded as unpadded base64url; pairing codes are eight uniformly random characters from the specified alphabet. The server must generate them with a cryptographic RNG, store token/code hashes, consume codes atomically, rate-limit attempts, enforce expiry, and issue no more than one viewer credential per session in v1. Never put tokens in URLs, logs or persistent browser storage. Return `Cache-Control: no-store` for credential-bearing responses. Use `ApiErrorResponse` for application errors without exposing provider or internal error details.
 
 Proposed MVP defaults are five minutes for pairing and two hours for sessions. Pairing expiry cannot exceed session expiry; a session expires regardless of activity. End or expiry invalidates all credentials and clears transient data. The server enforces this; schema validation alone cannot.
+
+Standalone practice creation returns HTTP 201 with a viewer credential and requires an allowlisted loopback browser Origin. It shares store capacity with paired sessions and applies the same creation limits in a separate rate-limit bucket. A standalone session has no capture credential or pairing code and reports capture as `unavailable`. Its viewer may explicitly reconnect within the existing 60-second grace window after disconnect. The server ends the session and clears feedback if that window expires.
 
 ## Server session lifecycle (v1)
 
@@ -30,17 +33,18 @@ Connect to `/ws`. The first JSON text message is `auth` with an opaque token, pr
 
 Each client event has `version: 1`, a UUIDv4 `requestId` and a discriminant `type`. Replies reuse the request ID. Broadcast state changes have monotonically increasing per-session `revision` values and no request ID. Reject unknown fields, wrong-direction events, unknown versions and invalid shapes. Use stable error codes, not sensitive free-form server messages.
 
-| Client event                                  | Server handling                                              |
-| --------------------------------------------- | ------------------------------------------------------------ |
-| `auth`                                        | Authenticate, respond `auth.ok` or reject and close          |
-| `ping`                                        | `pong`; authenticated liveness check                         |
-| `session.sync`                                | `session.snapshot` with current revision                     |
-| `session.end`                                 | `ack`, then `session.ended` and cleanup                      |
-| `pairing.watch`                               | Capture-only subscription with an immediate `pairing.status` |
-| `capture.state`                               | `ack` and `capture.updated` when state changes               |
-| `input.audio`, `input.caption`, `input.frame` | Validate permissions and active capture, then `ack` or error |
-| `input.manual`                                | Validate viewer session and text, then `ack` or error        |
-| `assistant.cancel`                            | `ack` or error; stop generation and emit terminal update     |
+| Client event                                  | Server handling                                                          |
+| --------------------------------------------- | ------------------------------------------------------------------------ |
+| `auth`                                        | Authenticate, respond `auth.ok` or reject and close                      |
+| `ping`                                        | `pong`; authenticated liveness check                                     |
+| `session.sync`                                | `session.snapshot` with current revision                                 |
+| `session.end`                                 | `ack`, then `session.ended` and cleanup                                  |
+| `pairing.watch`                               | Capture-only subscription with an immediate `pairing.status`             |
+| `capture.state`                               | `ack` and `capture.updated` when state changes                           |
+| `input.audio`, `input.caption`, `input.frame` | Validate permissions and active capture, then `ack` or error             |
+| `input.manual`                                | Validate viewer session and text, then `ack` or error                    |
+| `practice.debrief`                            | Validate standalone viewer, track and three answers, then `ack` or error |
+| `assistant.cancel`                            | `ack` or error; stop generation and emit terminal update                 |
 
 An `ack` means the request was accepted, not that transcription or generation is complete. Use bounded request-ID deduplication for state-changing actions. Never automatically replay captured media or stale commands. Use application heartbeats every 20 seconds and a 60-second timeout; network disconnects do not authorize continued collection. Capture must stop or pause locally when connectivity is lost, and the server must stop accepting capture input and clear the active flag on capture disconnect. Resume capture only after explicit user action and verified authorization. Reconnect with a valid token within a 60-second grace window; otherwise end the session on capture loss. Viewer disconnect need not stop authorized capture, but must not create unbounded buffers. On reconnect, use the new authoritative snapshot and ignore events from old connections. Ignore revisions already applied and request `session.sync` on gaps; snapshots replace state. Direct `ack`, `error` and `pong` messages do not advance revisions.
 
@@ -70,7 +74,7 @@ No external calls are made unless `AI_ENABLED=true` is configured. See [GroqClou
 
 Enable `AI_MEDIA_ENABLED=true` separately only after obtaining appropriate participant consent and reviewing provider processing/retention, pricing, and platform rules. Set `AI_STT_MODEL` for audio. Audio is transcribed in non-overlapping four-second segments. Incomplete segments are discarded on pause, disconnect or sequence gaps. A complete all-zero PCM segment is dropped before quota accounting or upload. This is batch speech recognition, not streaming STT or speaker identification. Only one STT request per session and four globally can run at once. Overloaded completed segments are dropped and rejected; no unbounded queue. Capture pause discards audio and aborts pending transcription; stopping cannot undo already-transmitted data. Captions are explicitly supplied by the user, upserted in memory using a bounded per-session utterance-ID mapping, and never automatically sent to the LLM.
 
-Only explicit manual practice input and an explicitly requested image analysis initiate generation. Manual input includes the submitted text only, not automatically attached transcript or answer history. This preserves user control over what context is shared. Image analysis additionally requires `AI_VISION_ENABLED=true`; decode PNG/JPEG with bounded dimensions (1280x720) and payload size, normalize to JPEG without metadata, then send to the configured vision-capable model. Malformed frames fail without forwarding; ack indicates acceptance for processing, not successful decoding or generation. The server cannot independently prove the capture source or actual consent. Captions and audio never automatically trigger answers. Prompts guide permitted practice and accessibility, not undisclosed assistance; prompts cannot guarantee compliance. Model output is untrusted text, not executable instructions.
+Generation requires explicit manual input, a standalone debrief request, or an explicitly requested image analysis. Paired manual input sends the submitted text. Standalone debrief accepts `behavioral` or `technical-communication` and exactly three nonblank strings up to 1,500 characters each. The server supplies the fixed questions and rubric, and returns feedback through the existing assistant stream. Image analysis additionally requires `AI_VISION_ENABLED=true`. The server decodes PNG/JPEG within the 1280×720 and payload limits, normalizes to JPEG without metadata, and rejects malformed frames before forwarding. Captions and audio never automatically trigger answers. The server relies on the operator for actual consent and capture authorization. Model output is untrusted text.
 
 Each session has at most one active generation, with a global maximum of four. Provider attempts (including failed attempts) are capped at 20 per minute and 200 per session, plus 60 per minute globally. `AI_TIMEOUT_MS` defaults to 30 seconds per provider request, including body streaming. Cancellation uses abort signals; session end, expiry and shutdown cancel all jobs. Capture disconnect also cancels visual work; ordinary pause stops collection/audio but allows already-requested image analysis to finish. A provider may still have processed or retained data already transmitted. Output is capped by shared delta and history limits, with snapshots kept below the wire ceiling. Finished/failed/cancelled states remain visible while the session is alive; no raw recordings or image history are retained. Disconnects do not automatically replay input.
 

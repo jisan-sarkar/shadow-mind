@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { LIMITS, PROTOCOL_VERSION } from './constants.js';
+import { practiceAnswersSchema, practiceTrackSchema } from './practice.js';
 import {
   answerSchema,
   audioChunkSchema,
@@ -44,6 +45,12 @@ export const clientEventSchema = z.discriminatedUnion('type', [
   }),
   z.strictObject({ ...request, type: z.literal('input.frame'), frame: visualFrameSchema }),
   z.strictObject({ ...request, type: z.literal('input.manual'), text: textSchema }),
+  z.strictObject({
+    ...request,
+    type: z.literal('practice.debrief'),
+    track: practiceTrackSchema,
+    answers: practiceAnswersSchema,
+  }),
   z.strictObject({ ...request, type: z.literal('assistant.cancel'), answerId: idSchema }),
 ]);
 
@@ -116,7 +123,14 @@ const roleEvents = {
     'input.frame',
     'assistant.cancel',
   ],
-  viewer: ['ping', 'session.sync', 'session.end', 'input.manual', 'assistant.cancel'],
+  viewer: [
+    'ping',
+    'session.sync',
+    'session.end',
+    'input.manual',
+    'practice.debrief',
+    'assistant.cancel',
+  ],
 } as const satisfies Record<Role, readonly ClientEventType[]>;
 
 // Only for post-authentication authorization; lifecycle checks are separate.

@@ -30,6 +30,9 @@ test('displays synthetic captions and explicit practice feedback independently',
   await page.getByRole('button', { name: 'Ask for guidance' }).click();
   await expect(page.getByText('Synthetic practice feedback.', { exact: true })).toBeVisible();
   await expect(page.getByText('completed', { exact: true })).toBeVisible();
+  await expect(page.locator('[aria-live="polite"][aria-atomic="true"]')).toHaveText(
+    'Guidance is ready.',
+  );
   await endViewer(page);
 });
 
@@ -38,8 +41,11 @@ test('cancels a synthetic in-flight generation', async ({ page, request }) => {
   await pairViewer(page, session.pairingCode);
   await page.getByLabel('Practice question').fill('Cancel this synthetic practice request');
   await page.getByRole('button', { name: 'Ask for guidance' }).click();
+  const announcement = page.locator('[aria-live="polite"][aria-atomic="true"]');
+  await expect(announcement).toHaveText('Generating guidance.');
   await page.getByRole('button', { name: 'Cancel generation' }).click();
   await expect(page.getByText('cancelled', { exact: true })).toBeVisible();
+  await expect(announcement).toHaveText('Guidance generation cancelled.');
   await expect(page.getByRole('button', { name: 'Cancel generation' })).toHaveCount(0);
   await endViewer(page);
 });

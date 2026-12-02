@@ -6,6 +6,7 @@ import type {
   PairSessionResponse,
   Role,
   SessionSnapshot,
+  ViewerSessionResponse,
 } from '@shadow-mind/shared';
 import { createToken, tokenDigest } from '../auth/tokens.js';
 import { AppError } from '../lib/errors.js';
@@ -87,6 +88,30 @@ export class SessionService {
     };
   }
 
+  createPractice(authorizedUse: unknown): ViewerSessionResponse {
+    this.#ensureOpen();
+    if (authorizedUse !== true) throw new AppError('FORBIDDEN');
+    const now = this.#now();
+    this.#store.sweep(now);
+    const sessionId = randomUUID();
+    const expiresAt = now + LIMITS.sessionTtlMs;
+    const token = this.#uniqueToken();
+    this.#store.insert({
+      snapshot: {
+        sessionId,
+        revision: 0,
+        expiresAt,
+        captureState: 'unavailable',
+        transcripts: [],
+        answers: [],
+      },
+      captureDigest: null,
+      viewerDigest: token.digest,
+      pairing: null,
+    });
+    return { sessionId, role: 'viewer', token: token.raw, expiresAt };
+  }
+
   authenticate(token: unknown): AuthenticatedSession {
     this.#ensureOpen();
     const digest = tokenDigest(token);
@@ -122,6 +147,10 @@ export class SessionService {
 
   hasViewer(id: string): boolean {
     return this.#store.hasViewer(id);
+  }
+
+  isPractice(id: string): boolean {
+    return this.#store.isPractice(id);
   }
 
   updateCaptureState(id: string, state: CaptureState): SessionSnapshot | null {

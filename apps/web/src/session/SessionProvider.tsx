@@ -1,13 +1,18 @@
 import { createContext, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import type { SessionSnapshot, ServerEvent, PairSessionResponse } from '@shadow-mind/shared';
-import { pairSession } from '../lib/api';
+import type { SessionSnapshot, ServerEvent, ViewerSessionResponse } from '@shadow-mind/shared';
+import type { PracticeTrack } from '@shadow-mind/shared';
+import { createPracticeSession, pairSession } from '../lib/api';
 import { RealtimeClient } from '../lib/websocket';
 import type { ViewerCommand } from '../lib/websocket';
 import { applyUpdate } from './session.reducer';
 
 type Phase = 'idle' | 'pairing' | 'connecting' | 'ready' | 'disconnected' | 'ended';
+type Mode = 'paired' | 'practice';
+type PracticeDraft = { track: PracticeTrack; answers: string[]; step: number };
 type State = {
+  mode: Mode | null;
+  practiceDraft: PracticeDraft | null;
   phase: Phase;
   snapshot: SessionSnapshot | null;
   notice: string;
@@ -16,13 +21,23 @@ type State = {
 };
 type Session = State & {
   pair: (code: string) => Promise<boolean>;
+  startPractice: (track: PracticeTrack) => Promise<boolean>;
+  updatePracticeDraft: (draft: PracticeDraft) => void;
   reconnect: () => Promise<void>;
   send: (command: ViewerCommand) => Promise<boolean>;
   end: () => Promise<void>;
   leave: () => void;
 };
 export const SessionContext = createContext<Session | null>(null);
-const initial: State = { phase: 'idle', snapshot: null, notice: '', busy: false, syncing: false };
+const initial: State = {
+  mode: null,
+  practiceDraft: null,
+  phase: 'idle',
+  snapshot: null,
+  notice: '',
+  busy: false,
+  syncing: false,
+};
 
 const friendly = (error: unknown) => {
   const code = error instanceof Error ? error.message : '';
@@ -45,7 +60,7 @@ const friendly = (error: unknown) => {
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<State>(initial);
   const current = useRef<State>(initial);
-  const credential = useRef<PairSessionResponse | null>(null);
+  const credential = useRef<ViewerSessionResponse | null>(null);
   const client = useRef<RealtimeClient | null>(null);
   const pairing = useRef<AbortController | null>(null);
   const expiry = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -179,15 +194,20 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       else disconnected(socket);
     }
   };
-  const pair = async (code: string): Promise<boolean> => {
+  const open = async (
+    mode: Mode,
+    issue: (signal: AbortSignal) => Promise<ViewerSessionResponse>,
+    unavailable: string,
+    practiceDraft: PracticeDraft | null = null,
+  ): Promise<boolean> => {
     if (current.current.phase !== 'idle' && current.current.phase !== 'ended') return false;
     release();
     const generation = epoch.current;
     const controller = new AbortController();
     pairing.current = controller;
-    patch({ ...initial, phase: 'pairing' });
+    patch({ ...initial, mode, practiceDraft, phase: 'pairing' });
     try {
-      const issued = await pairSession(code, controller.signal);
+      const issued = await issue(controller.signal);
       if (generation !== epoch.current || !active.current) return false;
       credential.current = issued;
       expiry.current = setTimeout(
@@ -196,12 +216,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       );
       await connect();
       return generation === epoch.current && credential.current !== null;
-    } catch {
+    } catch (error) {
       if (generation === epoch.current)
         patch({
           ...initial,
           notice:
-            'Unable to pair. Check the code and connection. If the code was redeemed, create a new session.',
+            error instanceof Error && error.message === 'Too many attempts. Try again later.'
+              ? error.message
+              : unavailable,
         });
       return false;
     } finally {
@@ -236,14 +258,34 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   };
   const value: Session = {
     ...state,
-    pair,
+    pair: (code) =>
+      open(
+        'paired',
+        (signal) => pairSession(code, signal),
+        'Unable to pair. Check the code and connection. If the code was redeemed, create a new session.',
+      ),
+    startPractice: (track) =>
+      open(
+        'practice',
+        createPracticeSession,
+        'Unable to start practice. Check the local connection.',
+        { track, answers: ['', '', ''], step: 0 },
+      ),
+    updatePracticeDraft: (draft) => {
+      if (current.current.mode === 'practice') patch({ practiceDraft: draft });
+    },
     send,
     end,
     reconnect: async () => {
       if (current.current.phase === 'disconnected') await connect();
     },
     leave: () =>
-      finish('Viewer disconnected locally. End capture in the extension if needed.', 'idle'),
+      finish(
+        current.current.mode === 'practice'
+          ? 'Interview closed. Drafts cleared from this browser.'
+          : 'Viewer disconnected locally. End capture in the extension if needed.',
+        'idle',
+      ),
   };
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }

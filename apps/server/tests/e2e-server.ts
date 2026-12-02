@@ -1,6 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { buildApp } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
+import { AppError } from '../src/lib/errors.js';
 import { registerShutdown } from '../src/lib/shutdown.js';
 import type { LanguageProvider } from '../src/providers/types.js';
 
@@ -12,6 +13,7 @@ const language: LanguageProvider = {
       yield '```js\nconst fixture = 1;\n```';
       return;
     }
+    if (input.text.includes('Synthetic provider failure')) throw new AppError('RATE_LIMITED');
     yield 'Synthetic ';
     await delay(input.text.includes('Cancel this synthetic') ? 30_000 : 100, undefined, { signal });
     yield 'practice feedback.';

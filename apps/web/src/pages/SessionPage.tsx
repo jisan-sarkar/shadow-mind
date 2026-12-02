@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { useSession } from '../session/useSession';
 import { SessionHeader } from '../components/SessionHeader';
 import { SessionControls } from '../components/SessionControls';
@@ -7,6 +7,14 @@ import { ConnectionBanner } from '../components/ConnectionBanner';
 import { ManualInput } from '../components/ManualInput';
 import { QuestionHistory } from '../components/QuestionHistory';
 import { TranscriptPanel } from '../components/TranscriptPanel';
+
+const guidanceAnnouncements = {
+  streaming: 'Generating guidance.',
+  completed: 'Guidance is ready.',
+  cancelled: 'Guidance generation cancelled.',
+  failed: 'Could not generate guidance.',
+};
+
 export default function SessionPage() {
   const [view, setView] = useState('practice');
   const main = useRef<HTMLElement>(null);
@@ -16,8 +24,10 @@ export default function SessionPage() {
   const session = useSession();
   const navigate = useNavigate();
   const snapshot = session.snapshot;
+  const latestAnswer = snapshot?.answers.at(-1);
   const disabled = session.phase !== 'ready' || session.busy || session.syncing;
   const generating = snapshot?.answers.some((answer) => answer.status === 'streaming') ?? false;
+  if (session.mode === 'practice') return <Navigate to="/practice" replace />;
   if (session.phase === 'idle' || session.phase === 'ended' || session.phase === 'pairing')
     return (
       <main ref={main} className="shell" id="main-content" tabIndex={-1}>
@@ -32,6 +42,10 @@ export default function SessionPage() {
     <main ref={main} className="shell" id="main-content" tabIndex={-1}>
       <SessionHeader snapshot={snapshot} phase={session.phase} />
       <ConnectionBanner phase={session.phase} syncing={session.syncing} notice={session.notice} />
+      {/* Orca classifies status bars as browser UI before checking their live attributes. */}
+      <div className="sr-only" aria-live="polite" aria-atomic="true">
+        {latestAnswer ? guidanceAnnouncements[latestAnswer.status] : ''}
+      </div>
       <SessionControls
         phase={session.phase}
         busy={disabled}

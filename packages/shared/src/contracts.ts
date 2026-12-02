@@ -28,12 +28,13 @@ export const pairSessionRequestSchema = z.strictObject({
   pairingCode: pairingCodeSchema,
 });
 
-export const pairSessionResponseSchema = z.strictObject({
+export const viewerSessionResponseSchema = z.strictObject({
   sessionId: idSchema,
   role: z.literal('viewer'),
   token: tokenSchema,
   expiresAt: timestampSchema,
 });
+export const pairSessionResponseSchema = viewerSessionResponseSchema;
 
 export const apiErrorResponseSchema = z.strictObject({ error: errorSchema });
 
@@ -41,4 +42,5 @@ export type CreateSessionRequest = z.infer<typeof createSessionRequestSchema>;
 export type CreateSessionResponse = z.infer<typeof createSessionResponseSchema>;
 export type PairSessionRequest = z.infer<typeof pairSessionRequestSchema>;
 export type PairSessionResponse = z.infer<typeof pairSessionResponseSchema>;
+export type ViewerSessionResponse = z.infer<typeof viewerSessionResponseSchema>;
 export type ApiErrorResponse = z.infer<typeof apiErrorResponseSchema>;

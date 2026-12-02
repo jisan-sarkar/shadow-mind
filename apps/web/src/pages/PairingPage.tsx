@@ -15,7 +15,10 @@ export default function PairingPage() {
         </p>
         <ConnectionBanner phase={session.phase} syncing={session.syncing} notice={session.notice} />
         {['ready', 'disconnected', 'connecting'].includes(session.phase) ? (
-          <Link className="primary link-button" to="/session">
+          <Link
+            className="primary link-button"
+            to={session.mode === 'practice' ? '/practice' : '/session'}
+          >
             Open current session
           </Link>
         ) : (
@@ -27,6 +30,13 @@ export default function PairingPage() {
               return ok;
             }}
           />
+        )}
+        {session.mode === null && (
+          <p>
+            <Link className="secondary link-button" to="/practice">
+              Start mock interview
+            </Link>
+          </p>
         )}
         <p className="privacy-note">
           Session credentials and content are held in memory. Refreshing closes this viewer; a new

@@ -14,6 +14,32 @@ Use `pnpm typecheck`, `pnpm build`, `pnpm lint`, `pnpm format:check` and `pnpm t
 
 For screen reader QA, use an authorized synthetic session at desktop and 360 px viewport widths. Verify the skip link, pairing fields and failure notice, focus on the workspace after pairing, practice input, answer status, transcript view and Follow latest checkbox. Check a streamed and completed synthetic answer with sound enabled in the screen reader.
 
+## v0.2 mock interview pilot
+
+Use the reviewed `dev` commit whose workspace and Compose checks passed. Record `git rev-parse HEAD` with the aggregate pilot results so the tested build can be reproduced.
+
+1. Start the loopback stack with `docker compose up --build -d --wait` and open `http://127.0.0.1:8080`. Choose **Start mock interview**. For direct development, run `pnpm dev:server` and `pnpm dev:web` in separate terminals and open `http://127.0.0.1:5173`.
+2. Rehearse both tracks with fictional answers and the default provider-disabled setup. Verify that the participant can review all three responses, use the checklist and end the interview. On the intended machine, confirm that the keyboard and screen reader reach the questions, review, feedback controls and end confirmation. Rehearse the feedback announcements for start, completion and failure with a synthetic provider.
+3. Before enabling live text feedback, verify the retention setting for the provider account that owns the actual pilot key and brief each participant on what is sent and how to stop. Get consent before each session. Configure the server using the [GroqCloud setup](groqcloud.md). Enable `AI_ENABLED=true` for the pilot and keep `AI_MEDIA_ENABLED=false` and `AI_VISION_ENABLED=false`. Use fictional or non-sensitive examples. Turn live processing off after the pilot.
+4. Run five invited sessions. Ask each participant to choose a track, answer all three questions, review their responses and identify one specific change to try next time without facilitator intervention. AI feedback is optional and requires a separate **Generate feedback** action. End each interview and verify that responses and feedback disappear.
+
+Record aggregate counts only. Include the number of participants, unassisted completions with a specific next step, sessions where participants found the feedback useful, and failures by category. Keep names, answers, credentials and recordings out of the results. The pilot passes when at least four of five complete the flow with a specific next step, with zero session-isolation or cleanup failures. Stop on consent withdrawal or an isolation or cleanup failure. Fix and rerun affected scenarios before widening access.
+
+## Paired-session rehearsal
+
+Run 3–5 consented sessions on the loopback build. Use a mock interview or an accessibility exercise that permits the selected assistance. Rehearse with synthetic inputs first. Before participant data is processed, confirm the visible capture indicator and screen reader checks on the pilot setup. Verify the retention policy in GroqCloud Data Controls for the organization that owns the pilot API key and confirm it covers the endpoints in use. Record the setting and date without saving any key or participant data.
+
+1. Tell everyone what will be shared, where it will be sent, and how to stop. Get agreement before creating the session. Start with manual practice and add captions or tab audio only when each input has been agreed to.
+2. Ask the operator to create a session and pair the companion. Time setup from opening the popup to a connected viewer. Ask the participant to submit one practice question and describe whether the answer helped.
+3. If the session includes capture, ask the operator to show how they can tell capture is active and how they stop it. Confirm the indicator clears after pause. End the session and confirm the companion clears.
+4. Record the results below using a session number. Keep participant names, pairing codes, prompts, transcripts and recordings out of pilot notes.
+
+| Session | Setup time | Paired first try | Capture status understood | Guidance useful (1–5) | Blocking issue |
+| ------- | ---------- | ---------------- | ------------------------- | --------------------- | -------------- |
+| 01      |            |                  |                           |                       |                |
+
+Stop the session if anyone withdraws consent or capture status becomes unclear. Fix any capture, consent, access or cleanup blocker before another participant tries the affected flow. After the first 3–5 sessions, prioritize the issues that blocked tasks or recurred.
+
 ## Development commands
 
 From the workspace root, use `pnpm dev:server`, `pnpm dev:web` or `pnpm dev:extension` in separate terminals. Each builds the shared package before starting its application. Run `pnpm dev:shared` in an additional terminal while editing shared contracts. Restart consuming applications if needed after shared changes.

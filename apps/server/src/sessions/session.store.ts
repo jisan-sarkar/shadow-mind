@@ -4,7 +4,7 @@ import { AppError } from '../lib/errors.js';
 
 export type SessionRecord = {
   snapshot: SessionSnapshot;
-  captureDigest: string;
+  captureDigest: string | null;
   viewerDigest: string | null;
   pairing: { digest: string; expiresAt: number } | null;
 };
@@ -39,21 +39,31 @@ export class SessionStore {
     return this.#sessions.get(id)?.viewerDigest != null;
   }
 
+  isPractice(id: string): boolean {
+    return this.#sessions.get(id)?.captureDigest === null;
+  }
+
   insert(record: SessionRecord): void {
     const id = record.snapshot.sessionId;
     if (this.size >= this.capacity) throw new AppError('BACKPRESSURE');
+    const { captureDigest, viewerDigest, pairing } = record;
     if (
       this.#sessions.has(id) ||
-      this.hasCredential(record.captureDigest) ||
-      record.viewerDigest !== null ||
-      record.pairing === null ||
-      this.hasPairing(record.pairing.digest)
+      (captureDigest === null
+        ? viewerDigest === null || this.hasCredential(viewerDigest) || pairing !== null
+        : this.hasCredential(captureDigest) ||
+          viewerDigest !== null ||
+          pairing === null ||
+          this.hasPairing(pairing.digest))
     ) {
       throw new AppError('INTERNAL_ERROR');
     }
     this.#sessions.set(id, record);
-    this.#credentials.set(record.captureDigest, { sessionId: id, role: 'capture' });
-    this.#pairing.set(record.pairing.digest, id);
+    if (captureDigest !== null)
+      this.#credentials.set(captureDigest, { sessionId: id, role: 'capture' });
+    if (viewerDigest !== null)
+      this.#credentials.set(viewerDigest, { sessionId: id, role: 'viewer' });
+    if (pairing !== null) this.#pairing.set(pairing.digest, id);
   }
 
   resolve(digest: string, now: number): Credential | null {
@@ -139,7 +149,7 @@ export class SessionStore {
   remove(id: string): boolean {
     const record = this.#sessions.get(id);
     if (!record) return false;
-    this.#credentials.delete(record.captureDigest);
+    if (record.captureDigest !== null) this.#credentials.delete(record.captureDigest);
     if (record.viewerDigest !== null) this.#credentials.delete(record.viewerDigest);
     if (record.pairing !== null) this.#pairing.delete(record.pairing.digest);
     record.snapshot.transcripts.length = 0;

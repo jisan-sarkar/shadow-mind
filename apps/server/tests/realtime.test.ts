@@ -102,6 +102,131 @@ describe('realtime gateway', () => {
     await expect(connect('https://untrusted.example')).rejects.toThrow(/403/);
   });
 
+  it('issues a standalone viewer credential only after acknowledged local use', async () => {
+    const server = await start();
+    const create = (authorizedUse: boolean, originHeader?: string) =>
+      server.inject({
+        method: 'POST',
+        url: API_PATHS.practiceSessions,
+        headers: originHeader ? { origin: originHeader } : {},
+        payload: { version, authorizedUse },
+      });
+    expect((await create(true)).statusCode).toBe(403);
+    expect((await create(true, 'https://untrusted.example')).statusCode).toBe(403);
+    expect((await create(false, origin)).statusCode).toBe(400);
+    const response = await create(true, origin);
+    expect(response.statusCode).toBe(201);
+    const { token, sessionId } = response.json();
+    expect(Object.keys(response.json()).sort()).toEqual([
+      'expiresAt',
+      'role',
+      'sessionId',
+      'token',
+    ]);
+    const viewer = await connect();
+    expect(await viewer.authenticate(token)).toMatchObject({
+      type: 'auth.ok',
+      role: 'viewer',
+      snapshot: { sessionId, captureState: 'unavailable' },
+    });
+    viewer.send({ ...request(), type: 'capture.state', state: 'active' });
+    expect(await viewer.next()).toMatchObject({ type: 'error', error: { code: 'FORBIDDEN' } });
+    viewer.send({
+      ...request(),
+      type: 'practice.debrief',
+      track: 'behavioral',
+      answers: ['one', ' ', 'three'],
+    });
+    expect(await viewer.next()).toMatchObject({
+      type: 'error',
+      error: { code: 'INVALID_MESSAGE' },
+    });
+    viewer.send({
+      ...request(),
+      type: 'practice.debrief',
+      track: 'behavioral',
+      answers: ['one', 'two', 'three'],
+    });
+    expect(await viewer.next()).toMatchObject({
+      type: 'error',
+      error: { code: 'PROVIDER_UNAVAILABLE' },
+    });
+    viewer.send({ ...request(), type: 'session.end' });
+    expect(await viewer.next()).toMatchObject({ type: 'ack' });
+    expect(await viewer.next()).toMatchObject({ type: 'session.ended' });
+    expect(server.sessions.size).toBe(0);
+    const revoked = await connect();
+    expect(await revoked.authenticate(token)).toMatchObject({
+      type: 'error',
+      error: { code: 'UNAUTHENTICATED' },
+    });
+  });
+
+  it('isolates a debrief from paired sessions and sends only the selected rubric and answers', async () => {
+    const language = new MockLanguageProvider();
+    const { server, captureClient, viewerClient } = await pair({
+      language,
+      speech: null,
+      media: false,
+      vision: false,
+    });
+    const issued = server.sessions.createPractice(true);
+    const participant = await connect();
+    await participant.authenticate(issued.token);
+    const command = {
+      ...request(),
+      type: 'practice.debrief',
+      track: 'technical-communication',
+      answers: ['Synthetic decision', 'Synthetic trade-offs', 'Synthetic verification'],
+    } satisfies ClientEvent;
+    for (const peer of [captureClient, viewerClient]) {
+      peer.send(command);
+      expect(await peer.next()).toMatchObject({ type: 'error', error: { code: 'FORBIDDEN' } });
+    }
+    expect(language.calls).toHaveLength(0);
+    participant.send(command);
+    expect(await participant.next()).toMatchObject({ type: 'ack' });
+    expect(await participant.next()).toMatchObject({ type: 'assistant.started' });
+    expect(await participant.next()).toMatchObject({ type: 'assistant.delta' });
+    expect(await participant.next()).toMatchObject({ type: 'assistant.delta' });
+    expect(await participant.next()).toMatchObject({
+      type: 'assistant.finished',
+      status: 'completed',
+    });
+    expect(language.calls).toHaveLength(1);
+    expect(language.calls[0]?.text).toContain(
+      'Explain your reasoning, including constraints and trade-offs.',
+    );
+    expect(language.calls[0]?.text).toContain('Synthetic verification');
+    expect(server.sessions.snapshot(issued.token).answers[0]?.question).toBe(
+      'Mock interview debrief',
+    );
+  });
+
+  it('expires standalone feedback and its credential with the session', async () => {
+    let now = Date.now();
+    const sessions = new SessionService({ now: () => now });
+    await start(undefined, sessions);
+    const issued = sessions.createPractice(true);
+    const participant = await connect();
+    await participant.authenticate(issued.token);
+    sessions.mutateSnapshot(issued.sessionId, (snapshot) => {
+      snapshot.answers.push({
+        id: randomUUID(),
+        question: 'Mock interview debrief',
+        text: 'Synthetic feedback',
+        status: 'completed',
+        timestamp: now,
+      });
+    });
+    expect(sessions.snapshot(issued.token).answers).toHaveLength(1);
+    now = issued.expiresAt;
+    participant.send({ ...request(), type: 'session.sync' });
+    expect(await participant.next()).toMatchObject({ type: 'session.ended', reason: 'expired' });
+    expect(sessions.size).toBe(0);
+    expect(() => sessions.snapshot(issued.token)).toThrow('UNAUTHENTICATED');
+  });
+
   it('notifies a capture subscriber on redemption and recovers the state after reconnect', async () => {
     const server = await start();
     const created = server.sessions.create(true);

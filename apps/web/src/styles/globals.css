@@ -153,6 +153,27 @@ textarea {
   display: grid;
   gap: 12px;
 }
+
+.check-row {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+.check-row input {
+  flex: none;
+}
+
+.practice-responses {
+  padding-inline-start: 1.5rem;
+  display: grid;
+  gap: 1rem;
+}
+
+.practice-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .form-stack > label {
   font-weight: 600;
 }

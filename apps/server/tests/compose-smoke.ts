@@ -4,6 +4,7 @@ import {
   PROTOCOL_VERSION,
   createSessionResponseSchema,
   pairSessionResponseSchema,
+  viewerSessionResponseSchema,
 } from '@shadow-mind/shared';
 import { RuntimeClient } from './runtime-client.js';
 
@@ -58,8 +59,29 @@ try {
   const response = await revoked.request({ type: 'auth', token });
   assert.equal(response.type, 'error');
   assert.equal(response.error.code, 'UNAUTHENTICATED');
+
+  const practicePage = await fetch(new URL('/practice', base), {
+    signal: AbortSignal.timeout(5000),
+  });
+  assert.equal(practicePage.status, 200);
+  const practice = await post(API_PATHS.practiceSessions, { authorizedUse: true });
+  assert.equal(practice.status, 201);
+  const practiceSession = viewerSessionResponseSchema.parse(await practice.json());
+  const participant = await connect();
+  const authenticated = await participant.request({ type: 'auth', token: practiceSession.token });
+  assert.equal(authenticated.type, 'auth.ok');
+  assert.equal(authenticated.role, 'viewer');
+  assert.equal(authenticated.snapshot.captureState, 'unavailable');
+  const disabled = await participant.request({
+    type: 'practice.debrief',
+    track: 'behavioral',
+    answers: ['Synthetic context', 'Synthetic action', 'Synthetic outcome'],
+  });
+  assert.equal(disabled.type, 'error');
+  assert.equal(disabled.error.code, 'PROVIDER_UNAVAILABLE');
+  assert.equal((await participant.request({ type: 'session.end' })).type, 'ack');
   console.log(
-    'Compose passed: gateway, health, pairing, WebSocket, cleanup and credential revocation.',
+    'Compose passed: gateway, health, pairing, standalone practice, WebSocket, cleanup and credential revocation.',
   );
 } finally {
   for (const client of clients) client.socket.terminate();

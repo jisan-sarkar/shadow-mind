@@ -1,5 +1,7 @@
 # Companion web application
 
+For standalone practice, choose **Start mock interview** from the companion home page. Select a track, answer three questions and use the self-review checklist. **Generate feedback** explicitly submits the displayed answers to the configured AI provider. Drafts stay in browser memory, and feedback stays available in the open session. A reload discards drafts and credentials. See the [local pilot guide](development.md#v02-mock-interview-pilot).
+
 The viewer supports permitted practice, accessibility and disclosed assistance with participant consent. It cannot activate capture or upload media. Open the extension, create an authorized session, and enter its eight-character pairing code in the companion. Pairing consumes the code once. If a code was redeemed but the credential was lost, create a fresh session in the extension.
 
 The viewer uses same-origin `/api/sessions/pair` and `/ws`. Vite development and preview forward these routes and `/health` to the local backend on port 3000; the local Caddy gateway on 8080 serves production-built assets and proxies backend routes. See [integration](integration.md). Keep the backend origin allowlist explicit. Plain HTTP/WS is for loopback only; use HTTPS/WSS for other hosts. Public deployment is out of scope until integration and privacy controls are validated.

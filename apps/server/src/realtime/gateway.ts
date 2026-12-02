@@ -30,7 +30,7 @@ const SWEEP_MS = 1000;
 
 type SessionTransport = {
   revision: number;
-  captureLostAt: number | null;
+  ownerLostAt: number | null;
   seen: Map<string, true>;
 };
 
@@ -184,7 +184,7 @@ export class RealtimeGateway {
     if (digest === null) throw new AppError('UNAUTHENTICATED');
     const identity = this.sessions.authenticateDigest(digest);
     let state = this.#states.get(identity.sessionId);
-    if (state?.captureLostAt != null && now - state.captureLostAt >= LIMITS.reconnectWindowMs) {
+    if (state?.ownerLostAt != null && now - state.ownerLostAt >= LIMITS.reconnectWindowMs) {
       this.#end(identity.sessionId, 'disconnected');
       throw new AppError('UNAUTHENTICATED');
     }
@@ -194,10 +194,11 @@ export class RealtimeGateway {
     const snapshot = this.sessions.snapshotById(identity.sessionId);
     if (!snapshot) throw new AppError('UNAUTHENTICATED');
     if (!state) {
-      state = { revision: snapshot.revision, captureLostAt: null, seen: new Map() };
+      state = { revision: snapshot.revision, ownerLostAt: null, seen: new Map() };
       this.#states.set(identity.sessionId, state);
     }
-    if (identity.role === 'capture') state.captureLostAt = null;
+    if (identity.role === 'capture' || this.sessions.isPractice(identity.sessionId))
+      state.ownerLostAt = null;
     state.revision = snapshot.revision;
     peer.identity = identity;
     peer.digest = digest;
@@ -213,10 +214,14 @@ export class RealtimeGateway {
     }
     if (!isEventAllowed(identity.role, event.type)) throw new AppError('FORBIDDEN');
     const id = identity.sessionId;
+    if (event.type === 'practice.debrief' && !this.sessions.isPractice(id))
+      throw new AppError('FORBIDDEN');
+    if (event.type === 'input.manual' && this.sessions.isPractice(id))
+      throw new AppError('FORBIDDEN');
     const snapshot = this.sessions.snapshotById(id);
     const state = this.#states.get(id);
     if (!snapshot || !state) throw new AppError('UNAUTHENTICATED');
-    if (state.captureLostAt !== null && now - state.captureLostAt >= LIMITS.reconnectWindowMs) {
+    if (state.ownerLostAt !== null && now - state.ownerLostAt >= LIMITS.reconnectWindowMs) {
       this.#end(id, 'disconnected');
       return;
     }
@@ -272,6 +277,7 @@ export class RealtimeGateway {
       case 'input.caption':
       case 'input.frame':
       case 'input.manual':
+      case 'practice.debrief':
       case 'assistant.cancel': {
         const key = `${identity.role}:${event.requestId}`;
         if (!state.seen.has(key)) {
@@ -347,11 +353,13 @@ export class RealtimeGateway {
     const identity = peer.identity;
     peer.identity = null;
     peer.digest = null;
-    if (this.#stopping || identity?.role !== 'capture') return;
+    if (this.#stopping || !identity) return;
+    if (identity.role !== 'capture' && !this.sessions.isPractice(identity.sessionId)) return;
     const state = this.#states.get(identity.sessionId);
     const snapshot = this.sessions.snapshotById(identity.sessionId);
     if (!state || !snapshot) return;
-    state.captureLostAt = Date.now();
+    state.ownerLostAt = Date.now();
+    if (identity.role !== 'capture') return;
     this.#inputs.pause(identity.sessionId, true);
     if (snapshot.captureState === 'active') {
       const paused = this.sessions.updateCaptureState(identity.sessionId, 'paused');
@@ -385,10 +393,7 @@ export class RealtimeGateway {
     const now = Date.now();
     for (const [id, state] of this.#states) {
       if (!this.sessions.snapshotById(id)) this.#end(id, 'expired');
-      else if (
-        state.captureLostAt !== null &&
-        now - state.captureLostAt >= LIMITS.reconnectWindowMs
-      )
+      else if (state.ownerLostAt !== null && now - state.ownerLostAt >= LIMITS.reconnectWindowMs)
         this.#end(id, 'disconnected');
     }
     for (const peer of this.#connections.peers) {

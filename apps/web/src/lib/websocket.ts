@@ -5,7 +5,15 @@ type Strip<T> = T extends ClientEvent ? Omit<T, 'version' | 'requestId'> : never
 export type ViewerCommand = Strip<
   Extract<
     ClientEvent,
-    { type: 'ping' | 'session.sync' | 'session.end' | 'input.manual' | 'assistant.cancel' }
+    {
+      type:
+        | 'ping'
+        | 'session.sync'
+        | 'session.end'
+        | 'input.manual'
+        | 'practice.debrief'
+        | 'assistant.cancel';
+    }
   >
 >;
 type Command = ViewerCommand | Strip<Extract<ClientEvent, { type: 'auth' }>>;

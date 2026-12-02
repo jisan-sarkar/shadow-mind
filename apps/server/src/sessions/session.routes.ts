@@ -76,19 +76,25 @@ export function registerSessionRoutes(
   origins: readonly string[],
   viewerPaired: (sessionId: string) => void,
 ): void {
-  const createLimit = new RequestLimiter(10, 60);
+  const createGuard = () => guard(new RequestLimiter(10, 60), origins);
   const pairLimit = new RequestLimiter(20, 120);
 
-  app.post(
-    API_PATHS.sessions,
-    { onRequest: guard(createLimit, origins) },
-    async (request, reply) => {
-      checkVersion(request.body);
-      const parsed = createSessionRequestSchema.safeParse(request.body);
-      if (!parsed.success) throw new AppError('INVALID_MESSAGE');
-      return reply.code(201).send(sessions.create(parsed.data.authorizedUse));
-    },
-  );
+  app.post(API_PATHS.sessions, { onRequest: createGuard() }, async (request, reply) => {
+    checkVersion(request.body);
+    const parsed = createSessionRequestSchema.safeParse(request.body);
+    if (!parsed.success) throw new AppError('INVALID_MESSAGE');
+    return reply.code(201).send(sessions.create(parsed.data.authorizedUse));
+  });
+
+  app.post(API_PATHS.practiceSessions, { onRequest: createGuard() }, async (request, reply) => {
+    const origin = request.headers.origin;
+    if (!origin || !/^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/.test(origin))
+      throw new AppError('FORBIDDEN');
+    checkVersion(request.body);
+    const parsed = createSessionRequestSchema.safeParse(request.body);
+    if (!parsed.success) throw new AppError('INVALID_MESSAGE');
+    return reply.code(201).send(sessions.createPractice(parsed.data.authorizedUse));
+  });
 
   app.post(API_PATHS.pair, { onRequest: guard(pairLimit, origins) }, async (request, reply) => {
     checkVersion(request.body);

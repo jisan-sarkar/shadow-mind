@@ -24,5 +24,6 @@ export const API_PATHS = {
   health: '/health',
   sessions: '/api/sessions',
   pair: '/api/sessions/pair',
+  practiceSessions: '/api/practice/sessions',
   websocket: '/ws',
 } as const;
