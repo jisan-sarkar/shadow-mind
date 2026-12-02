@@ -93,3 +93,77 @@ On December 2, 2026, typecheck, lint, formatting, all workspace builds, 155 work
 The native Chrome capture regression passed. The isolated Compose smoke check passed with external providers disabled. The default Docker build network timed out connecting to the npm registry, so the successful run used host networking for image builds through a temporary override. The Compose services retained their normal runtime network and loopback binding.
 
 The final live evaluation met the rubric tolerance in 16 of 20 fictional rounds. Four responses were rejected and the run encountered no rate-limit pauses. The result is below the 18-of-20 acceptance threshold. The participant pilots, spoken screen-reader verification on the intended setup, and provider account retention preflight remain pending.
+
+## v0.4 Live Answers verification
+
+Typecheck, lint, formatting, builds, 158 workspace tests, and 18 Playwright scenarios passed. Native Chromium exercised the actual extension popup and an independently opened website. A spoken synthetic fixture produced a transcript and a streamed answer through in-process providers. Sharing the same question as a selected caption produced one answer card. A second caption-only question also produced an answer. The native run included 65 seconds of capture after stopping the worker. The isolated Compose check verified the live route and that automatic answering could not be enabled with providers disabled. It used a temporary build-only networking override.
+
+With the configured live model, all 20 answerable fixtures completed, all 20 negative fixtures produced zero cards, and deduplication produced zero extra cards. The first-text p95 was 1,336 ms after transcript submission. A separate fictional WAV submission through the configured transcription and language providers produced first text in 1,230 ms. Neither measurement includes native capture and buffering.
+
+The 30-minute rehearsal with the intended provider, full last-word-to-visible-answer timing, spoken screen-reader verification on the intended setup, and consented participant rehearsal remain pending.
+
+## Zoom Web App verification
+
+- **Synthetic Chromium fixture passed.** The actual extension paired with the companion at a fixture served on `app.zoom.us`. Synthetic tab audio produced a streamed answer, the duplicate selected caption produced a single answer card, and a caption-only question produced its own answer. Navigating to a Zoom portal page cleared active capture, the extension badge, and the server session. The Google Meet fixture also passed.
+- **Hosted Zoom rehearsal pending.** The fixture used in-process speech and language providers and a local meeting page. Verify browser joining, playback, and selectable caption behavior in the intended Zoom account before rollout. [Rehearsal steps](extension.md#validation-required-before-use)
+
+## Full BRD release verification
+
+The audio burst check passed in server and extension tests. A completed segment can wait behind each session’s active STT job. The server preserves segment order, caps the global waiting queue at eight segments, and releases waiting audio after eight seconds. Pause, disconnect, and end clear the queue. When a segment is skipped, the extension keeps authorized capture active and reports the skipped audio.
+
+The §4 transcript reconciliation check passed in native Chromium. An unfinished Google Meet fixture caption and an overlapping tab-audio transcript produced one complete question and one answer card. Server tests cover both arrival orders, late STT completion, source conflicts, duplicate input, session isolation, and cleanup on pause, disconnect, or end. The server requires a shared phrase within five seconds of capture to join sources. An unrelated caption no longer prevents authorized tab audio from reaching speech-to-text.
+
+Local Chromium fixtures exercised the actual extension on synthetic Meet, Zoom, and Teams pages. They verified tab speech, selected captions, explicitly enabled visible caption collection, hidden-caption exclusion, reconnect, and cleanup. Playwright exercised automatic Live Answers viewer recovery and phone and tablet viewport layouts. A local private-Compose smoke test with a synthetic DNS name and a trusted test certificate verified HTTPS, exact origins, single-use pairing, WSS viewer authentication, and the served companion. The five-minute synthetic Live Answers load test held 16 sockets and completed all 120 questions with no backpressure responses. Its 254 ms completion p95 uses in-process providers and starts at caption submission.
+
+A configured-provider speech check preserved the word “cache” on the clean and lightly perturbed synthetic audio. The stronger noise case produced “cash.” A separate configured-model check with preceding technical context corrected that homophone for answer generation and preserved the received wording in the question card. Diverse accents and noisy real meetings remain part of hosted verification.
+
+The first configured 40-case run completed 14 of 20 answerable cases and reported seven provider errors. Follow-up diagnostics reproduced provider throttling. After reducing the per-answer token budget and bounding the context, a full rerun completed 16 of 20 answerable cases, emitted zero false-positive or duplicate cards, and reported one provider error. Its first-text p95 was 3,075 ms after transcript submission. The full benchmark remains below its detection bar. This measurement excludes capture, buffering, and browser rendering.
+
+After tightening classification for complete prompts without punctuation and grounding formatting differences in the received transcript, a focused configured-provider retest passed all 11 cases. It produced answers for seven previously missed or unstable prompts and no cards for four negative prompts. An earlier full run completed 17 of 20 answerable cases. Provider rate limits blocked the other three cases. It produced zero false-positive or duplicate cards and measured a first-text p95 of 1,824 ms after transcript submission.
+
+A 40-case provider run scored the complete question, including clauses submitted separately. It completed 19 of 20 answerable cases with zero false-positive or duplicate cards. First-text p95 was 2,343 ms after the final transcript submission. The benchmark failed because one answerable and one negative case were throttled. Both passed in a focused retest. The subsequent audit run at the same eight-second pacing again completed 19 of 20 answerable cases, emitted zero false-positive or duplicate cards, and failed on three rate limits across the positive and negative cases. Its first-text p95 was 655 ms after transcript submission. These measurements exclude browser rendering, native capture, and buffering.
+
+The local release checks cover document-bound consent on reload, multiple visible caption lines and revisions, caption continuity through STT failures, authorization before capture resumes, and recovery beyond the stale-peer timeout. Server and browser regressions verify interrupted-answer history and the server tests cover retrying a failed question without creating another card. All 214 workspace tests and 18 Chromium browser scenarios passed. Workspace builds, type checks, lint, formatting, native Chrome fixtures, and the local Compose smoke test also passed. A fresh 60-second synthetic load check held 16 clients, completed 24 questions with zero backpressure responses, and cleared all sessions. Synthetic evidence verified that the release checker rejects an individual platform that misses the thresholds.
+
+The production-readiness audit added regression checks for long question cards, capture-indicator failure, stale media, provider cooldown and failover, ownerless sessions, and viewer disconnects. All 224 workspace tests, 19 Playwright scenarios, and the three native Chrome meeting fixtures passed. An isolated loopback private-Compose test passed HTTPS, WSS, one-time pairing, origin enforcement, and shutdown. A Docker context test excluded synthetic key material. The five-minute in-process load fixture held 16 clients and completed 120 questions with no backpressure and a 254 ms completion p95. A separate check confirmed the 16-socket admission limit for a single source address.
+
+Use the [private HTTPS deployment](integration.md#private-https) with the intended provider accounts and approved participants. Run a 30-minute rehearsal on each of Meet, Zoom, and commercial Teams Web. Test browser joining on Teams, verify the effective in-meeting route, and test visible caption exposure on each platform. During each rehearsal, switch captions off while tab audio is authorized to verify speech-to-text fallback. Interrupt the network and check that reconnection preserves answer order and leaves capture paused. Confirm **End session** clears session data and revokes pairing credentials. Verify actual phone and tablet pairing, keyboard and spoken screen-reader use, and sustained load at planned capacity.
+
+The refined extension starts with visible captions and requires an explicit switch and audio consent before audio reaches transcription. Confirm this source order during each hosted rehearsal. Monitor upstream throttling and verify secondary-provider permissions and retention for the production account.
+
+Collect at least ten answerable and ten negative cases on each platform. Include direct and indirect prompts, follow-ups, different accents, background noise, and technical vocabulary. For each case, mark detection as `correct`, `incorrect`, or `none`. Score whether the answer is factually correct, relevant to the actual prompt, and suitable to say aloud. Start timing at the last spoken word or manual caption submission. Stop when the viewer first shows useful guidance. Record only the test outcome and timing, with no transcript, answer text, meeting ID, or token.
+
+Use the following JSON format for evidence. Add all cases and a rehearsal entry for each of `meet`, `zoom`, and `teams`. Use `null` for `firstUsefulMs` when the viewer did not show useful guidance.
+
+```json
+{
+  "cases": [
+    {
+      "platform": "teams",
+      "expectedQuestion": true,
+      "detection": "correct",
+      "correct": true,
+      "relevant": true,
+      "speakable": true,
+      "firstUsefulMs": 3400
+    }
+  ],
+  "rehearsals": {
+    "teams": {
+      "minutes": 30,
+      "captions": true,
+      "sttFallback": true,
+      "reconnectPaused": true,
+      "orderedUniqueAnswers": true,
+      "sessionCleanup": true
+    }
+  },
+  "phonePairing": true,
+  "tabletPairing": true,
+  "keyboardAndScreenReader": true,
+  "sustainedLoad": true,
+  "retentionConfirmed": true
+}
+```
+
+Run `node tests/runtime/check-brd-release.mjs /path/to/evidence.json`. Release requires at least 90% detection precision, recall, and acceptable answers, and p95 first useful text within eight seconds. Those thresholds apply to each platform and to the combined evidence. The hosted rehearsals and physical-device evidence remain pending. The fixture-based provider benchmark remains a faster check of model behavior.

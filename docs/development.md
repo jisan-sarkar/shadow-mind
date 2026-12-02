@@ -2,15 +2,25 @@
 
 Use Node.js 24 and the pnpm version pinned in the root package manifest. Develop on `dev`; reserve `main` for stable releases.
 
-## Setup and checks
+## v0.4 Live Answers
+
+Use a permitted, consented Google Meet, Zoom Web App, or commercial Teams Web session. Use loopback for development and private HTTPS for cross-device verification. Confirm all configured providers’ retention controls before sending participant audio or captions. Set `AI_ENABLED=true`, `AI_MEDIA_ENABLED=true`, and `AI_LIVE_ENABLED=true` in server configuration. Set the chat and transcription provider options. Use an extension build with `VITE_ENABLE_MEDIA=true` and configure its exact origin. [Integration guide](integration.md)
+
+1. Open the extension and choose **Connect**, then enter the six-digit code in the companion. You can pair before joining a meeting.
+2. Open the authorized meeting tab, turn on platform captions, and choose **Start session** in the extension. Read and confirm the capture consent. Shadow Mind waits for visible captions. If captions stay unavailable, choose **Switch to tab audio** and confirm audio consent. The source switch pauses captions first.
+3. Check the companion for the question, streamed answer, and transcript. **Pause** stops collection and **Resume** requires fresh confirmation. After a companion refresh, choose **Reconnect companion** in the extension and use its fresh code to recover the same session. **End** clears the session and pairing.
+
+Run `bash tests/runtime/native-chrome.sh` with ports 3000 and 5173 available for the local synthetic end-to-end check. With an approved AI account configured, run `pnpm --filter @shadow-mind/shared build` and then `AI_ENABLED=true pnpm --filter @shadow-mind/server exec node --env-file-if-exists=.env --import tsx tests/evaluate-live.ts --live` for the 40-fixture model check. It measures detection and first text after transcript submission. Also run a 30-minute rehearsal with the intended provider and measure end-to-end time from the last spoken word or submitted caption to visible answer text. Verify audio and caption deduplication, pause, reconnect, expiry, provider failures, and spoken screen-reader output. Record only aggregate counts and timings.
+
+## Workspace checks
 
 Run `corepack pnpm install --frozen-lockfile` from the workspace root. Review dependency changes before regenerating the lockfile. Keep the `spawn-sync` install script blocked.
 
-Use `pnpm typecheck`, `pnpm build`, `pnpm lint`, `pnpm format:check` and `pnpm test` to validate the workspace. CI requires the lockfile on both `dev` and `main`. Run `corepack pnpm exec playwright install chromium` and `corepack pnpm test:e2e`. Playwright starts fixture services on ports 3000 and 5173.
+Use `pnpm typecheck`, `pnpm build`, `pnpm lint`, `pnpm format:check` and `pnpm test` to validate the workspace. CI requires the lockfile on both `dev` and `main`. Run `corepack pnpm exec playwright install chromium` and `corepack pnpm test:e2e`. Playwright starts fixture services on loopback ports 3010 and 5180.
 
-- Run `bash tests/runtime/native-chrome.sh` with port 3000 free to check the actual Chromium extension. The script builds into an isolated output directory and uses an ephemeral browser profile, a local synthetic meeting and an in-process provider. It checks real tab tracks, the extension badge, worker suspension, pause, disconnect, explicit reconnect and expiry. The default sustained capture lasts 65 seconds. Pass `--headed` to inspect the toolbar indicator visually.
+- Run `bash tests/runtime/native-chrome.sh` with ports 3000 and 5173 free to check the actual Chromium extension. It uses an ephemeral browser profile, synthetic meetings at the three supported origins, and in-process providers. It checks tab tracks, opt-in visible captions, the extension badge, worker suspension, automatic reconnect and expiry. The default sustained capture lasts 65 seconds. Pass `--headed` to inspect the toolbar indicator visually.
 - Run `bash tests/runtime/compose-smoke.sh` to mirror the CI container check. It creates an isolated Compose project on loopback port 18080, disables external providers, checks the proxy and session cleanup, then removes the stack. Set `SHADOW_MIND_SMOKE_PORT` when 18080 is occupied.
-- Run `pnpm --filter @shadow-mind/server exec tsx tests/load-local.ts 60` after building shared to check the local socket and generation limits. It reports completion latency, peak process RSS and backpressure responses using synthetic providers.
+- Run `pnpm --filter @shadow-mind/server exec tsx tests/load-local.ts 60` after building shared to check the local socket and generation limits. Add `--live` after the duration to exercise simultaneous Live Answers sessions. Both commands report completion latency, peak process RSS, and backpressure responses using synthetic providers.
 
 For screen reader QA, use an authorized synthetic session at desktop and 360 px viewport widths. Verify the skip link, pairing fields and failure notice, focus on the workspace after pairing, practice input, answer status, transcript view and Follow latest checkbox. Check a streamed and completed synthetic answer with sound enabled in the screen reader.
 

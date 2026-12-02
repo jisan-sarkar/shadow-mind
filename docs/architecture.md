@@ -8,4 +8,4 @@ The extension handles explicitly authorized input collection; the server owns pr
 
 ## Deployment
 
-Direct development uses the loopback Fastify backend on port 3000 and Vite on 5173. Local Compose uses a single published loopback Caddy gateway on 8080, with Fastify reachable only on the Compose network. The extension selects port 3000 or 8080 at build time; the viewer uses same-origin HTTP and WebSocket routes in either mode. No trusted proxy is configured, so proxied traffic shares one address bucket. Public deployment, TLS and production-grade isolation remain pending.
+Direct development uses the loopback Fastify backend on port 3000 and Vite on 5173. Local Compose publishes Caddy on loopback port 8080. Private Compose publishes Caddy with TLS on the configured private network interface and keeps Fastify internal. The extension uses a build-time loopback port or exact private HTTPS origin. The viewer uses same-origin HTTP and WebSocket routes. Proxied traffic shares a rate-limit address bucket. [Integration guide](integration.md)
