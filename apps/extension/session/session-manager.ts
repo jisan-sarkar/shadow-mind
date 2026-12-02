@@ -8,6 +8,19 @@ import { initialStatus, mayCapture } from './session-state';
 import type { SessionStatus } from './session-state';
 import type { WorkerCommand } from '../lib/messaging';
 
+function captureFailure(error: unknown): string {
+  switch (error instanceof Error ? error.message : '') {
+    case 'RATE_LIMITED':
+      return 'Capture stopped because a request limit was reached.';
+    case 'PROVIDER_UNAVAILABLE':
+      return 'Capture stopped because the media provider is unavailable or disabled.';
+    case 'BACKPRESSURE':
+      return 'Capture stopped because the server is busy.';
+    default:
+      return 'Capture stopped. Check the tab and connection before starting again.';
+  }
+}
+
 export class SessionManager {
   #state: SessionStatus;
   #token: string | null = null;
@@ -20,6 +33,8 @@ export class SessionManager {
   #expiry: ReturnType<typeof setTimeout> | undefined;
   #epoch = 0;
   #busy = false;
+  #ending = false;
+  #intentId: string | null = null;
   constructor(
     private readonly mediaEnabled: boolean,
     private readonly changed: (status: SessionStatus) => void,
@@ -41,6 +56,7 @@ export class SessionManager {
   }
   #stopLocal(): void {
     this.#epoch++;
+    this.#intentId = null;
     this.#operation?.abort();
     this.#operation = null;
     this.#audio.stop();
@@ -57,9 +73,11 @@ export class SessionManager {
   }
   #lost(): void {
     this.#stopLocal();
+    if (this.#ending) return;
+    const lost = 'Connection lost. Capture stopped. Reconnect explicitly.';
     this.#patch({
       phase: this.#token ? 'disconnected' : 'idle',
-      notice: 'Connection lost. Capture stopped. Reconnect explicitly.',
+      notice: this.#state.notice ? `${this.#state.notice} ${lost}` : lost,
     });
   }
   #receive(event: ServerEvent): void {
@@ -70,7 +88,16 @@ export class SessionManager {
       return;
     }
     if (event.type === 'session.ended') {
-      this.#reset('Session ended.');
+      this.#reset(event.reason === 'expired' ? 'Session expired.' : 'Session ended.');
+      return;
+    }
+    if (
+      event.type === 'error' &&
+      !event.requestId &&
+      this.#state.capture === 'active' &&
+      (event.error.code === 'RATE_LIMITED' || event.error.code === 'PROVIDER_UNAVAILABLE')
+    ) {
+      void this.#pause(captureFailure(new Error(event.error.code)));
       return;
     }
     if (event.type === 'capture.updated' && event.state !== 'active') {
@@ -123,18 +150,25 @@ export class SessionManager {
     )
       throw new Error('Session unavailable');
     const epoch = ++this.#epoch;
+    const token = this.#token;
     this.#patch({ phase: 'connecting', notice: '' });
     try {
-      await this.#client.connect(this.#token);
+      await this.#client.connect(token);
       if (epoch !== this.#epoch) throw new Error('Cancelled');
       this.#patch({ phase: 'ready' });
-    } catch {
-      if (epoch === this.#epoch) this.#lost();
+    } catch (error) {
+      if (epoch === this.#epoch) {
+        if (error instanceof Error && error.message === 'UNAUTHENTICATED')
+          this.#reset('Session expired or ended. Create a new authorized session.');
+        else this.#lost();
+      }
       throw new Error('Reconnect failed');
     }
   }
-  async #pause(): Promise<void> {
+  async #pause(notice?: string): Promise<void> {
     this.#stopLocal();
+    const epoch = this.#epoch;
+    if (notice) this.#patch({ notice });
     if (this.#state.phase === 'connecting') {
       this.#client.close();
       this.#patch({ phase: this.#token ? 'disconnected' : 'idle' });
@@ -144,49 +178,60 @@ export class SessionManager {
         const reply = await this.#client.request({ type: 'capture.state', state: 'paused' });
         if (reply.type !== 'ack') throw new Error('Pause rejected');
       } catch {
-        this.#client.close();
-        this.#lost();
+        if (epoch === this.#epoch) {
+          this.#client.close();
+          this.#lost();
+        }
       }
     }
   }
   async #end(): Promise<void> {
+    if (this.#ending) return;
+    this.#ending = true;
     this.#stopLocal();
     try {
       if (this.#client.ready) await this.#client.request({ type: 'session.end' });
     } finally {
       this.#reset('Session closed locally.');
+      this.#ending = false;
     }
   }
-  async #activate(tabId: number): Promise<number> {
-    if (
-      !mayCapture(this.#state, Date.now()) ||
-      this.#state.tabId !== tabId ||
-      !this.#client.ready ||
-      this.#state.capture === 'active'
-    )
+  #canActivate(): boolean {
+    return (
+      mayCapture(this.#state, Date.now()) && this.#client.ready && this.#state.capture !== 'active'
+    );
+  }
+  async #activate(tabId: number, intentId: string): Promise<number> {
+    if (!this.#canActivate() || this.#state.tabId !== tabId || this.#intentId !== intentId)
       throw new Error('Capture unavailable');
+    this.#intentId = null;
     const epoch = ++this.#epoch;
     try {
       const reply = await this.#client.request({ type: 'capture.state', state: 'active' });
-      if (reply.type !== 'ack' || epoch !== this.#epoch) throw new Error('Activation cancelled');
-    } catch {
-      await this.#pause();
+      if (reply.type !== 'ack') throw new Error('Activation rejected');
+      this.#checkCaptureEpoch(epoch);
+    } catch (error) {
+      if (epoch === this.#epoch) await this.#pause(captureFailure(error));
       throw new Error('Activation cancelled');
     }
     this.#patch({ capture: 'active', notice: '' });
     return epoch;
   }
-  async #submit(command: Parameters<RealtimeClient['request']>[0], epoch: number): Promise<void> {
-    if (
-      epoch !== this.#epoch ||
-      !mayCapture(this.#state, Date.now()) ||
-      this.#state.capture !== 'active'
-    )
+  #checkCaptureEpoch(epoch: number): void {
+    if (epoch !== this.#epoch || !mayCapture(this.#state, Date.now()))
       throw new Error('Capture stopped');
+  }
+  async #submit(command: Parameters<RealtimeClient['request']>[0], epoch: number): Promise<void> {
+    this.#checkCaptureEpoch(epoch);
+    if (this.#state.capture !== 'active') throw new Error('Capture stopped');
     if ((await this.#client.request(command)).type !== 'ack') throw new Error('Input rejected');
   }
   async execute(command: WorkerCommand): Promise<SessionStatus> {
     if (command.type === 'status') return this.status;
+    if (command.type === 'tab-gone') {
+      if (this.#state.tabId === command.tabId) await this.#end();
+      return this.status;
+    }
     if (command.type === 'pause') {
       await this.#pause();
       return this.status;
@@ -195,7 +240,12 @@ export class SessionManager {
       await this.#end();
       return this.status;
     }
-    if (this.#busy) throw new Error('Another operation is running');
+    if (this.#busy || this.#ending) throw new Error('Another operation is running');
+    if (command.type === 'prepare-capture') {
+      if (!this.#canActivate()) throw new Error('Capture unavailable');
+      this.#intentId = command.intentId;
+      return this.status;
+    }
     this.#busy = true;
     try {
       switch (command.type) {
@@ -206,26 +256,29 @@ export class SessionManager {
           await this.#reconnect();
           break;
         case 'start': {
-          const epoch = await this.#activate(command.tabId);
+          const epoch = await this.#activate(command.tabId, command.intentId);
           try {
+            this.#checkCaptureEpoch(epoch);
             await this.#audio.start(
               command.streamId,
               (chunk) => this.#submit({ type: 'input.audio', chunk }, epoch),
-              () => {
-                void this.#pause();
+              (error) => {
+                if (epoch === this.#epoch) void this.#pause(captureFailure(error));
               },
             );
-          } catch {
-            await this.#pause();
+          } catch (error) {
+            if (epoch === this.#epoch) await this.#pause(captureFailure(error));
             throw new Error('Audio unavailable');
           }
           break;
         }
         case 'frame':
         case 'caption': {
-          const epoch = await this.#activate(command.tabId);
+          const epoch = await this.#activate(command.tabId, command.intentId);
+          this.#checkCaptureEpoch(epoch);
           const controller = new AbortController();
           this.#operation = controller;
+          let notice: string | undefined;
           try {
             if (command.type === 'frame') {
               const frame = await captureFrame(command.streamId, controller.signal);
@@ -238,8 +291,11 @@ export class SessionManager {
                 epoch,
               );
             }
+          } catch (error) {
+            notice = captureFailure(error);
+            throw error;
           } finally {
-            await this.#pause();
+            if (epoch === this.#epoch) await this.#pause(notice);
           }
           break;
         }

@@ -8,6 +8,7 @@ import WebSocket from 'ws';
 import { buildApp } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
 import type { PipelineProviders } from '../src/inputs/input-pipeline.js';
+import { SessionService } from '../src/sessions/session.service.js';
 import { MockLanguageProvider } from './mocks/llm.js';
 
 const origin = 'http://localhost:5173';
@@ -50,8 +51,12 @@ describe('realtime gateway', () => {
   let address: string;
   const sockets: WebSocket[] = [];
 
-  async function start(providers?: PipelineProviders) {
-    const server = buildApp(loadConfig({ NODE_ENV: 'test', LOG_LEVEL: 'silent' }), providers);
+  async function start(providers?: PipelineProviders, sessions?: SessionService) {
+    const server = buildApp(
+      loadConfig({ NODE_ENV: 'test', LOG_LEVEL: 'silent' }),
+      providers,
+      sessions,
+    );
     app = server;
     address = (await server.listen({ host: '127.0.0.1', port: 0 })).replace(/^http/, 'ws');
     return server;
@@ -95,6 +100,29 @@ describe('realtime gateway', () => {
   it('rejects non-allowlisted origins before upgrade', async () => {
     await start();
     await expect(connect('https://untrusted.example')).rejects.toThrow(/403/);
+  });
+
+  it('ends both roles when a request discovers session expiry before the sweep', async () => {
+    let now = Date.now();
+    const sessions = new SessionService({ now: () => now });
+    await start(undefined, sessions);
+    const issued = sessions.create(true);
+    const paired = sessions.pair(issued.pairingCode);
+    const capture = await connect();
+    const viewer = await connect();
+    await capture.authenticate(issued.token);
+    await viewer.authenticate(paired.token);
+    now = issued.expiresAt;
+    capture.send({ ...request(), type: 'capture.state', state: 'paused' });
+    await expect(capture.next()).resolves.toMatchObject({
+      type: 'session.ended',
+      reason: 'expired',
+    });
+    await expect(viewer.next()).resolves.toMatchObject({
+      type: 'session.ended',
+      reason: 'expired',
+    });
+    expect(sessions.size).toBe(0);
   });
 
   it('defaults production origins to empty and rejects wildcard origins', () => {

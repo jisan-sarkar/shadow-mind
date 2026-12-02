@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { CaptureControls } from '../../components/CaptureControls';
 import { PairingCode } from '../../components/PairingCode';
 import { SessionStatus } from '../../components/SessionStatus';
@@ -12,14 +12,22 @@ export default function App() {
   const [authorized, setAuthorized] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const commandRevision = useRef(0);
   useEffect(() => {
     let active = true;
+    let refreshing = false;
     async function refresh() {
+      if (refreshing) return;
+      refreshing = true;
+      const revision = commandRevision.current;
       try {
         const reply = await popupCommand({ type: 'status' });
-        if (active && reply.ok) setStatus(reply.status);
+        if (active && revision === commandRevision.current && reply.ok) setStatus(reply.status);
       } catch {
-        if (active) setError('Unable to read session status.');
+        if (active && revision === commandRevision.current)
+          setError('Unable to read session status.');
+      } finally {
+        refreshing = false;
       }
     }
     void refresh();
@@ -32,16 +40,21 @@ export default function App() {
     };
   }, []);
   async function run(command: PopupCommand) {
+    const revision = ++commandRevision.current;
     setBusy(true);
     setError('');
     try {
       const reply = await popupCommand(command);
+      if (revision !== commandRevision.current) return;
       if (reply.ok) setStatus(reply.status);
       else setError(reply.message);
     } catch {
-      setError('Operation failed.');
+      if (revision === commandRevision.current) setError('Operation failed.');
     } finally {
-      setBusy(false);
+      if (revision === commandRevision.current) {
+        commandRevision.current++;
+        setBusy(false);
+      }
     }
   }
   return (

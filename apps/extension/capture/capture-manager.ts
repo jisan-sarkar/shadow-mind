@@ -12,7 +12,7 @@ export class CaptureManager {
   async start(
     streamId: string,
     submit: (chunk: AudioChunk) => Promise<void>,
-    failed: () => void,
+    failed: (error?: unknown) => void,
   ): Promise<void> {
     this.stop();
     const epoch = this.#epoch;
@@ -45,10 +45,10 @@ export class CaptureManager {
         sending = true;
         void Promise.resolve()
           .then(() => submit(audioChunk(event.data as Float32Array, chunkSequence)))
-          .catch(() => {
+          .catch((error: unknown) => {
             if (epoch === this.#epoch) {
               this.stop();
-              failed();
+              failed(error);
             }
           })
           .finally(() => {

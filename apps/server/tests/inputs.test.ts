@@ -173,4 +173,33 @@ describe('bounded input handling', () => {
     pipeline.close();
     sessions.close();
   });
+
+  it('rejects further audio when the session provider budget is exhausted', async () => {
+    const now = vi.spyOn(Date, 'now');
+    let time = now();
+    now.mockImplementation(() => time);
+    const { pipeline, id, sessions, speech } = setup();
+    function sendSegment(segment: number) {
+      for (let index = 0; index < 20; index++)
+        pipeline.handle(id, {
+          ...envelope(),
+          type: 'input.audio',
+          chunk: chunk(segment * 20 + index),
+        });
+    }
+    try {
+      for (let segment = 0; segment < 200; segment++) {
+        sendSegment(segment);
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        time += 4000;
+      }
+      expect(speech.calls).toBe(200);
+      expect(() => sendSegment(200)).toThrow('RATE_LIMITED');
+      expect(speech.calls).toBe(200);
+    } finally {
+      pipeline.close();
+      sessions.close();
+      now.mockRestore();
+    }
+  });
 });

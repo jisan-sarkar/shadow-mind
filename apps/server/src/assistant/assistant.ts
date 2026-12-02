@@ -6,7 +6,7 @@ import type { LanguageProvider, GenerationInput } from '../providers/types.js';
 import type { SessionService } from '../sessions/session.service.js';
 import { boundedDeltas } from './response-stream.js';
 
-export type Publish = (sessionId: string, event: ServerEvent) => void;
+export type Publish = (sessionId: string, event: ServerEvent, viewerOnly?: true) => void;
 
 type Job = { answerId: string; controller: AbortController; origin: 'manual' | 'visual' };
 
@@ -110,11 +110,15 @@ export class Assistant {
     } catch (error) {
       status = job.controller.signal.aborted ? 'cancelled' : 'failed';
       if (status === 'failed' && error instanceof AppError && error.code === 'RATE_LIMITED') {
-        this.publish(id, {
-          version: PROTOCOL_VERSION,
-          type: 'error',
-          error: { code: 'RATE_LIMITED', retryable: true },
-        });
+        this.publish(
+          id,
+          {
+            version: PROTOCOL_VERSION,
+            type: 'error',
+            error: { code: 'RATE_LIMITED', retryable: true },
+          },
+          true,
+        );
       }
     } finally {
       try {

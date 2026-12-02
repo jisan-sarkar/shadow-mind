@@ -6,11 +6,13 @@ export type PopupCommand =
 export type WorkerCommand =
   | Simple<'status' | 'pause' | 'end' | 'reconnect'>
   | { type: 'create'; tabId: number }
-  | (
-      | { type: 'start'; tabId: number; streamId: string }
-      | { type: 'frame'; tabId: number; streamId: string }
-    )
-  | { type: 'caption'; tabId: number; text: string };
+  | { type: 'tab-gone'; tabId: number }
+  | { type: 'prepare-capture'; intentId: string }
+  | ({ tabId: number; intentId: string } & CaptureCommand);
+type CaptureCommand =
+  | { type: 'start'; streamId: string }
+  | { type: 'frame'; streamId: string }
+  | { type: 'caption'; text: string };
 export type Reply = { ok: true; status: SessionStatus } | { ok: false; message: string };
 export async function popupCommand(command: PopupCommand): Promise<Reply> {
   return (await chrome.runtime.sendMessage({ target: 'worker', command })) as Reply;

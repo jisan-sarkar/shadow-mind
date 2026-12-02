@@ -47,11 +47,14 @@ export class RealtimeGateway {
     private readonly origins: readonly string[],
     providers: PipelineProviders = { language: null, speech: null, media: false, vision: false },
   ) {
-    this.#inputs = new InputPipeline(sessions, providers, (id, event) => {
+    this.#inputs = new InputPipeline(sessions, providers, (id, event, viewerOnly) => {
       const state = this.#states.get(id);
       if (!state || this.#stopping) return;
       if ('revision' in event) state.revision = event.revision;
-      this.#broadcast(id, event);
+      if (viewerOnly) {
+        const viewer = this.#connections.role(id, 'viewer');
+        if (viewer) this.#send(viewer, event);
+      } else this.#broadcast(id, event);
     });
   }
 
@@ -155,6 +158,15 @@ export class RealtimeGateway {
       }
     } catch (error) {
       const code = normalizeError(error).body.error.code;
+      if (
+        code === 'UNAUTHENTICATED' &&
+        peer.identity &&
+        !this.sessions.snapshotById(peer.identity.sessionId)
+      ) {
+        // An input can discover expiry before the next sweep. End both roles together.
+        this.#end(peer.identity.sessionId, 'expired');
+        return;
+      }
       this.#error(peer, code, event.requestId);
       if (!peer.identity || code === 'UNAUTHENTICATED' || code === 'INTERNAL_ERROR')
         this.#close(peer, 1008);

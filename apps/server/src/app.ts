@@ -40,6 +40,7 @@ function configuredProviders(config: ServerConfig): PipelineProviders {
 export function buildApp(
   config: ServerConfig = loadConfig(),
   providers = configuredProviders(config),
+  sessions = new SessionService(),
 ) {
   const app = Fastify({
     logger: createLoggerOptions(config.logLevel),
@@ -59,7 +60,6 @@ export function buildApp(
   });
 
   registerErrorHandlers(app);
-  const sessions = new SessionService();
   app.decorate('sessions', sessions);
   new RealtimeGateway(sessions, config.wsAllowedOrigins, providers).register(app);
   app.register(async (scope) => {

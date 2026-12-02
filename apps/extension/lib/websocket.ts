@@ -9,7 +9,7 @@ type Command = ClientEvent extends infer E
   : never;
 type Pending = {
   resolve: (event: ServerEvent) => void;
-  reject: () => void;
+  reject: (error: Error) => void;
   timer: ReturnType<typeof setTimeout>;
 };
 
@@ -50,10 +50,14 @@ export class RealtimeClient {
         if (pending) {
           this.#pending.delete(event.requestId);
           clearTimeout(pending.timer);
-          if (event.type === 'error') pending.reject();
+          if (event.type === 'error') pending.reject(new Error(event.error.code));
           else pending.resolve(event);
-          return;
         }
+        return;
+      }
+      if (!this.#authenticated) {
+        socket.close();
+        return;
       }
       this.receive(event);
     };
@@ -105,9 +109,9 @@ export class RealtimeClient {
             }
           });
       }, LIMITS.heartbeatIntervalMs);
-    } catch {
+    } catch (error) {
       if (this.#socket === socket) this.close();
-      throw new Error('Connection failed');
+      throw error;
     }
   }
 
@@ -126,18 +130,17 @@ export class RealtimeClient {
     if (new TextEncoder().encode(message).length > LIMITS.maxWireBytes)
       return Promise.reject(new Error('Message too large'));
     return new Promise((resolve, reject) => {
-      const fail = () => reject(new Error('Request rejected or timed out'));
       const timer = setTimeout(() => {
         this.#pending.delete(requestId);
-        fail();
+        reject(new Error('Request timed out'));
       }, LIMITS.authTimeoutMs);
-      this.#pending.set(requestId, { resolve, reject: fail, timer });
+      this.#pending.set(requestId, { resolve, reject, timer });
       try {
         socket.send(message);
       } catch {
         clearTimeout(timer);
         this.#pending.delete(requestId);
-        fail();
+        reject(new Error('Send failed'));
       }
     });
   }
@@ -151,7 +154,7 @@ export class RealtimeClient {
     this.#socket = null;
     for (const pending of this.#pending.values()) {
       clearTimeout(pending.timer);
-      pending.reject();
+      pending.reject(new Error('Connection closed'));
     }
     this.#pending.clear();
     if (socket && socket.readyState < WebSocket.CLOSING) socket.close();
