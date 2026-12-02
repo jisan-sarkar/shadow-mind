@@ -8,7 +8,11 @@ import { boundedDeltas } from './response-stream.js';
 
 export type Publish = (sessionId: string, event: ServerEvent, viewerOnly?: true) => void;
 
-type Job = { answerId: string; controller: AbortController; origin: 'manual' | 'visual' };
+type Job = {
+  answerId: string;
+  controller: AbortController;
+  origin: 'manual' | 'visual' | 'coaching';
+};
 
 export class Assistant {
   readonly #jobs = new Map<string, Job>();
@@ -25,9 +29,7 @@ export class Assistant {
     origin: Job['origin'],
     prepare: (signal: AbortSignal) => Promise<GenerationInput>,
   ): void {
-    if (!this.provider) throw new AppError('PROVIDER_UNAVAILABLE');
-    if (this.#jobs.has(id) || this.#running >= 4) throw new AppError('BACKPRESSURE');
-    const job: Job = { answerId: randomUUID(), controller: new AbortController(), origin };
+    const job = this.#reserve(id, origin);
     const answer: Extract<ServerEvent, { type: 'assistant.started' }>['answer'] = {
       id: job.answerId,
       question,
@@ -35,12 +37,63 @@ export class Assistant {
       status: 'streaming',
       timestamp: Date.now(),
     };
-    this.#jobs.set(id, job);
-    this.#running++;
     // Defer publication so the gateway can acknowledge accepted work first.
     queueMicrotask(() => {
       void this.#run(id, job, answer, prepare).catch(() => {});
     });
+  }
+
+  structured(
+    id: string,
+    input: GenerationInput,
+    finish: (result: { text: string } | { error: 'failed' | 'rate-limited' | 'cancelled' }) => void,
+  ): string {
+    const provider = this.provider;
+    if (!provider) throw new AppError('PROVIDER_UNAVAILABLE');
+    const job = this.#reserve(id, 'coaching');
+    queueMicrotask(() => {
+      void (async () => {
+        const signal = job.controller.signal;
+        let result: Parameters<typeof finish>[0];
+        try {
+          signal.throwIfAborted();
+          let text = '';
+          for await (const chunk of provider.stream(input, signal)) {
+            signal.throwIfAborted();
+            text += chunk;
+            if (text.length > LIMITS.maxAnswerChars) throw new AppError('PROVIDER_UNAVAILABLE');
+          }
+          signal.throwIfAborted();
+          result = { text };
+        } catch (error) {
+          result = {
+            error: signal.aborted
+              ? 'cancelled'
+              : error instanceof AppError && error.code === 'RATE_LIMITED'
+                ? 'rate-limited'
+                : 'failed',
+          };
+        } finally {
+          this.#release(id);
+        }
+        if (this.sessions.snapshotById(id)) finish(result);
+      })().catch(() => {});
+    });
+    return job.answerId;
+  }
+
+  #reserve(id: string, origin: Job['origin']): Job {
+    if (!this.provider) throw new AppError('PROVIDER_UNAVAILABLE');
+    if (this.#jobs.has(id) || this.#running >= 4) throw new AppError('BACKPRESSURE');
+    const job: Job = { answerId: randomUUID(), controller: new AbortController(), origin };
+    this.#jobs.set(id, job);
+    this.#running++;
+    return job;
+  }
+
+  #release(id: string): void {
+    this.#jobs.delete(id);
+    this.#running--;
   }
 
   #update(
@@ -141,8 +194,7 @@ export class Assistant {
           );
         }
       } finally {
-        if (this.#jobs.get(id) === job) this.#jobs.delete(id);
-        this.#running--;
+        this.#release(id);
       }
     }
   }

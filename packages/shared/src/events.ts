@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { LIMITS, PROTOCOL_VERSION } from './constants.js';
+import { coachingActionSchema, coachingRoundSchema } from './coaching.js';
 import { practiceAnswersSchema, practiceTrackSchema } from './practice.js';
 import {
   answerSchema,
@@ -52,6 +53,7 @@ export const clientEventSchema = z.discriminatedUnion('type', [
     answers: practiceAnswersSchema,
   }),
   z.strictObject({ ...request, type: z.literal('assistant.cancel'), answerId: idSchema }),
+  z.strictObject({ ...request, type: z.literal('coach.action'), action: coachingActionSchema }),
 ]);
 
 export const serverEventSchema = z.discriminatedUnion('type', [
@@ -63,6 +65,12 @@ export const serverEventSchema = z.discriminatedUnion('type', [
   }),
   z.strictObject({ ...request, type: z.literal('pong') }),
   z.strictObject({ ...request, type: z.literal('ack') }),
+  z.strictObject({
+    version,
+    type: z.literal('coach.snapshot'),
+    requestId: idSchema.optional(),
+    round: coachingRoundSchema,
+  }),
   z.strictObject({
     version,
     type: z.literal('pairing.status'),
@@ -129,6 +137,7 @@ const roleEvents = {
     'session.end',
     'input.manual',
     'practice.debrief',
+    'coach.action',
     'assistant.cancel',
   ],
 } as const satisfies Record<Role, readonly ClientEventType[]>;

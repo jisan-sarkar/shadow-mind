@@ -38,13 +38,13 @@ describe('compatible provider HTTP adapters', () => {
 
   const input = { system: 'Synthetic instruction', text: 'Synthetic request' };
 
-  it('posts a private streaming chat request and decodes the response', async () => {
+  it.each([undefined, 64])('posts private streaming chat with output budget %s', async (budget) => {
     const settings = await start((request, response) => {
       void readBody(request).then((body) => {
         const expected = {
           model: 'fixture-model',
           stream: true,
-          max_completion_tokens: 1024,
+          max_completion_tokens: budget ?? 1024,
           store: false,
           messages: [
             { role: 'system', content: input.system },
@@ -70,7 +70,12 @@ describe('compatible provider HTTP adapters', () => {
     });
     const provider = new CompatibleLanguageProvider(settings);
     await expect(
-      Array.fromAsync(provider.stream(input, new AbortController().signal)),
+      Array.fromAsync(
+        provider.stream(
+          budget === undefined ? input : { ...input, maxOutputTokens: budget },
+          new AbortController().signal,
+        ),
+      ),
     ).resolves.toEqual(['Synthetic ', 'feedback']);
   });
 
@@ -83,6 +88,39 @@ describe('compatible provider HTTP adapters', () => {
     await expect(
       Array.fromAsync(provider.stream(input, new AbortController().signal)),
     ).rejects.toMatchObject({ code: 'PROVIDER_UNAVAILABLE' });
+  });
+
+  it('requests complete JSON for coaching and rejects a truncated result', async () => {
+    let calls = 0;
+    const settings = await start((request, response) => {
+      void readBody(request).then((body) => {
+        const payload = JSON.parse(body.toString('utf8')) as Record<string, unknown>;
+        if (
+          payload.stream !== false ||
+          JSON.stringify(payload.response_format) !== '{"type":"json_object"}'
+        ) {
+          response.writeHead(400).end();
+          return;
+        }
+        calls++;
+        response.writeHead(200, { 'content-type': 'application/json' });
+        response.end(
+          JSON.stringify({
+            choices: [
+              {
+                finish_reason: calls === 1 ? 'stop' : 'length',
+                message: { content: '{"dimension":2}' },
+              },
+            ],
+          }),
+        );
+      });
+    });
+    const provider = new CompatibleLanguageProvider(settings);
+    const request = () =>
+      Array.fromAsync(provider.stream({ ...input, json: true }, new AbortController().signal));
+    await expect(request()).resolves.toEqual(['{"dimension":2}']);
+    await expect(request()).rejects.toMatchObject({ code: 'PROVIDER_UNAVAILABLE' });
   });
 
   it('reports a rate limit and blocks new calls until Retry-After elapses', async () => {

@@ -214,7 +214,10 @@ export class RealtimeGateway {
     }
     if (!isEventAllowed(identity.role, event.type)) throw new AppError('FORBIDDEN');
     const id = identity.sessionId;
-    if (event.type === 'practice.debrief' && !this.sessions.isPractice(id))
+    if (
+      event.type === 'practice.debrief' &&
+      (!this.sessions.isPractice(id) || this.#inputs.coaching.has(id))
+    )
       throw new AppError('FORBIDDEN');
     if (event.type === 'input.manual' && this.sessions.isPractice(id))
       throw new AppError('FORBIDDEN');
@@ -227,6 +230,17 @@ export class RealtimeGateway {
     }
     if (now - peer.lastPingAt >= LIMITS.heartbeatTimeoutMs) throw new AppError('UNAUTHENTICATED');
     switch (event.type) {
+      case 'coach.action': {
+        if (!this.sessions.isPractice(id)) throw new AppError('FORBIDDEN');
+        const key = `${identity.role}:${event.requestId}`;
+        const round = this.#inputs.coaching.handle(
+          id,
+          state.seen.has(key) ? { kind: 'sync' } : event.action,
+        );
+        if (event.action.kind !== 'sync') this.#remember(state, key);
+        this.#send(peer, { version, type: 'coach.snapshot', requestId: event.requestId, round });
+        return;
+      }
       case 'ping':
         peer.lastPingAt = now;
         this.#send(peer, { version, type: 'pong', requestId: event.requestId });
@@ -256,11 +270,7 @@ export class RealtimeGateway {
         if (event.state !== 'active') this.#inputs.pause(id);
         const updated = this.sessions.updateCaptureState(id, event.state);
         if (!updated) throw new AppError('UNAUTHENTICATED');
-        state.seen.set(key, true);
-        if (state.seen.size > CONNECTION_LIMITS.maxRememberedRequests) {
-          const oldest = state.seen.keys().next().value;
-          if (oldest !== undefined) state.seen.delete(oldest);
-        }
+        this.#remember(state, key);
         state.revision = updated.revision;
         this.#send(peer, { version, type: 'ack', requestId: event.requestId });
         if (updated.revision !== snapshot.revision) {
@@ -282,15 +292,19 @@ export class RealtimeGateway {
         const key = `${identity.role}:${event.requestId}`;
         if (!state.seen.has(key)) {
           this.#inputs.handle(id, event);
-          state.seen.set(key, true);
-          if (state.seen.size > CONNECTION_LIMITS.maxRememberedRequests) {
-            const oldest = state.seen.keys().next().value;
-            if (oldest !== undefined) state.seen.delete(oldest);
-          }
+          this.#remember(state, key);
         }
         this.#send(peer, { version, type: 'ack', requestId: event.requestId });
         return;
       }
+    }
+  }
+
+  #remember(state: SessionTransport, key: string): void {
+    state.seen.set(key, true);
+    if (state.seen.size > CONNECTION_LIMITS.maxRememberedRequests) {
+      const oldest = state.seen.keys().next().value;
+      if (oldest !== undefined) state.seen.delete(oldest);
     }
   }
 

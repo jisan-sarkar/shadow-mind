@@ -13,6 +13,14 @@ const chunkSchema = z.object({
     )
     .max(1),
 });
+const jsonCompletionSchema = z.object({
+  choices: z.tuple([
+    z.object({
+      finish_reason: z.literal('stop'),
+      message: z.object({ content: z.string().min(1) }),
+    }),
+  ]),
+});
 
 // SSE records, including CRLF and records split across network chunks.
 export async function* decodeCompletion(response: Response): AsyncGenerator<string> {
@@ -73,8 +81,9 @@ export class CompatibleLanguageProvider implements LanguageProvider {
       'chat/completions',
       JSON.stringify({
         model: this.settings.model,
-        stream: true,
-        max_completion_tokens: 1024,
+        stream: !input.json,
+        ...(input.json ? { response_format: { type: 'json_object' } } : {}),
+        max_completion_tokens: input.maxOutputTokens ?? 1024,
         store: false,
         messages: [
           { role: 'system', content: input.system },
@@ -84,7 +93,21 @@ export class CompatibleLanguageProvider implements LanguageProvider {
       signal,
     );
     const mediaType = response.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase();
-    if (mediaType !== 'text/event-stream') {
+    if (input.json && mediaType === 'application/json') {
+      let raw = '';
+      for await (const chunk of readProviderText(response, 128 * 1024)) raw += chunk;
+      let body: unknown;
+      try {
+        body = JSON.parse(raw);
+      } catch {
+        throw new AppError('PROVIDER_UNAVAILABLE');
+      }
+      const result = jsonCompletionSchema.safeParse(body);
+      if (!result.success) throw new AppError('PROVIDER_UNAVAILABLE');
+      yield result.data.choices[0].message.content;
+      return;
+    }
+    if (input.json || mediaType !== 'text/event-stream') {
       await response.body?.cancel().catch(() => {});
       throw new AppError('PROVIDER_UNAVAILABLE');
     }

@@ -102,6 +102,83 @@ describe('realtime gateway', () => {
     await expect(connect('https://untrusted.example')).rejects.toThrow(/403/);
   });
 
+  it('keeps a coached round out of paired and legacy snapshots and restores it after reconnect', async () => {
+    const { server, viewerClient } = await pair();
+    const command = {
+      ...request(),
+      type: 'coach.action',
+      action: { kind: 'start', track: 'behavioral' },
+    } satisfies ClientEvent;
+    viewerClient.send(command);
+    expect(await viewerClient.next()).toMatchObject({
+      type: 'error',
+      error: { code: 'FORBIDDEN' },
+    });
+    const issued = server.sessions.createPractice(true);
+    const participant = await connect();
+    expect(await participant.authenticate(issued.token)).not.toHaveProperty('snapshot.round');
+    participant.send(command);
+    expect(await participant.next()).toMatchObject({
+      type: 'coach.snapshot',
+      round: { next: { step: 0 } },
+    });
+    const answer = {
+      ...request(),
+      type: 'coach.action',
+      action: { kind: 'answer', step: 0, text: 'Fictional private content' },
+    } satisfies ClientEvent;
+    participant.send(answer);
+    expect(await participant.next()).toMatchObject({
+      type: 'coach.snapshot',
+      round: { revision: 1 },
+    });
+    participant.send(answer);
+    expect(await participant.next()).toMatchObject({
+      type: 'coach.snapshot',
+      round: { revision: 1 },
+    });
+    participant.send({
+      ...request(),
+      type: 'coach.action',
+      action: { kind: 'answer', step: 3, text: 'Wrong turn' },
+    });
+    expect(await participant.next()).toMatchObject({
+      type: 'error',
+      error: { code: 'INVALID_STATE' },
+    });
+    participant.send({
+      ...request(),
+      type: 'coach.action',
+      action: { kind: 'followup-ai', step: 0 },
+    });
+    expect(await participant.next()).toMatchObject({
+      type: 'error',
+      error: { code: 'PROVIDER_UNAVAILABLE' },
+    });
+    const closed = once(participant.socket, 'close');
+    participant.socket.close();
+    await closed;
+    const resumed = await connect();
+    await resumed.authenticate(issued.token);
+    resumed.send({ ...request(), type: 'coach.action', action: { kind: 'sync' } });
+    expect(await resumed.next()).toMatchObject({
+      type: 'coach.snapshot',
+      round: { responses: [{ text: 'Fictional private content' }], next: { kind: 'followup' } },
+    });
+    const other = await connect();
+    await other.authenticate(server.sessions.createPractice(true).token);
+    other.send({ ...request(), type: 'coach.action', action: { kind: 'sync' } });
+    expect(await other.next()).toMatchObject({ type: 'error', error: { code: 'INVALID_STATE' } });
+    resumed.send({ ...request(), type: 'session.end' });
+    expect(await resumed.next()).toMatchObject({ type: 'ack' });
+    expect(await resumed.next()).toMatchObject({ type: 'session.ended' });
+    const revoked = await connect();
+    expect(await revoked.authenticate(issued.token)).toMatchObject({
+      type: 'error',
+      error: { code: 'UNAUTHENTICATED' },
+    });
+  });
+
   it('issues a standalone viewer credential only after acknowledged local use', async () => {
     const server = await start();
     const create = (authorizedUse: boolean, originHeader?: string) =>
@@ -280,6 +357,52 @@ describe('realtime gateway', () => {
       type: 'session.ended',
       reason: 'expired',
     });
+    expect(sessions.size).toBe(0);
+  });
+
+  it('revokes a coached viewer and aborts its pending AI work at expiry', async () => {
+    let now = Date.now();
+    let stopped = false;
+    const sessions = new SessionService({ now: () => now });
+    await start(
+      {
+        media: false,
+        vision: false,
+        speech: null,
+        language: {
+          async *stream(_input, signal) {
+            try {
+              await new Promise<void>((resolve) => {
+                if (signal.aborted) resolve();
+                else signal.addEventListener('abort', () => resolve(), { once: true });
+              });
+              yield '0';
+            } finally {
+              stopped = true;
+            }
+          },
+        },
+      },
+      sessions,
+    );
+    const issued = sessions.createPractice(true);
+    const participant = await connect();
+    await participant.authenticate(issued.token);
+    for (const action of [
+      { kind: 'start', track: 'behavioral' },
+      { kind: 'answer', step: 0, text: 'I made a fictional inventory.' },
+      { kind: 'followup-ai', step: 0 },
+    ] as const) {
+      participant.send({ ...request(), type: 'coach.action', action });
+      await expect(participant.next()).resolves.toMatchObject({ type: 'coach.snapshot' });
+    }
+    now = issued.expiresAt;
+    participant.send({ ...request(), type: 'coach.action', action: { kind: 'sync' } });
+    await expect(participant.next()).resolves.toMatchObject({
+      type: 'session.ended',
+      reason: 'expired',
+    });
+    await vi.waitFor(() => expect(stopped).toBe(true));
     expect(sessions.size).toBe(0);
   });
 

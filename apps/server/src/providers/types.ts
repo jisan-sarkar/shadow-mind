@@ -7,7 +7,13 @@ export type ProviderSettings = {
   timeoutMs: number;
 };
 export type ImageContext = { mimeType: 'image/jpeg'; data: string };
-export type GenerationInput = { system: string; text: string; image?: ImageContext };
+export type GenerationInput = {
+  system: string;
+  text: string;
+  image?: ImageContext;
+  maxOutputTokens?: number;
+  json?: true;
+};
 export interface LanguageProvider {
   stream(input: GenerationInput, signal: AbortSignal): AsyncIterable<string>;
 }

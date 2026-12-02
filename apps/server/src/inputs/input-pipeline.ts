@@ -9,6 +9,7 @@ import { PRACTICE_PROMPT } from '../assistant/prompts.js';
 import { AppError } from '../lib/errors.js';
 import type { LanguageProvider, SpeechProvider } from '../providers/types.js';
 import type { SessionService } from '../sessions/session.service.js';
+import { Coaching } from '../coaching/coaching.js';
 import { RecentIds } from './deduplication.js';
 import { AudioSegment } from './transcription.js';
 import { validateFrame } from './visual-context.js';
@@ -45,6 +46,7 @@ type State = {
 export class InputPipeline {
   readonly #states = new Map<string, State>();
   readonly #assistant: Assistant;
+  readonly coaching: Coaching;
   #speechRunning = 0;
   #globalQuotaStart = 0;
   #globalQuotaCount = 0;
@@ -55,6 +57,16 @@ export class InputPipeline {
     private readonly publish: Publish,
   ) {
     this.#assistant = new Assistant(sessions, providers.language, publish);
+    this.coaching = new Coaching(
+      (id, input, finish) => {
+        if (!this.providers.language) throw new AppError('PROVIDER_UNAVAILABLE');
+        this.#quota(this.#state(id));
+        return this.#assistant.structured(id, input, finish);
+      },
+      (id, jobId) => this.#assistant.cancel(id, jobId),
+      (id, round) =>
+        publish(id, { version: PROTOCOL_VERSION, type: 'coach.snapshot', round }, true),
+    );
   }
 
   #state(id: string): State {
@@ -279,6 +291,7 @@ export class InputPipeline {
   end(id: string): void {
     this.pause(id);
     this.#assistant.abort(id);
+    this.coaching.end(id);
     this.#states.delete(id);
   }
   close(): void {

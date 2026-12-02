@@ -79,6 +79,12 @@ try {
   });
   assert.equal(disabled.type, 'error');
   assert.equal(disabled.error.code, 'PROVIDER_UNAVAILABLE');
+  const coached = await participant.request({
+    type: 'coach.action',
+    action: { kind: 'start', track: 'behavioral' },
+  });
+  assert.equal(coached.type, 'coach.snapshot');
+  assert.equal(coached.round.next.kind, 'answer');
   assert.equal((await participant.request({ type: 'session.end' })).type, 'ack');
   console.log(
     'Compose passed: gateway, health, pairing, standalone practice, WebSocket, cleanup and credential revocation.',
