@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useSession } from '../session/useSession';
 import { SessionHeader } from '../components/SessionHeader';
@@ -7,6 +8,11 @@ import { ManualInput } from '../components/ManualInput';
 import { QuestionHistory } from '../components/QuestionHistory';
 import { TranscriptPanel } from '../components/TranscriptPanel';
 export default function SessionPage() {
+  const [view, setView] = useState('practice');
+  const main = useRef<HTMLElement>(null);
+  useEffect(() => {
+    main.current?.focus();
+  }, []);
   const session = useSession();
   const navigate = useNavigate();
   const snapshot = session.snapshot;
@@ -14,7 +20,7 @@ export default function SessionPage() {
   const generating = snapshot?.answers.some((answer) => answer.status === 'streaming') ?? false;
   if (session.phase === 'idle' || session.phase === 'ended' || session.phase === 'pairing')
     return (
-      <main className="shell" id="main-content" tabIndex={-1}>
+      <main ref={main} className="shell" id="main-content" tabIndex={-1}>
         <h1>Session unavailable</h1>
         <p role="status">{session.notice || 'Pair with the extension to open a session.'}</p>
         <Link className="primary link-button" to="/">
@@ -23,7 +29,7 @@ export default function SessionPage() {
       </main>
     );
   return (
-    <main className="shell" id="main-content" tabIndex={-1}>
+    <main ref={main} className="shell" id="main-content" tabIndex={-1}>
       <SessionHeader snapshot={snapshot} phase={session.phase} />
       <ConnectionBanner phase={session.phase} syncing={session.syncing} notice={session.notice} />
       <SessionControls
@@ -46,25 +52,35 @@ export default function SessionPage() {
         }}
       />
       {snapshot ? (
-        <div className="workspace-grid">
-          <div className="workspace-main">
-            <section className="panel" aria-labelledby="practice-title">
-              <h2 id="practice-title">Ask for guidance</h2>
-              <ManualInput
-                disabled={disabled || generating}
-                onSubmit={(text) => session.send({ type: 'input.manual', text })}
-              />
-            </section>
-            <QuestionHistory
-              answers={snapshot.answers}
-              disabled={disabled}
-              cancel={(answerId) => {
-                void session.send({ type: 'assistant.cancel', answerId });
-              }}
-            />
+        <>
+          <div className="workspace-tabs" role="group" aria-label="Workspace view">
+            <button aria-pressed={view === 'practice'} onClick={() => setView('practice')}>
+              Practice
+            </button>
+            <button aria-pressed={view === 'transcript'} onClick={() => setView('transcript')}>
+              Transcript
+            </button>
           </div>
-          <TranscriptPanel entries={snapshot.transcripts} revision={snapshot.revision} />
-        </div>
+          <div className="workspace-grid" data-view={view}>
+            <div className="workspace-main">
+              <section className="panel" aria-labelledby="practice-title">
+                <h2 id="practice-title">Ask for guidance</h2>
+                <ManualInput
+                  disabled={disabled || generating}
+                  onSubmit={(text) => session.send({ type: 'input.manual', text })}
+                />
+              </section>
+              <QuestionHistory
+                answers={snapshot.answers}
+                disabled={disabled}
+                cancel={(answerId) => {
+                  void session.send({ type: 'assistant.cancel', answerId });
+                }}
+              />
+            </div>
+            <TranscriptPanel entries={snapshot.transcripts} selected={view === 'transcript'} />
+          </div>
+        </>
       ) : (
         <p className="empty">Session content is hidden until the connection is restored.</p>
       )}

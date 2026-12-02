@@ -4,13 +4,17 @@ import { useAutoScroll } from '../hooks/useAutoScroll';
 const names = { remote_audio: 'Tab audio', caption: 'Shared caption', manual: 'Manual' } as const;
 export function TranscriptPanel({
   entries,
-  revision,
+  selected,
 }: {
   entries: Transcript[];
-  revision: number;
+  selected: boolean;
 }) {
   const [follow, setFollow] = useState(false);
-  const ref = useAutoScroll(revision, follow);
+  const ref = useAutoScroll(
+    entries.map((entry) => entry.id + entry.text).join(''),
+    follow,
+    selected,
+  );
   return (
     <section className="panel" aria-labelledby="transcript-title">
       <div className="panel-heading">

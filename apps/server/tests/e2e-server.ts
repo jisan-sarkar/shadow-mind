@@ -8,6 +8,10 @@ import type { LanguageProvider } from '../src/providers/types.js';
 const language: LanguageProvider = {
   async *stream(input, signal) {
     signal.throwIfAborted();
+    if (input.text.includes('Synthetic clipboard fixture')) {
+      yield '```js\nconst fixture = 1;\n```';
+      return;
+    }
     yield 'Synthetic ';
     await delay(input.text.includes('Cancel this synthetic') ? 30_000 : 100, undefined, { signal });
     yield 'practice feedback.';

@@ -59,7 +59,7 @@ export default function App() {
   }
   return (
     <main>
-      <h1>Shadow Mind</h1>
+      <h1>◇ Shadow Mind</h1>
       <p>Only for mock interviews, accessibility and disclosed, permitted assistance.</p>
       <SessionStatus status={status} />
       {status.phase === 'idle' && (
@@ -84,14 +84,16 @@ export default function App() {
           </button>
         </section>
       )}
-      <PairingCode status={status} />
-      <CaptureControls
-        status={status}
-        busy={busy}
-        run={(command) => {
-          void run(command);
-        }}
-      />
+      <PairingCode key={status.pairingCode ?? ''} status={status} />
+      {status.phase !== 'idle' && (
+        <CaptureControls
+          status={status}
+          busy={busy}
+          run={(command) => {
+            void run(command);
+          }}
+        />
+      )}
       {error && <p role="alert">{error}</p>}
       <Settings enabled={status.mediaEnabled} />
     </main>

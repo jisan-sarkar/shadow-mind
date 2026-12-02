@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { Answer } from '@shadow-mind/shared';
 import { AnswerCard } from '../src/components/AnswerCard';
+import AnswerContent from '../src/components/AnswerContent';
 import { ManualInput } from '../src/components/ManualInput';
 import { QuestionHistory } from '../src/components/QuestionHistory';
 const answer: Answer = {
@@ -32,6 +33,19 @@ describe('assistant display', () => {
         />,
       ),
     ).not.toContain('Cancel generation');
+  });
+  it('renders completed Markdown without turning HTML, links, or images into active elements', () => {
+    const html = renderToStaticMarkup(
+      <AnswerContent
+        text={
+          '**Safe emphasis**\n\n[Link label](https://example.invalid/link)\n\n' +
+          '![Image](https://example.invalid/image)\n\n<img src="https://example.invalid/html" />'
+        }
+      />,
+    );
+    expect(html).toContain('<strong>Safe emphasis</strong>');
+    expect(html).toContain('Link label');
+    expect(html).not.toMatch(/<a\b|<img\b|href=|src=|example\.invalid/);
   });
   it('disables disconnected manual controls', () => {
     expect(renderToStaticMarkup(<ManualInput disabled onSubmit={async () => false} />)).toContain(

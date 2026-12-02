@@ -19,9 +19,16 @@ export function QuestionHistory({
         <p className="empty">No requests yet. Submit a practice question to get started.</p>
       ) : (
         <div className="history">
-          {[...answers].reverse().map((answer) => (
-            <AnswerCard key={answer.id} answer={answer} disabled={disabled} onCancel={cancel} />
-          ))}
+          {[...answers].reverse().map((answer) =>
+            answer.id === answers.at(-1)?.id ? (
+              <AnswerCard key={answer.id} answer={answer} disabled={disabled} onCancel={cancel} />
+            ) : (
+              <details key={answer.id}>
+                <summary>{answer.question}</summary>
+                <AnswerCard answer={answer} disabled={disabled} onCancel={cancel} />
+              </details>
+            ),
+          )}
         </div>
       )}
     </section>

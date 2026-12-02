@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { pairingCodeSchema } from '@shadow-mind/shared';
 
 export function PairingForm({
@@ -10,6 +10,12 @@ export function PairingForm({
 }) {
   const [code, setCode] = useState('');
   const [consent, setConsent] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  const wasBusy = useRef(false);
+  useEffect(() => {
+    if (wasBusy.current && !busy) input.current?.focus();
+    wasBusy.current = busy;
+  }, [busy]);
   const valid = pairingCodeSchema.safeParse(code).success;
   return (
     <form
@@ -21,6 +27,7 @@ export function PairingForm({
     >
       <label htmlFor="pair-code">Pairing code</label>
       <input
+        ref={input}
         id="pair-code"
         className="code-input"
         autoComplete="off"
