@@ -8,6 +8,12 @@ Run `corepack pnpm install --frozen-lockfile` from the workspace root. Review de
 
 Use `pnpm typecheck`, `pnpm build`, `pnpm lint`, `pnpm format:check` and `pnpm test` to validate the workspace. CI requires the lockfile on both `dev` and `main`. Run `corepack pnpm exec playwright install chromium` and `corepack pnpm test:e2e`. Playwright starts fixture services on ports 3000 and 5173.
 
+- Run `bash tests/runtime/native-chrome.sh` with port 3000 free to check the actual Chromium extension. The script builds into an isolated output directory and uses an ephemeral browser profile, a local synthetic meeting and an in-process provider. It checks real tab tracks, the extension badge, worker suspension, pause, disconnect, explicit reconnect and expiry. The default sustained capture lasts 65 seconds. Pass `--headed` to inspect the toolbar indicator visually.
+- Run `bash tests/runtime/compose-smoke.sh` to mirror the CI container check. It creates an isolated Compose project on loopback port 18080, disables external providers, checks the proxy and session cleanup, then removes the stack. Set `SHADOW_MIND_SMOKE_PORT` when 18080 is occupied.
+- Run `pnpm --filter @shadow-mind/server exec tsx tests/load-local.ts 60` after building shared to check the local socket and generation limits. It reports completion latency, peak process RSS and backpressure responses using synthetic providers.
+
+For screen reader QA, use an authorized synthetic session at desktop and 360 px viewport widths. Verify the skip link, pairing fields and failure notice, focus on the workspace after pairing, practice input, answer status, transcript view and Follow latest checkbox. Check a streamed and completed synthetic answer with sound enabled in the screen reader.
+
 ## Development commands
 
 From the workspace root, use `pnpm dev:server`, `pnpm dev:web` or `pnpm dev:extension` in separate terminals. Each builds the shared package before starting its application. Run `pnpm dev:shared` in an additional terminal while editing shared contracts. Restart consuming applications if needed after shared changes.

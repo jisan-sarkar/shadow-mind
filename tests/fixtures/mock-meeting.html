@@ -9,6 +9,13 @@
       <h1>Synthetic practice meeting</h1>
       <section aria-label="Captions"><p>Practice facilitator: What is a cache?</p></section>
       <p>Fictional test content. No real participant data.</p>
+      <button type="button" id="play-fixture">Play synthetic audio</button>
+      <audio id="speech-fixture" src="/sample-speech.wav" loop></audio>
     </main>
+    <script>
+      document.querySelector('#play-fixture').addEventListener('click', () => {
+        void document.querySelector('#speech-fixture').play();
+      });
+    </script>
   </body>
 </html>

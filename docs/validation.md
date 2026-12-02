@@ -53,11 +53,19 @@ The existing assistant event type uses the streaming answer contract. The provid
 - The viewer renders model output as text and keeps credentials and content in memory. The server keeps provider credentials in server-only configuration and uses redacted request logging. Actual retention at a gateway or its upstream services requires separate review.
 - Local Docker binds Caddy to loopback and keeps the Fastify port unpublished. The health route is a liveness check. The workflow exercises build and synthetic tests. Resource usage under sustained load and deployment controls remain open.
 
+## December 2 follow-up
+
+- The native Chromium fixture sustained synthetic tab audio for 65 seconds and continued after the service worker stopped. The Chrome tab capture status and extension badge cleared on pause, disconnection, expiry and bound-tab navigation. Explicit reconnect left capture paused. The native toolbar icon still needs a visual check on the intended Chrome installation.
+- Playwright covered the desktop keyboard flow at 1440 px and the mobile transcript at 360 px. Orca observed the pairing and practice fields in an isolated session. Audible announcements and full transcript navigation with a screen reader still need verification on the release platform.
+- The Compose smoke check passed through Caddy with external providers disabled. It verified health, pairing, WebSocket authentication and heartbeat, session end and credential revocation. CI now runs the same check.
+- A 60-second loopback load run held 16 open sockets and rejected the next connection. Four concurrent mock generation jobs completed at a time. It recorded 28 completions and 28 backpressure responses, with 256 ms p95 completion latency and process RSS rising from 113 to 131 MiB at peak. All sessions cleared. These measurements include the load client and the in-process provider.
+- Loading the completed-answer renderer separately reduced the initial JavaScript bundle from about 557 kB to 437 kB before gzip. The renderer is a separate 121 kB chunk.
+
 ## Remaining review
 
 - **Critical release blockers** — Keep the deployment on loopback and live AI and media disabled until participant consent and Groq organization retention controls are confirmed. Public deployment additionally requires TLS, secure proxy/IP handling, runtime image hardening and production access controls.
-- **Important improvements** — Add repeatable native Chrome lifecycle coverage and a CI container smoke check. Extend native coverage to timer expiry and long-running capture. Verify server load and accessibility with assistive technology.
-- **Minor refinements** — The popup can display a consumed pairing code until timeout. The server rejects replay. The offscreen document can remain open after end while its session credentials and state are cleared.
+- **Important improvements** — Exercise speech recognition with a diverse set of authorized synthetic speech inputs. Repeat the assistive technology checks on the intended release platform.
+- **Minor refinement** — The offscreen document can remain open after end while its session credentials and state are cleared.
 - **Optional optimizations** — Review the next WXT upgrade, deduplicate compatible Vite toolchains and measure bundle or container changes before tuning.
 - **Manual verification or approval** — Reload the extension in the intended Chrome profile. Confirm Groq organization retention settings and repeat the capture indicator check visually before processing participant data.
 

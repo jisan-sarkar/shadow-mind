@@ -48,3 +48,5 @@ jobs:
         run: pnpm exec playwright install --with-deps chromium
       - name: Synthetic browser integration tests
         run: pnpm test:e2e
+      - name: Smoke test the loopback Compose stack
+        run: bash tests/runtime/compose-smoke.sh

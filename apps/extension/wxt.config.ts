@@ -1,6 +1,7 @@
 import { defineConfig } from 'wxt';
 
 export default defineConfig({
+  outDir: process.env.SHADOW_MIND_TEST_EXTENSION_OUT_DIR ?? '.output',
   manifestVersion: 3,
   modules: ['@wxt-dev/module-react'],
   manifest: {
