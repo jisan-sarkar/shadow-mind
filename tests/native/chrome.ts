@@ -175,6 +175,25 @@ try {
   function popupText() {
     return popup<string>('document.body.innerText');
   }
+  async function expectPopupFits() {
+    await expect
+      .poll(() =>
+        popup(`(() => {
+      const panel = document.querySelector('main')?.getBoundingClientRect();
+      const viewport = document.documentElement;
+      return {
+        sized: Boolean(panel && panel.width >= 398 && innerWidth >= 398 && innerHeight >= 268),
+        contained: viewport.scrollWidth <= innerWidth + 1 && viewport.scrollHeight <= innerHeight + 1,
+        controls: [...document.querySelectorAll('main button, main a')].every(control => {
+          const bounds = control.getBoundingClientRect();
+          return bounds.width > 0 && bounds.height > 0 && bounds.left >= 0 && bounds.top >= 0 &&
+            bounds.right <= innerWidth + 1 && bounds.bottom <= innerHeight + 1;
+        }),
+      };
+    })()`),
+      )
+      .toEqual({ sized: true, contained: true, controls: true });
+  }
   async function click(label: string) {
     const code = JSON.stringify(label);
     await expect
@@ -214,6 +233,7 @@ try {
     await expect
       .poll(async () => {
         code = await popup<string>("document.querySelector('output')?.textContent?.trim() ?? ''");
+        await expectPopupFits();
         return code;
       })
       .toMatch(/^[0-9]{3} [0-9]{3}$/);
@@ -222,6 +242,7 @@ try {
   async function authorize(action: string) {
     await click(action);
     await expect.poll(popupText).toContain('Everyone has consented');
+    await expectPopupFits();
     await popup("document.querySelector('input[type=checkbox]').click()");
     await click('Start capture');
   }
@@ -242,6 +263,7 @@ try {
     heartbeat.unref();
     connection.socket.once('close', () => clearInterval(heartbeat));
     await expect.poll(popupText).toContain('Connected');
+    await expectPopupFits();
     return { ...viewer, connection };
   }
   async function pairWebsite(website: import('@playwright/test').Page, code: string) {
@@ -252,18 +274,7 @@ try {
   }
 
   await expect.poll(popupText).toContain('Connect companion');
-  assert.equal(
-    await popup(`(() => {
-      const root = document.querySelector('main');
-      const fits = [320, 340].every(width => {
-        document.body.style.width = String(width) + 'px';
-        return root.scrollWidth <= width;
-      });
-      document.body.style.width = '';
-      return fits;
-    })()`),
-    true,
-  );
+  await expectPopupFits();
   await click('Connect');
   const code = await readCode();
   await popup("Object.defineProperty(navigator, 'clipboard', { value: undefined })");
@@ -272,6 +283,7 @@ try {
   const viewer = await pairManual(code);
   assert.equal(await popup('document.querySelector("output") === null'), true);
   await click('Settings');
+  await expectPopupFits();
   await authorize('Use tab audio');
   await expect.poll(indicators).toEqual(capturing);
   await expect
@@ -294,6 +306,7 @@ try {
   assert(speechCalls >= callsBefore + Math.floor(sustainedSeconds / 8));
   popup = await openPopup();
   await expect.poll(popupText).toContain('Session active');
+  await expectPopupFits();
   await expect.poll(indicators).toEqual(capturing);
   await click('Pause');
   await expect.poll(indicators).toEqual(stopped);
@@ -304,11 +317,13 @@ try {
   await expect.poll(indicators).toEqual(capturing);
   for (const socket of app.websocketServer.clients) socket.terminate();
   await expect.poll(popupText).toContain('Connection lost');
+  await expectPopupFits();
   await expect.poll(indicators).toEqual(stopped);
   const reconnected = await RuntimeClient.open(base, viewerOrigin);
   assert.equal((await reconnected.request({ type: 'auth', token: viewer.token })).type, 'auth.ok');
   await reconnected.request({ type: 'viewer.ready' });
   await expect.poll(popupText).toContain('Paused');
+  await expectPopupFits();
   await expect.poll(indicators).toEqual(stopped);
   timeOffset = viewer.expiresAt - Date.now() + 1000;
   await expect.poll(popupText).toContain('Connect companion');

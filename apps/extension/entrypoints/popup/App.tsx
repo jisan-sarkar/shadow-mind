@@ -294,6 +294,7 @@ export default function App() {
             {status.source === 'tab_audio' && (
               <div
                 className="meter"
+                role="img"
                 aria-label={
                   levels.some((level) => level > 0) ? 'Audio detected' : 'No tab audio detected'
                 }

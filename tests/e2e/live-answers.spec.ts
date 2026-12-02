@@ -6,7 +6,7 @@ test('a paired live viewer receives one answer, pauses, and reconnects automatic
   request,
   context,
 }) => {
-  await page.setViewportSize({ width: 360, height: 800 });
+  await page.setViewportSize({ width: 320, height: 568 });
   await page.addInitScript(() => {
     const NativeSocket = window.WebSocket;
     window.WebSocket = class extends NativeSocket {
@@ -37,6 +37,7 @@ test('a paired live viewer receives one answer, pauses, and reconnects automatic
   await page.getByRole('checkbox').check();
   await page.getByRole('button', { name: 'Connect session' }).click();
   await expect(page.getByText('Live answering off', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'End live session' })).toBeInViewport();
   expect(await caption('What is a cache?')).toMatchObject({
     type: 'error',
     error: { code: 'INVALID_STATE' },
@@ -56,6 +57,7 @@ test('a paired live viewer receives one answer, pauses, and reconnects automatic
   expect(await caption('What is a cache?')).toMatchObject({ type: 'ack' });
   await expect(page.getByRole('heading', { name: 'What is a cache?' })).toBeVisible();
   await expect(page.getByText('Answer ready', { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'What is a cache?' })).toBeInViewport();
   await expect(
     page.locator('[aria-live="polite"]').filter({ hasText: 'Answer ready. What is a cache?' }),
   ).toHaveCount(1);
@@ -99,7 +101,7 @@ test('a paired live viewer receives one answer, pauses, and reconnects automatic
   });
   await expect
     .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
-    .toBeLessThanOrEqual(360);
+    .toBeLessThanOrEqual(320);
   await page.setViewportSize({ width: 820, height: 1180 });
   await expect(page.getByRole('heading', { name: 'What is another slow request?' })).toBeVisible();
   await expect

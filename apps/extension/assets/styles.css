@@ -14,15 +14,18 @@
   box-sizing: border-box;
 }
 body {
-  width: 336px;
-  max-width: 100vw;
+  /* Chrome sizes toolbar popups from their content. A viewport cap here can lock in its initial narrow width. */
+  width: 400px;
   margin: 0;
   background: var(--bg);
   color: var(--ink);
-  font-size: 14px;
+  font-size: 15px;
 }
 .popup {
-  padding: 14px;
+  min-height: 268px;
+  display: flex;
+  flex-direction: column;
+  padding: 18px;
   border: 1px solid var(--border);
   border-radius: 12px;
 }
@@ -46,10 +49,10 @@ h1 {
   display: flex;
   align-items: center;
   gap: 9px;
-  font-size: 15px;
+  font-size: 17px;
 }
 h2 {
-  font-size: 17px;
+  font-size: 19px;
   line-height: 1.3;
 }
 .mark {
@@ -63,7 +66,8 @@ h2 {
 }
 .stack {
   display: grid;
-  gap: 10px;
+  min-width: 0;
+  gap: 12px;
 }
 .centered {
   text-align: center;
@@ -76,8 +80,8 @@ a {
   font: inherit;
 }
 button {
-  min-height: 38px;
-  padding: 7px 12px;
+  min-height: 44px;
+  padding: 9px 14px;
   border: 1px solid var(--border);
   border-radius: 8px;
   color: var(--ink);
@@ -96,14 +100,14 @@ button:disabled {
   color: #18191d;
   border-color: #eff0f3;
   font-weight: 620;
-  min-height: 42px;
+  min-height: 46px;
 }
 .icon {
   padding: 4px;
   display: inline-grid;
   place-items: center;
-  min-height: 32px;
-  min-width: 32px;
+  min-height: 36px;
+  min-width: 36px;
   background: transparent;
   border-color: transparent;
   color: var(--muted);
@@ -118,7 +122,7 @@ button:disabled {
   text-align: center;
   text-decoration: underline;
   text-underline-offset: 3px;
-  font-size: 12px;
+  font-size: 13px;
 }
 a.quiet {
   padding: 5px;
@@ -131,7 +135,7 @@ a.quiet {
 .muted,
 .settings-detail {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 13px;
   overflow-wrap: anywhere;
 }
 .settings-detail {
@@ -152,7 +156,7 @@ a.quiet {
   gap: 4px;
 }
 .code {
-  font-size: 24px;
+  font-size: 29px;
   font-weight: 650;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.08em;
@@ -197,7 +201,7 @@ time {
 }
 .meter,
 .input-activity {
-  min-height: 36px;
+  min-height: 46px;
   display: flex;
   justify-content: center;
   align-items: center;
@@ -214,7 +218,7 @@ time {
 }
 .actions {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
 .consent {
@@ -231,7 +235,7 @@ time {
   margin-top: 10px;
   color: var(--muted);
   line-height: 1.45;
-  font-size: 12px;
+  font-size: 13px;
 }
 :focus-visible {
   outline: 2px solid #b3cdfb;
@@ -244,8 +248,9 @@ time {
 }
 
 .connect-view {
-  padding-top: 8px;
-  gap: 14px;
+  flex: 1;
+  align-content: center;
+  gap: 16px;
 }
 .waiting-strip {
   background: var(--control);
