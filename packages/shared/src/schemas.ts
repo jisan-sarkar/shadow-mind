@@ -10,6 +10,8 @@ export const textSchema = z
   .refine((s) => s.trim().length > 0);
 export const roleSchema = z.enum(['capture', 'viewer']);
 export const captureStateSchema = z.enum(['idle', 'active', 'paused', 'unavailable']);
+export const captureSourceSchema = z.enum(['captions', 'tab_audio', 'selection', 'frame']);
+export const viewerModeSchema = z.enum(['live', 'manual']);
 export const inputSourceSchema = z.enum(['remote_audio', 'caption', 'manual']);
 export const endReasonSchema = z.enum(['requested', 'expired', 'disconnected', 'server_shutdown']);
 export const errorCodeSchema = z.enum([
@@ -32,7 +34,7 @@ export const tokenSchema = z.base64url().length(43);
 export const pairingCodeSchema = z
   .string()
   .length(LIMITS.pairingCodeLength)
-  .regex(/^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]+$/);
+  .regex(/^[0-9]+$/);
 
 function decodedBytes(value: string): number {
   const padding = value.endsWith('==') ? 2 : value.endsWith('=') ? 1 : 0;
@@ -96,6 +98,8 @@ export const errorSchema = z.strictObject({
 
 export type Role = z.infer<typeof roleSchema>;
 export type CaptureState = z.infer<typeof captureStateSchema>;
+export type CaptureSource = z.infer<typeof captureSourceSchema>;
+export type ViewerMode = z.infer<typeof viewerModeSchema>;
 export type InputSource = z.infer<typeof inputSourceSchema>;
 export type EndReason = z.infer<typeof endReasonSchema>;
 export type ErrorCode = z.infer<typeof errorCodeSchema>;

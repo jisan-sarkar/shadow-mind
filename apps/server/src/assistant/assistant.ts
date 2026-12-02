@@ -57,6 +57,7 @@ export class Assistant {
         let result: Parameters<typeof finish>[0];
         try {
           signal.throwIfAborted();
+          if (this.sessions.captureStateById(id) === null) return;
           let text = '';
           for await (const chunk of provider.stream(input, signal)) {
             signal.throwIfAborted();
@@ -76,7 +77,7 @@ export class Assistant {
         } finally {
           this.#release(id);
         }
-        if (this.sessions.snapshotById(id)) finish(result);
+        if (this.sessions.captureStateById(id) !== null) finish(result);
       })().catch(() => {});
     });
     return job.answerId;
@@ -131,6 +132,7 @@ export class Assistant {
       if (!started) return;
       const input = await prepare(job.controller.signal);
       job.controller.signal.throwIfAborted();
+      if (this.sessions.captureStateById(id) === null) return;
       if (!this.provider) throw new AppError('PROVIDER_UNAVAILABLE');
       let length = 0;
       for await (const chunk of this.provider.stream(input, job.controller.signal)) {

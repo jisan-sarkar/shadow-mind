@@ -1,12 +1,24 @@
+import type { CaptureSource, ViewerMode } from '@shadow-mind/shared';
+
 export type SessionStatus = {
   phase: 'idle' | 'connecting' | 'ready' | 'disconnected';
   capture: 'idle' | 'active' | 'paused';
   pairingCode: string | null;
   pairingExpiresAt: number | null;
   viewerPaired: boolean;
+  viewerMode?: ViewerMode | undefined;
   expiresAt: number | null;
   tabId: number | null;
   mediaEnabled: boolean;
+  liveArmed?: boolean;
+  captionsActive?: boolean;
+  source?: CaptureSource;
+  lastInput?: 'captions' | 'tab_audio';
+  startedAt?: number;
+  inputSince?: number | undefined;
+  activityAt?: number | undefined;
+  audioLevels?: number[];
+  cleanupPending?: boolean;
   notice: string;
 };
 export function initialStatus(mediaEnabled = false): SessionStatus {

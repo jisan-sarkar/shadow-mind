@@ -1,10 +1,30 @@
 import { LIMITS, pairingCodeSchema } from '@shadow-mind/shared';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { PairingCodes } from '../src/sessions/pairing.js';
 import { RequestLimiter } from '../src/sessions/session.routes.js';
 import { SessionService } from '../src/sessions/session.service.js';
 
 describe('single-use pairing', () => {
+  it('preserves leading zeros and refuses to reissue recently consumed codes', () => {
+    const createCode = vi
+      .spyOn(PairingCodes.prototype, 'create')
+      .mockReturnValueOnce('000001')
+      .mockReturnValueOnce('000001')
+      .mockReturnValueOnce('000002');
+    try {
+      const sessions = new SessionService();
+      const capture = sessions.create();
+      const viewer = sessions.pair(capture.pairingCode);
+      expect(capture.pairingCode).toBe('000001');
+      const replacement = sessions.renewPairing(capture.sessionId);
+      expect(replacement.pairingCode).toBe('000002');
+      expect(() => sessions.authenticate(viewer.token)).toThrow('UNAUTHENTICATED');
+      expect(() => sessions.pair(capture.pairingCode)).toThrow('PAIRING_UNAVAILABLE');
+      expect(sessions.pair(replacement.pairingCode).sessionId).toBe(capture.sessionId);
+    } finally {
+      createCode.mockRestore();
+    }
+  });
   it('generates codes and keys their digests independently', () => {
     const codes = new PairingCodes();
     const code = codes.create();
@@ -16,7 +36,7 @@ describe('single-use pairing', () => {
 
   it('consumes a code once and issues exactly one viewer credential', () => {
     const sessions = new SessionService();
-    const capture = sessions.create(true);
+    const capture = sessions.create();
     expect(sessions.pair(capture.pairingCode).sessionId).toBe(capture.sessionId);
     expect(() => sessions.pair(capture.pairingCode)).toThrow('PAIRING_UNAVAILABLE');
   });
@@ -24,7 +44,8 @@ describe('single-use pairing', () => {
   it('expires codes exactly at their deadline without ending capture credentials', () => {
     let now = 1_000;
     const sessions = new SessionService({ now: () => now });
-    const capture = sessions.create(true);
+    const capture = sessions.create();
+    sessions.authenticate(capture.token);
     now += LIMITS.pairingTtlMs;
     expect(() => sessions.pair(capture.pairingCode)).toThrow('PAIRING_UNAVAILABLE');
     expect(sessions.authenticate(capture.token).role).toBe('capture');
@@ -32,7 +53,7 @@ describe('single-use pairing', () => {
 
   it('invalidates an unused code when its session ends', () => {
     const sessions = new SessionService();
-    const capture = sessions.create(true);
+    const capture = sessions.create();
     sessions.end(capture.token);
     expect(() => sessions.pair(capture.pairingCode)).toThrow('PAIRING_UNAVAILABLE');
   });

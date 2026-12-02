@@ -32,9 +32,8 @@ export class SessionService {
     return this.#store.size;
   }
 
-  create(authorizedUse: unknown): CreateSessionResponse {
+  create(): CreateSessionResponse {
     this.#ensureOpen();
-    if (authorizedUse !== true) throw new AppError('FORBIDDEN');
     const now = this.#now();
     this.#store.sweep(now);
     const sessionId = randomUUID();
@@ -44,7 +43,7 @@ export class SessionService {
     for (let attempt = 0; attempt < 8; attempt++) {
       const pairingCode = this.#codes.create();
       const digest = this.#codes.digest(pairingCode);
-      if (digest === null || this.#store.hasPairing(digest)) continue;
+      if (digest === null || !this.#store.canIssuePairing(digest)) continue;
       this.#store.insert({
         snapshot: {
           sessionId,
@@ -57,6 +56,7 @@ export class SessionService {
         captureDigest: token.digest,
         viewerDigest: null,
         pairing: { digest, expiresAt: pairingExpiresAt },
+        ownerAuthDeadline: pairingExpiresAt,
       });
       return {
         sessionId,
@@ -88,6 +88,23 @@ export class SessionService {
     };
   }
 
+  renewPairing(id: string): Pick<CreateSessionResponse, 'pairingCode' | 'pairingExpiresAt'> {
+    const now = this.#now();
+    this.#store.sweep(now);
+    const snapshot = this.#store.snapshot(id, now);
+    if (!snapshot) throw new AppError('UNAUTHENTICATED');
+    const pairingExpiresAt = Math.min(now + LIMITS.pairingTtlMs, snapshot.expiresAt);
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const pairingCode = this.#codes.create();
+      const digest = this.#codes.digest(pairingCode);
+      if (!digest || !this.#store.canIssuePairing(digest)) continue;
+      if (!this.#store.replacePairing(id, { digest, expiresAt: pairingExpiresAt }, now))
+        throw new AppError('INVALID_STATE');
+      return { pairingCode, pairingExpiresAt };
+    }
+    throw new AppError('INTERNAL_ERROR');
+  }
+
   createPractice(authorizedUse: unknown): ViewerSessionResponse {
     this.#ensureOpen();
     if (authorizedUse !== true) throw new AppError('FORBIDDEN');
@@ -108,6 +125,7 @@ export class SessionService {
       captureDigest: null,
       viewerDigest: token.digest,
       pairing: null,
+      ownerAuthDeadline: now + LIMITS.pairingTtlMs,
     });
     return { sessionId, role: 'viewer', token: token.raw, expiresAt };
   }
@@ -143,6 +161,10 @@ export class SessionService {
   // Internal server-only lifecycle methods. Never call these with untrusted IDs.
   snapshotById(id: string): SessionSnapshot | null {
     return this.#store.snapshot(id, this.#now());
+  }
+
+  captureStateById(id: string): CaptureState | null {
+    return this.#store.captureState(id, this.#now());
   }
 
   hasViewer(id: string): boolean {

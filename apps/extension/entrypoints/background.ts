@@ -1,52 +1,92 @@
 import { allowedTab } from '../capture/tab-capture';
-import { readSelectedCaption } from '../captions/google-meet';
+import { readSelectedCaption } from '../captions/selected-caption';
+import { readVisibleCaption } from '../captions/visible-captions';
 import { ensureOffscreen, hasOffscreen } from '../lib/offscreen';
 import { workerCommand } from '../lib/messaging';
-import type { PopupCommand, Reply } from '../lib/messaging';
+import type { MeetingDocument, PopupCommand, Reply } from '../lib/messaging';
 import { initialStatus } from '../session/session-state';
 
 export default defineBackground(() => {
   const enabled = import.meta.env.VITE_ENABLE_MEDIA === 'true';
   const fail = (): Reply => ({
     ok: false,
-    message: 'Operation unavailable. Open an authorized Google Meet tab and check the connection.',
+    message:
+      'Operation unavailable. Open an authorized Google Meet, Zoom Web App, or Microsoft Teams meeting and check the connection.',
   });
   let pendingCapture: { id: string; tabId: number | null } | null = null;
+  let pendingConnection: object | null = null;
   async function activeTab() {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    if (tab?.id === undefined || !allowedTab(tab.url) || tab.incognito)
+    if (
+      tab?.id === undefined ||
+      !tab.url ||
+      !allowedTab(tab.url) ||
+      tab.incognito ||
+      tab.status === 'loading'
+    )
       throw new Error('Unsupported tab');
-    return tab.id;
+    return { id: tab.id, url: tab.url };
+  }
+  async function identifyDocument(tabId: number, url: string): Promise<MeetingDocument> {
+    const [frame] = await chrome.scripting.executeScript({
+      target: { tabId },
+      func: () => location.href,
+    });
+    if (!frame?.documentId || frame.result !== url) throw new Error('Meeting changed');
+    return { tabId, url, documentId: frame.documentId };
   }
   async function handle(command: PopupCommand): Promise<Reply> {
-    if (command.type === 'create') {
-      if (command.authorized !== true) return fail();
-      const tabId = await activeTab();
-      await ensureOffscreen();
-      return workerCommand({ type: 'create', tabId });
+    if (command.type === 'connect') {
+      if (pendingConnection) return fail();
+      const attempt = {};
+      pendingConnection = attempt;
+      try {
+        await ensureOffscreen();
+        return pendingConnection === attempt ? await workerCommand({ type: 'create' }) : fail();
+      } finally {
+        if (pendingConnection === attempt) pendingConnection = null;
+      }
     }
-    if (command.type === 'pause' || command.type === 'end') pendingCapture = null;
-    if (command.type === 'start' || command.type === 'frame' || command.type === 'caption')
-      return capture(command.type);
+    if (command.type === 'pause' || command.type === 'end') {
+      pendingCapture = null;
+      pendingConnection = null;
+    }
+    if (command.type === 'inspect-meeting') {
+      const { id, url } = await activeTab();
+      const current = await workerCommand({ type: 'status' });
+      return current.ok ? { ...current, meeting: await identifyDocument(id, url) } : current;
+    }
+    if (command.type === 'begin') return capture(command);
     if (!(await hasOffscreen()))
       return command.type === 'status' ? { ok: true, status: initialStatus(enabled) } : fail();
     return workerCommand(command);
   }
-  async function capture(type: 'start' | 'frame' | 'caption'): Promise<Reply> {
-    if (pendingCapture) return fail();
-    const intent = { id: crypto.randomUUID(), tabId: null as number | null };
+  async function capture(command: Extract<PopupCommand, { type: 'begin' }>): Promise<Reply> {
+    if (!enabled || command.authorized !== true || pendingCapture) return fail();
+    const { source, meeting } = command;
+    const { tabId, url, documentId } = meeting;
+    const intent = { id: crypto.randomUUID(), tabId };
     pendingCapture = intent;
     try {
-      // Reserve with the session before asking Chrome for a native permission result.
-      const prepared = await workerCommand({ type: 'prepare-capture', intentId: intent.id });
+      async function sameTab() {
+        const current = await activeTab();
+        if (current.id !== tabId || current.url !== url || pendingCapture !== intent) return false;
+        const document = await identifyDocument(tabId, url);
+        return document.documentId === documentId && pendingCapture === intent;
+      }
+      if (!(await sameTab())) return fail();
+      const prepared = await workerCommand({
+        type: 'prepare-capture',
+        intentId: intent.id,
+        ...meeting,
+      });
       if (!prepared.ok || pendingCapture !== intent) return fail();
-      intent.tabId = prepared.status.tabId;
-      const tabId = await activeTab();
-      if (pendingCapture !== intent || tabId !== intent.tabId) return fail();
-      if (type === 'caption') {
-        const text = await readSelectedCaption(tabId);
-        if (!text || (await activeTab()) !== tabId || pendingCapture !== intent) return fail();
-        return await workerCommand({ type, tabId, intentId: intent.id, text });
+      if (source === 'captions')
+        return await workerCommand({ type: 'start-captions', tabId, intentId: intent.id });
+      if (source === 'selection') {
+        const text = await readSelectedCaption(tabId, url, documentId);
+        if (!text || !(await sameTab())) return fail();
+        return await workerCommand({ type: 'caption', tabId, intentId: intent.id, text });
       }
       // Native user invocation and activeTab restrictions remain in force.
       const streamId = await new Promise<string>((resolve, reject) => {
@@ -55,8 +95,13 @@ export default defineBackground(() => {
           else resolve(id);
         });
       });
-      if ((await activeTab()) !== tabId || pendingCapture !== intent) return fail();
-      return await workerCommand({ type, tabId, intentId: intent.id, streamId });
+      if (!(await sameTab())) return fail();
+      return await workerCommand({
+        type: source === 'frame' ? 'frame' : 'start',
+        tabId,
+        intentId: intent.id,
+        streamId,
+      });
     } finally {
       if (pendingCapture === intent) pendingCapture = null;
     }
@@ -64,10 +109,34 @@ export default defineBackground(() => {
   chrome.runtime.onMessage.addListener((message, sender, respond) => {
     if (sender.id !== chrome.runtime.id || sender.tab) return false;
     if (
+      (message?.target === 'read-visible-caption' || message?.target === 'confirm-meeting') &&
+      sender.url === chrome.runtime.getURL('offscreen.html') &&
+      Number.isInteger(message.tabId) &&
+      typeof message.url === 'string' &&
+      typeof message.documentId === 'string' &&
+      allowedTab(message.url)
+    ) {
+      void chrome.tabs
+        .get(message.tabId)
+        .then(async (tab) => {
+          if (tab.incognito || tab.status === 'loading' || tab.url !== message.url)
+            throw new Error('Meeting changed');
+          if (message.target === 'confirm-meeting') {
+            const document = await identifyDocument(message.tabId, message.url);
+            respond({ ok: document.documentId === message.documentId });
+            return;
+          }
+          const lines = await readVisibleCaption(message.tabId, message.url, message.documentId);
+          respond({ ok: true, lines });
+        })
+        .catch(() => respond({ ok: false }));
+      return true;
+    }
+    if (
       message?.target === 'worker-status' &&
       sender.url === chrome.runtime.getURL('offscreen.html')
     ) {
-      const active = message.capture === 'active';
+      const active = message.capture === 'active' || message.captionsActive === true;
       void Promise.all([
         chrome.action.setBadgeText({ text: active ? 'ON' : '' }),
         chrome.action.setBadgeBackgroundColor({ color: '#b91c1c' }),
@@ -85,7 +154,7 @@ export default defineBackground(() => {
   async function tabGone(id: number) {
     if (pendingCapture && (pendingCapture.tabId === null || pendingCapture.tabId === id))
       pendingCapture = null;
-    if (await hasOffscreen()) await workerCommand({ type: 'tab-gone', tabId: id });
+    await workerCommand({ type: 'tab-gone', tabId: id });
   }
   chrome.tabs.onRemoved.addListener((id) => {
     void tabGone(id).catch(() => {});

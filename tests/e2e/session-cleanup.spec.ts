@@ -39,3 +39,17 @@ test('refresh does not persist viewer credentials or session contents', async ({
   expect(await openCapture(capture, session.token)).toMatchObject({ type: 'auth.ok' });
   expect(await sendCapture(capture, { type: 'session.end' })).toMatchObject({ type: 'ack' });
 });
+
+test('leaving a paired manual workspace through browser history clears the viewer', async ({
+  page,
+  request,
+}) => {
+  const seeded = await request.post('/api/test/live-session');
+  expect(seeded.status()).toBe(201);
+  const { pairingCode } = (await seeded.json()) as { pairingCode: string };
+  await pairViewer(page, pairingCode);
+  await page.goBack();
+  await expect(page.getByLabel('Pairing code')).toBeVisible();
+  await page.goForward();
+  await expect(page.getByRole('heading', { name: 'Session unavailable' })).toBeVisible();
+});

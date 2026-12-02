@@ -1,17 +1,16 @@
 import { createHmac, randomBytes, randomInt } from 'node:crypto';
 import { LIMITS, pairingCodeSchema } from '@shadow-mind/shared';
 
-const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-
 export class PairingCodes {
   // Pairing codes have less entropy than tokens. A per-process secret prevents
   // offline enumeration from stored digests alone.
   readonly #key = randomBytes(32);
 
   create(): string {
-    return Array.from({ length: LIMITS.pairingCodeLength }, () =>
-      ALPHABET.charAt(randomInt(ALPHABET.length)),
-    ).join('');
+    return String(randomInt(10 ** LIMITS.pairingCodeLength)).padStart(
+      LIMITS.pairingCodeLength,
+      '0',
+    );
   }
 
   digest(code: unknown): string | null {

@@ -37,13 +37,15 @@ const snapshot = {
 
 describe('REST contracts', () => {
   it('requires acknowledgement of authorized use', () => {
-    expect(createSessionRequestSchema.safeParse({ version: 1, authorizedUse: true }).success).toBe(
-      true,
-    );
-    expect(createSessionRequestSchema.safeParse({ version: 1, authorizedUse: false }).success).toBe(
-      false,
-    );
-    expect(createSessionRequestSchema.safeParse({ version: 1 }).success).toBe(false);
+    expect(
+      createSessionRequestSchema.safeParse({ version: PROTOCOL_VERSION, authorizedUse: true })
+        .success,
+    ).toBe(true);
+    expect(
+      createSessionRequestSchema.safeParse({ version: PROTOCOL_VERSION, authorizedUse: false })
+        .success,
+    ).toBe(false);
+    expect(createSessionRequestSchema.safeParse({ version: PROTOCOL_VERSION }).success).toBe(false);
   });
 
   it('separates pairing credentials and client roles', () => {
@@ -51,7 +53,7 @@ describe('REST contracts', () => {
       sessionId: id,
       role: 'capture',
       token,
-      pairingCode: 'ABCD2345',
+      pairingCode: '012345',
       pairingExpiresAt: 1,
       expiresAt: 2,
     };
@@ -62,10 +64,12 @@ describe('REST contracts', () => {
         .success,
     ).toBe(true);
     expect(
-      pairSessionRequestSchema.safeParse({ version: 1, pairingCode: 'ABCD2345' }).success,
+      pairSessionRequestSchema.safeParse({ version: PROTOCOL_VERSION, pairingCode: '012345' })
+        .success,
     ).toBe(true);
     expect(
-      pairSessionRequestSchema.safeParse({ version: 1, pairingCode: 'ABCD012I' }).success,
+      pairSessionRequestSchema.safeParse({ version: PROTOCOL_VERSION, pairingCode: '01234I' })
+        .success,
     ).toBe(false);
   });
 });
@@ -81,7 +85,7 @@ describe('versioned event decoding', () => {
   it('rejects malformed JSON, wrong versions and oversized strings', () => {
     expect(decodeClientEvent('{')).toEqual({ ok: false, error: 'INVALID_MESSAGE' });
     expect(decodeClientEvent('[]')).toEqual({ ok: false, error: 'INVALID_MESSAGE' });
-    expect(decodeClientEvent(JSON.stringify({ ...request, version: 2, type: 'ping' }))).toEqual({
+    expect(decodeClientEvent(JSON.stringify({ ...request, version: 1, type: 'ping' }))).toEqual({
       ok: false,
       error: 'UNSUPPORTED_VERSION',
     });
@@ -167,7 +171,7 @@ describe('bounded payloads', () => {
     ).toBe(false);
     expect(
       serverEventSchema.safeParse({
-        version: 1,
+        version: PROTOCOL_VERSION,
         revision: 1,
         type: 'assistant.started',
         answer: { ...answer, status: 'completed' },

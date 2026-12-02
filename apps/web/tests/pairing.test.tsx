@@ -46,7 +46,7 @@ describe('pairing', () => {
         }),
     );
     vi.stubGlobal('fetch', fetcher);
-    const pending = pairSession('ABCDEFGH', controller.signal);
+    const pending = pairSession('012345', controller.signal);
     controller.abort();
     await expect(pending).rejects.toThrow('Aborted');
     expect(fetcher).toHaveBeenCalledOnce();
@@ -54,7 +54,7 @@ describe('pairing', () => {
   it('uses the same-origin pairing route and rejects invalid credentials', async () => {
     const fetcher = vi.fn(async () => ({ ok: true, json: async () => ({ token: 'bad' }) }));
     vi.stubGlobal('fetch', fetcher);
-    await expect(pairSession('ABCDEFGH', new AbortController().signal)).rejects.toThrow();
+    await expect(pairSession('012345', new AbortController().signal)).rejects.toThrow();
     expect(fetcher).toHaveBeenCalledWith(
       '/api/sessions/pair',
       expect.objectContaining({

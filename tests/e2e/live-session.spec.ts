@@ -13,7 +13,14 @@ test('displays synthetic captions and explicit practice feedback independently',
     role: 'capture',
   });
   await pairViewer(page, session.pairingCode);
-  expect(await sendCapture(capture, { type: 'capture.state', state: 'active' })).toMatchObject({
+  expect(
+    await sendCapture(capture, {
+      type: 'capture.state',
+      state: 'active',
+      source: 'selection',
+      authorizedUse: true,
+    }),
+  ).toMatchObject({
     type: 'ack',
   });
   expect(

@@ -7,9 +7,11 @@ import { createLoggerOptions } from './lib/logger.js';
 import { RealtimeGateway } from './realtime/gateway.js';
 import { CompatibleLanguageProvider } from './providers/llm.js';
 import { CompatibleSpeechProvider } from './providers/stt.js';
+import { languageFallback, speechFallback } from './providers/fallback.js';
 import type { PipelineProviders } from './inputs/input-pipeline.js';
 import { registerHealth } from './routes/health.js';
 import { registerSessionRoutes } from './sessions/session.routes.js';
+import type { RequestLimiter } from './sessions/session.routes.js';
 import { SessionService } from './sessions/session.service.js';
 
 declare module 'fastify' {
@@ -26,14 +28,31 @@ function configuredProviders(config: ServerConfig): PipelineProviders {
   if (!ai) return { language: null, speech: null, media: false, vision: false };
   const { baseUrl, apiKey, timeoutMs } = ai;
   const settings = { baseUrl, apiKey, timeoutMs };
+  const language = new CompatibleLanguageProvider({ ...settings, model: ai.llmModel });
+  const speech =
+    ai.media && ai.sttModel
+      ? new CompatibleSpeechProvider({ ...settings, model: ai.sttModel })
+      : null;
+  const fallback = ai.fallback;
   return {
-    language: new CompatibleLanguageProvider({ ...settings, model: ai.llmModel }),
+    language: fallback?.llmModel
+      ? languageFallback(
+          language,
+          new CompatibleLanguageProvider({ ...fallback, timeoutMs, model: fallback.llmModel }),
+          timeoutMs,
+        )
+      : language,
     speech:
-      ai.media && ai.sttModel
-        ? new CompatibleSpeechProvider({ ...settings, model: ai.sttModel })
-        : null,
+      speech && fallback?.sttModel
+        ? speechFallback(
+            speech,
+            new CompatibleSpeechProvider({ ...fallback, timeoutMs, model: fallback.sttModel }),
+            timeoutMs,
+          )
+        : speech,
     media: ai.media,
     vision: ai.vision,
+    live: ai.live,
   };
 }
 
@@ -41,6 +60,7 @@ export function buildApp(
   config: ServerConfig = loadConfig(),
   providers = configuredProviders(config),
   sessions = new SessionService(),
+  pairLimit?: RequestLimiter,
 ) {
   const app = Fastify({
     logger: createLoggerOptions(config.logLevel),
@@ -61,22 +81,70 @@ export function buildApp(
 
   registerErrorHandlers(app);
   app.decorate('sessions', sessions);
-  const realtime = new RealtimeGateway(sessions, config.wsAllowedOrigins, providers);
+  const emptyMetrics = () => ({
+    jobs: 0,
+    failures: 0,
+    answersStarted: 0,
+    firstTextMsTotal: 0,
+    workMsTotal: 0,
+  });
+  let metrics = emptyMetrics();
+  const reportMetrics = () => {
+    if (!metrics.jobs) return;
+    const { jobs, failures, answersStarted, firstTextMsTotal, workMsTotal } = metrics;
+    app.log.info(
+      {
+        event: 'live.processing',
+        jobs,
+        failures,
+        answersStarted,
+        meanWorkMs: Math.round(workMsTotal / jobs),
+        meanFirstTextAfterTranscriptMs: answersStarted
+          ? Math.round(firstTextMsTotal / answersStarted)
+          : null,
+      },
+      'Live processing metrics',
+    );
+    metrics = emptyMetrics();
+  };
+  const realtime = new RealtimeGateway(
+    sessions,
+    config.wsAllowedOrigins,
+    providers,
+    (measurement) => {
+      metrics.jobs++;
+      metrics.failures += Number(measurement.failed);
+      metrics.workMsTotal += measurement.workMs;
+      if (measurement.firstTextMs !== null) {
+        metrics.answersStarted++;
+        metrics.firstTextMsTotal += Math.max(0, measurement.firstTextMs);
+      }
+    },
+  );
   realtime.register(app);
   app.register(async (scope) => {
     registerHealth(scope);
-    registerSessionRoutes(scope, sessions, config.wsAllowedOrigins, (id) =>
-      realtime.viewerPaired(id),
+    registerSessionRoutes(
+      scope,
+      sessions,
+      config.wsAllowedOrigins,
+      (id) => realtime.viewerPaired(id),
+      pairLimit,
     );
   });
 
   let sweepTimer: ReturnType<typeof setInterval> | undefined;
+  let metricsTimer: ReturnType<typeof setInterval> | undefined;
   app.addHook('onReady', async () => {
     sweepTimer = setInterval(() => sessions.sweep(), 30_000);
     sweepTimer.unref();
+    metricsTimer = setInterval(reportMetrics, 60_000);
+    metricsTimer.unref();
   });
   app.addHook('onClose', async () => {
     if (sweepTimer !== undefined) clearInterval(sweepTimer);
+    if (metricsTimer !== undefined) clearInterval(metricsTimer);
+    reportMetrics();
     sessions.close();
   });
   return app;

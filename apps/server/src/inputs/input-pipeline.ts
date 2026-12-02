@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { LIMITS, PROTOCOL_VERSION, practiceTracks } from '@shadow-mind/shared';
-import type { ClientEvent, Transcript } from '@shadow-mind/shared';
+import type { CaptureSource, ClientEvent, Transcript } from '@shadow-mind/shared';
 import { Assistant } from '../assistant/assistant.js';
 import type { Publish } from '../assistant/assistant.js';
 import { practiceContext } from '../assistant/context.js';
@@ -13,6 +13,11 @@ import { Coaching } from '../coaching/coaching.js';
 import { RecentIds } from './deduplication.js';
 import { AudioSegment } from './transcription.js';
 import { validateFrame } from './visual-context.js';
+import { LiveAnswers } from '../live/answers.js';
+import { isCoveredBy, SOURCE_MATCH_WINDOW_MS } from '../live/transcript-fragments.js';
+import type { LiveMeasurement } from '../live/answers.js';
+import type { LiveSnapshot } from '@shadow-mind/shared';
+import { RequestLimiter } from '../sessions/session.routes.js';
 
 type InputEvent = Extract<
   ClientEvent,
@@ -31,6 +36,7 @@ export type PipelineProviders = {
   speech: SpeechProvider | null;
   media: boolean;
   vision: boolean;
+  live?: boolean;
 };
 type State = {
   audio: AudioSegment;
@@ -41,12 +47,21 @@ type State = {
   quotaStart: number;
   quotaCount: number;
   totalCalls: number;
+  visibleCaptions: { text: string; time: number }[];
+  recentAudio: { text: string; time: number }[];
 };
+type QueuedSpeech = { wav: Buffer; capturedAt: number; timer: ReturnType<typeof setTimeout> };
+const MAX_RUNNING_SPEECH = 4;
+const MAX_QUEUED_SPEECH = 8;
+const MAX_SPEECH_WAIT_MS = 8_000;
 
 export class InputPipeline {
   readonly #states = new Map<string, State>();
+  readonly #queuedSpeech = new Map<string, QueuedSpeech>();
   readonly #assistant: Assistant;
   readonly coaching: Coaching;
+  readonly live: LiveAnswers;
+  readonly #liveSpeechLimit = new RequestLimiter(15, 60);
   #speechRunning = 0;
   #globalQuotaStart = 0;
   #globalQuotaCount = 0;
@@ -55,8 +70,16 @@ export class InputPipeline {
     private readonly sessions: SessionService,
     private readonly providers: PipelineProviders,
     private readonly publish: Publish,
+    publishLive: (id: string, snapshot: LiveSnapshot) => void = () => {},
+    measureLive?: (measurement: LiveMeasurement) => void,
   ) {
     this.#assistant = new Assistant(sessions, providers.language, publish);
+    this.live = new LiveAnswers(
+      providers.live && providers.media ? providers.language : null,
+      publishLive,
+      (id) => sessions.captureStateById(id) !== null,
+      measureLive,
+    );
     this.coaching = new Coaching(
       (id, input, finish) => {
         if (!this.providers.language) throw new AppError('PROVIDER_UNAVAILABLE');
@@ -81,6 +104,8 @@ export class InputPipeline {
         quotaStart: Date.now(),
         quotaCount: 0,
         totalCalls: 0,
+        visibleCaptions: [],
+        recentAudio: [],
       };
       this.#states.set(id, state);
     }
@@ -103,17 +128,45 @@ export class InputPipeline {
     this.#globalQuotaCount++;
   }
 
+  enableLive(id: string): void {
+    if (this.live.snapshot(id).armed) return;
+    this.live.arm(id);
+    // Discard in-flight audio from before the operator enabled automatic answering.
+    const state = this.#states.get(id);
+    if (state) {
+      state.audioEpoch++;
+      state.audio.clear(false);
+      state.speech?.abort();
+      this.#discardQueuedSpeech(id);
+      state.visibleCaptions = [];
+      state.recentAudio = [];
+    }
+  }
+
+  checkCaptureSource(source: CaptureSource): void {
+    if (
+      !this.providers.media ||
+      (source === 'tab_audio' && !this.providers.speech) ||
+      (source === 'frame' && !this.providers.vision)
+    )
+      throw new AppError('PROVIDER_UNAVAILABLE');
+  }
+
   handle(id: string, event: InputEvent): void {
     if (this.#closed) throw new AppError('BACKPRESSURE');
-    const snapshot = this.sessions.snapshotById(id);
-    if (!snapshot) throw new AppError('UNAUTHENTICATED');
+    const captureState = this.sessions.captureStateById(id);
+    if (captureState === null) throw new AppError('UNAUTHENTICATED');
     const state = this.#state(id);
     if (event.type === 'assistant.cancel') {
       this.#assistant.cancel(id, event.answerId);
       return;
     }
     if (event.type !== 'input.manual' && event.type !== 'practice.debrief') {
-      if (snapshot.captureState !== 'active') throw new AppError('INVALID_STATE');
+      if (
+        captureState !== 'active' &&
+        !(event.type === 'input.caption' && this.live.snapshot(id).armed)
+      )
+        throw new AppError('INVALID_STATE');
       if (!this.providers.media) throw new AppError('PROVIDER_UNAVAILABLE');
     }
     switch (event.type) {
@@ -138,6 +191,8 @@ export class InputPipeline {
       case 'input.manual': {
         if (!this.providers.language || assistanceIntent(event) !== 'practice')
           throw new AppError('PROVIDER_UNAVAILABLE');
+        const snapshot = this.sessions.snapshotById(id);
+        if (!snapshot) throw new AppError('UNAUTHENTICATED');
         this.#quota(state);
         this.#assistant.start(id, event.text, 'manual', async () => ({
           system: PRACTICE_PROMPT,
@@ -166,7 +221,28 @@ export class InputPipeline {
         return;
       }
       case 'input.caption': {
+        const snapshot = this.sessions.snapshotById(id);
+        if (!snapshot) throw new AppError('UNAUTHENTICATED');
+        const capturedAt = Date.now();
         if (state.finalized.has(event.utteranceId)) return;
+        if (event.automatic) {
+          if (!event.final) return;
+          const duplicate = [...state.visibleCaptions, ...state.recentAudio].some(
+            (entry) =>
+              Math.abs(capturedAt - entry.time) <= SOURCE_MATCH_WINDOW_MS &&
+              isCoveredBy(entry.text, event.text),
+          );
+          state.visibleCaptions = [
+            ...state.visibleCaptions.filter(
+              (entry) => capturedAt - entry.time <= SOURCE_MATCH_WINDOW_MS,
+            ),
+            { text: event.text, time: capturedAt },
+          ].slice(-12);
+          if (duplicate) {
+            state.finalized.add(event.utteranceId);
+            return;
+          }
+        }
         let transcriptId = state.utterances.get(event.utteranceId);
         if (!transcriptId) {
           transcriptId = randomUUID();
@@ -183,33 +259,89 @@ export class InputPipeline {
           source: 'caption',
           text: event.text,
           final: event.final,
-          timestamp: existing?.timestamp ?? Date.now(),
+          timestamp: existing?.timestamp ?? capturedAt,
         };
         if (event.final) state.finalized.add(event.utteranceId);
-        this.#transcript(id, transcript);
+        this.#transcript(id, transcript, event.automatic ? capturedAt : undefined);
         return;
       }
       case 'input.audio': {
         if (!this.providers.speech) throw new AppError('PROVIDER_UNAVAILABLE');
         const wav = state.audio.push(event.chunk);
         if (!wav) return;
-        if (state.speech || this.#speechRunning >= 4) {
+        const capturedAt = Date.now();
+        const mustWait = state.speech !== null || this.#speechRunning >= MAX_RUNNING_SPEECH;
+        if (
+          this.#queuedSpeech.has(id) ||
+          (mustWait && this.#queuedSpeech.size >= MAX_QUEUED_SPEECH)
+        ) {
           wav.fill(0);
+          this.live.reportBackpressure(id);
           throw new AppError('BACKPRESSURE');
         }
         try {
-          this.#quota(state);
+          if (!this.live.snapshot(id).armed) this.#quota(state);
         } catch (error) {
           wav.fill(0);
           throw error;
         }
-        const controller = new AbortController();
-        state.speech = controller;
-        this.#speechRunning++;
-        const epoch = state.audioEpoch;
-        queueMicrotask(() => {
-          void this.#transcribe(id, state, wav, controller, epoch).catch(() => {});
-        });
+        if (mustWait) {
+          const timer = setTimeout(() => this.#expireQueuedSpeech(id), MAX_SPEECH_WAIT_MS);
+          timer.unref();
+          this.#queuedSpeech.set(id, { wav, capturedAt, timer });
+        } else {
+          this.#startSpeech(id, state, wav, capturedAt);
+        }
+      }
+    }
+  }
+
+  #startSpeech(id: string, state: State, wav: Buffer, capturedAt: number): void {
+    const controller = new AbortController();
+    state.speech = controller;
+    this.#speechRunning++;
+    const epoch = state.audioEpoch;
+    queueMicrotask(() => {
+      void this.#transcribe(id, state, wav, controller, epoch, capturedAt).catch(() => {});
+    });
+  }
+
+  #takeQueuedSpeech(id: string): QueuedSpeech | undefined {
+    const pending = this.#queuedSpeech.get(id);
+    if (pending) {
+      clearTimeout(pending.timer);
+      this.#queuedSpeech.delete(id);
+    }
+    return pending;
+  }
+
+  #discardQueuedSpeech(id: string): void {
+    this.#takeQueuedSpeech(id)?.wav.fill(0);
+  }
+
+  #expireQueuedSpeech(id: string): void {
+    this.#discardQueuedSpeech(id);
+    if (this.#closed || this.sessions.captureStateById(id) !== 'active') return;
+    this.live.reportBackpressure(id);
+    this.publish(id, {
+      version: PROTOCOL_VERSION,
+      type: 'error',
+      error: { code: 'BACKPRESSURE', retryable: true },
+    });
+  }
+
+  #drainQueuedSpeech(): void {
+    if (this.#closed) return;
+    for (const [id, pending] of this.#queuedSpeech) {
+      if (this.#speechRunning >= MAX_RUNNING_SPEECH) return;
+      const state = this.#states.get(id);
+      if (!state || this.sessions.captureStateById(id) !== 'active') {
+        this.#discardQueuedSpeech(id);
+      } else if (Date.now() - pending.capturedAt >= MAX_SPEECH_WAIT_MS) {
+        this.#expireQueuedSpeech(id);
+      } else if (!state.speech) {
+        this.#takeQueuedSpeech(id);
+        this.#startSpeech(id, state, pending.wav, pending.capturedAt);
       }
     }
   }
@@ -220,35 +352,64 @@ export class InputPipeline {
     wav: Buffer,
     controller: AbortController,
     epoch: number,
+    capturedAt: number,
   ): Promise<void> {
     try {
-      if (controller.signal.aborted || !this.providers.speech) return;
+      if (
+        controller.signal.aborted ||
+        !this.providers.speech ||
+        this.sessions.captureStateById(id) !== 'active'
+      )
+        return;
+      // The current caption events do not identify which audio samples they cover.
+      if (this.live.snapshot(id).armed && this.#liveSpeechLimit.take(id) !== null)
+        throw new AppError('RATE_LIMITED');
       const text = (await this.providers.speech.transcribe(wav, controller.signal)).trim();
       if (
         controller.signal.aborted ||
         state.audioEpoch !== epoch ||
         this.#states.get(id) !== state ||
-        this.sessions.snapshotById(id)?.captureState !== 'active'
+        this.sessions.captureStateById(id) !== 'active'
       )
         return;
-      if (text && text.length <= LIMITS.maxTextChars)
-        this.#transcript(id, {
-          id: randomUUID(),
-          source: 'remote_audio',
-          text,
-          final: true,
-          timestamp: Date.now(),
-        });
+      if (text && text.length <= LIMITS.maxTextChars) {
+        const now = Date.now();
+        if (
+          this.live.snapshot(id).armed &&
+          state.visibleCaptions.some(
+            (entry) =>
+              Math.abs(capturedAt - entry.time) <= SOURCE_MATCH_WINDOW_MS &&
+              isCoveredBy(entry.text, text),
+          )
+        )
+          return;
+        state.recentAudio = [
+          ...state.recentAudio.filter((entry) => capturedAt - entry.time <= SOURCE_MATCH_WINDOW_MS),
+          { text, time: capturedAt },
+        ].slice(-12);
+        this.#transcript(
+          id,
+          {
+            id: randomUUID(),
+            source: 'remote_audio',
+            text,
+            final: true,
+            timestamp: now,
+          },
+          capturedAt,
+        );
+      }
     } catch (error) {
       // Provider failures expose only the stable code; no transcripts or provider details.
       if (
         !controller.signal.aborted &&
         this.#states.get(id) === state &&
-        this.sessions.snapshotById(id)
+        this.sessions.captureStateById(id) !== null
       ) {
         this.publish(id, {
           version: PROTOCOL_VERSION,
           type: 'error',
+          source: 'remote_audio',
           error: {
             code:
               error instanceof AppError && error.code === 'RATE_LIMITED'
@@ -262,29 +423,36 @@ export class InputPipeline {
       wav.fill(0);
       if (state.speech === controller) state.speech = null;
       this.#speechRunning--;
+      this.#drainQueuedSpeech();
     }
   }
-  #transcript(id: string, transcript: Transcript): void {
+  #transcript(id: string, transcript: Transcript, capturedAt?: number): void {
     const updated = this.sessions.mutateSnapshot(id, (s) => {
       const i = s.transcripts.findIndex((t) => t.id === transcript.id);
       if (i < 0) s.transcripts.push(transcript);
       else s.transcripts[i] = transcript;
       if (s.transcripts.length > LIMITS.maxTranscriptEntries) s.transcripts.shift();
     });
-    if (updated)
+    if (updated) {
       this.publish(id, {
         version: PROTOCOL_VERSION,
         type: 'transcript.updated',
         revision: updated.revision,
         transcript,
       });
+      void this.live.accept(id, transcript, capturedAt);
+    }
   }
   pause(id: string, disconnected = false): void {
+    this.live.pause(id, disconnected);
     const state = this.#states.get(id);
     if (state) {
       state.audioEpoch++;
       state.audio.clear();
       state.speech?.abort();
+      this.#discardQueuedSpeech(id);
+      state.visibleCaptions = [];
+      state.recentAudio = [];
     }
     if (disconnected) this.#assistant.abort(id, true);
   }
@@ -292,6 +460,7 @@ export class InputPipeline {
     this.pause(id);
     this.#assistant.abort(id);
     this.coaching.end(id);
+    this.live.end(id);
     this.#states.delete(id);
   }
   close(): void {

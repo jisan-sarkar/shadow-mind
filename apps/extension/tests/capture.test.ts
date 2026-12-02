@@ -1,15 +1,56 @@
 import { describe, expect, it, vi } from 'vitest';
-import { audioChunk, pcm16 } from '../capture/audio-processor';
+import { AUDIO_LEVEL_BARS, audioChunk, audioLevels, pcm16 } from '../capture/audio-processor';
 import { allowedTab } from '../capture/tab-capture';
 import { CaptureManager } from '../capture/capture-manager';
 import { audioChunkSchema, LIMITS } from '@shadow-mind/shared';
 
+it('displays only measured audio activity and keeps silent intervals flat', () => {
+  const samples = new Float32Array(AUDIO_LEVEL_BARS * 2);
+  samples[2] = 0.5;
+  samples[3] = -0.5;
+  expect(audioLevels(samples)).toEqual(
+    Array.from({ length: AUDIO_LEVEL_BARS }, (_, i) => (i === 1 ? 1 : 0)),
+  );
+});
+
 describe('authorized media utilities', () => {
   it('restricts capture to the exact Google Meet origin', () => {
     expect(allowedTab('https://meet.google.com/abc-defg-hij')).toBe(true);
+    expect(allowedTab('https://meet.google.com/')).toBe(false);
+    expect(allowedTab('https://meet.google.com/landing')).toBe(false);
     expect(allowedTab('https://meet.google.com.example.com/')).toBe(false);
     expect(allowedTab('http://meet.google.com/')).toBe(false);
     expect(allowedTab(undefined)).toBe(false);
+  });
+  it('accepts Zoom Web App meeting join and start pages', () => {
+    expect(allowedTab('https://app.zoom.us/wc/12345678901/join?from=browser')).toBe(true);
+    expect(allowedTab('https://app.zoom.us/wc/12345678901/start/')).toBe(true);
+  });
+  it('limits Teams capture to commercial meeting links', () => {
+    expect(
+      allowedTab('https://teams.microsoft.com/l/meetup-join/19%3ameeting_synthetic%40thread.v2/0'),
+    ).toBe(true);
+    expect(allowedTab('https://teams.microsoft.com/meet/123456789?p=synthetic')).toBe(true);
+    expect(
+      allowedTab('https://teams.microsoft.com/l/meetup-join/19:meeting_test@thread.skype/0'),
+    ).toBe(true);
+    expect(
+      allowedTab('https://teams.microsoft.com/l/meetup-join/19%3ameeting_a%2Fb%40thread.v2/0'),
+    ).toBe(false);
+    expect(allowedTab('https://teams.microsoft.com/v2/')).toBe(false);
+    expect(allowedTab('https://teams.live.com/meet/123456789')).toBe(false);
+    expect(allowedTab('https://teams.microsoft.com.test/meet/123456789')).toBe(false);
+  });
+  it.each([
+    'https://app.zoom.us/wc',
+    'https://app.zoom.us/profile',
+    'https://app.zoom.us/wc/not-a-meeting/join',
+    'https://app.zoom.us/wc/12345678901/join/extra',
+    'http://app.zoom.us/wc/12345678901/join',
+    'https://app.zoom.us.example.com/wc/12345678901/join',
+    'https://zoom.us/wc/12345678901/join',
+  ])('rejects unsupported Zoom URL %s', (url) => {
+    expect(allowedTab(url)).toBe(false);
   });
   it('encodes clamped signed little-endian PCM', () => {
     expect([...pcm16(new Float32Array([-2, 0, 2, NaN]))]).toEqual([0, 128, 0, 0, 255, 127, 0, 0]);

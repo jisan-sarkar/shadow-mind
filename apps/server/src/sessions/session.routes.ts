@@ -1,6 +1,7 @@
 import {
   API_PATHS,
   PROTOCOL_VERSION,
+  createPairingRequestSchema,
   createSessionRequestSchema,
   pairSessionRequestSchema,
 } from '@shadow-mind/shared';
@@ -42,16 +43,15 @@ export class RequestLimiter {
 
 function guard(limiter: RequestLimiter, origins: readonly string[]) {
   return async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
+    // Native clients may omit Origin. Browser origins must match before admission.
+    const origin = request.headers.origin;
+    if (origin !== undefined && (typeof origin !== 'string' || !origins.includes(origin))) {
+      throw new AppError('FORBIDDEN');
+    }
     const retryAfter = limiter.take(request.ip);
     if (retryAfter !== null) {
       reply.header('retry-after', String(retryAfter));
       throw new AppError('RATE_LIMITED');
-    }
-    // Browser Origin must agree with the exact configured allowlist. Native clients
-    // may omit Origin; this is defense in depth, not credential authentication.
-    const origin = request.headers.origin;
-    if (origin !== undefined && (typeof origin !== 'string' || !origins.includes(origin))) {
-      throw new AppError('FORBIDDEN');
     }
     // Reject simple-content requests; no cookies or permissive CORS.
     const mediaType = request.headers['content-type']?.split(';', 1)[0]?.trim().toLowerCase();
@@ -75,15 +75,15 @@ export function registerSessionRoutes(
   sessions: SessionService,
   origins: readonly string[],
   viewerPaired: (sessionId: string) => void,
+  pairLimit = new RequestLimiter(5, 30),
 ): void {
   const createGuard = () => guard(new RequestLimiter(10, 60), origins);
-  const pairLimit = new RequestLimiter(20, 120);
 
   app.post(API_PATHS.sessions, { onRequest: createGuard() }, async (request, reply) => {
     checkVersion(request.body);
-    const parsed = createSessionRequestSchema.safeParse(request.body);
+    const parsed = createPairingRequestSchema.safeParse(request.body);
     if (!parsed.success) throw new AppError('INVALID_MESSAGE');
-    return reply.code(201).send(sessions.create(parsed.data.authorizedUse));
+    return reply.code(201).send(sessions.create());
   });
 
   app.post(API_PATHS.practiceSessions, { onRequest: createGuard() }, async (request, reply) => {
@@ -99,7 +99,7 @@ export function registerSessionRoutes(
   app.post(API_PATHS.pair, { onRequest: guard(pairLimit, origins) }, async (request, reply) => {
     checkVersion(request.body);
     const parsed = pairSessionRequestSchema.safeParse(request.body);
-    if (!parsed.success) throw new AppError('INVALID_MESSAGE');
+    if (!parsed.success) throw new AppError('PAIRING_UNAVAILABLE');
     const paired = sessions.pair(parsed.data.pairingCode);
     viewerPaired(paired.sessionId);
     return reply.code(200).send(paired);

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { pairingCodeSchema } from '@shadow-mind/shared';
+import { LIMITS, pairingCodeSchema } from '@shadow-mind/shared';
 
 export function PairingForm({
   busy,
@@ -31,17 +31,17 @@ export function PairingForm({
         id="pair-code"
         className="code-input"
         autoComplete="off"
-        autoCapitalize="characters"
+        inputMode="numeric"
         spellCheck={false}
-        maxLength={8}
+        maxLength={LIMITS.pairingCodeLength + 1}
         value={code}
-        onChange={(event) => setCode(event.target.value.toUpperCase())}
+        onChange={(event) => setCode(event.target.value.replace(/ /g, ''))}
         disabled={busy}
         aria-describedby="pair-help"
         required
       />
       <p id="pair-help" className="muted">
-        Enter the eight-character code shown in the extension.
+        Enter the six-digit code shown in the extension.
       </p>
       <label className="consent">
         <input

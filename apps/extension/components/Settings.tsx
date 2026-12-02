@@ -1,13 +1,20 @@
+import type { ReactNode } from 'react';
 import { SERVER_URL } from '../lib/api';
-export function Settings({ enabled }: { enabled: boolean }) {
+export function Settings({ enabled, children }: { enabled: boolean; children: ReactNode }) {
   return (
-    <details>
-      <summary>Connection details</summary>
-      <p>Local server: {SERVER_URL}</p>
-      <p>
-        {enabled ? 'Authorized media integration enabled.' : 'Media is disabled for this build.'}
-      </p>
-      <p>Credentials are temporary. No microphone or continuous video recording.</p>
-    </details>
+    <section className="stack" aria-label="Settings">
+      <h2>Settings</h2>
+      {children}
+      <div className="settings-detail muted">
+        <p>
+          Server <code>{SERVER_URL}</code>
+        </p>
+        <p>
+          {enabled
+            ? 'Media available for authorized sessions.'
+            : 'Media is disabled in this build.'}
+        </p>
+      </div>
+    </section>
   );
 }

@@ -1,12 +1,18 @@
-import type { ServerEvent } from '@shadow-mind/shared';
+import { LIMITS } from '@shadow-mind/shared';
+import type { CaptureSource, ServerEvent } from '@shadow-mind/shared';
 import { createSession } from '../lib/api';
 import { RealtimeClient } from '../lib/websocket';
 import { CaptureManager } from '../capture/capture-manager';
 import { captureFrame } from '../capture/frame-capture';
 import { normalizeCaption } from '../captions/caption-adapter';
+import { CaptionUpdates } from '../captions/visible-captions';
+import type { CaptionLine } from '../captions/visible-captions';
 import { initialStatus, mayCapture } from './session-state';
 import type { SessionStatus } from './session-state';
-import type { WorkerCommand } from '../lib/messaging';
+import type { MeetingDocument, WorkerCommand } from '../lib/messaging';
+
+const audioBackpressureNotice =
+  'The server skipped an audio segment because transcription was busy.';
 
 function captureFailure(error: unknown): string {
   switch (error instanceof Error ? error.message : '') {
@@ -24,6 +30,7 @@ function captureFailure(error: unknown): string {
 export class SessionManager {
   #state: SessionStatus;
   #token: string | null = null;
+  #meeting: MeetingDocument | null = null;
   #audio = new CaptureManager();
   #client = new RealtimeClient(
     (event) => this.#receive(event),
@@ -34,21 +41,32 @@ export class SessionManager {
   #epoch = 0;
   #busy = false;
   #ending = false;
+  #publishedActivity = 0;
   #intentId: string | null = null;
+  #captionTimer: ReturnType<typeof setTimeout> | undefined;
+  #captionController: AbortController | null = null;
+  #reconnectTimer: ReturnType<typeof setTimeout> | undefined;
+  #reconnectAttempts = 0;
+  #indicator: Promise<boolean | void> = Promise.resolve();
   constructor(
     private readonly mediaEnabled: boolean,
-    private readonly changed: (status: SessionStatus) => void,
+    private readonly changed: (status: SessionStatus) => void | Promise<boolean>,
+    private readonly readCaption?: (meeting: MeetingDocument) => Promise<CaptionLine[]>,
+    private readonly confirmMeeting?: (meeting: MeetingDocument) => Promise<boolean>,
   ) {
     this.#state = initialStatus(mediaEnabled);
   }
   get status(): SessionStatus {
     const status = { ...this.#state };
-    if (status.pairingExpiresAt !== null && Date.now() >= status.pairingExpiresAt)
+    if (
+      status.phase !== 'ready' ||
+      (status.pairingExpiresAt !== null && Date.now() >= status.pairingExpiresAt)
+    )
       status.pairingCode = null;
     return status;
   }
   #publish(): void {
-    this.changed(this.status);
+    this.#indicator = Promise.resolve(this.changed(this.status)).catch(() => false);
   }
   #patch(patch: Partial<SessionStatus>): void {
     this.#state = { ...this.#state, ...patch };
@@ -60,12 +78,103 @@ export class SessionManager {
     this.#operation?.abort();
     this.#operation = null;
     this.#audio.stop();
-    if (this.#state.capture !== 'idle') this.#patch({ capture: 'paused' });
+    this.#stopCaptions();
+    if (this.#state.capture !== 'idle' || this.#state.liveArmed)
+      this.#patch({
+        capture: 'paused',
+        liveArmed: false,
+        audioLevels: [],
+        activityAt: undefined,
+        inputSince: undefined,
+      });
+  }
+  #stopCaptions(): void {
+    this.#captionController?.abort();
+    this.#captionController = null;
+    clearTimeout(this.#captionTimer);
+    this.#captionTimer = undefined;
+    if (this.#state.captionsActive) this.#patch({ captionsActive: false });
+  }
+  #startCaptions(meeting: MeetingDocument): void {
+    const read = this.readCaption;
+    if (
+      !read ||
+      !mayCapture(this.#state, Date.now()) ||
+      !this.#sameMeeting(meeting) ||
+      !this.#client.ready ||
+      this.#captionController
+    )
+      throw new Error('Live captions unavailable');
+    const controller = new AbortController();
+    this.#captionController = controller;
+    const updates = new CaptionUpdates();
+    const pending = new Map<string, ReturnType<CaptionUpdates['update']>[number]>();
+    controller.signal.addEventListener('abort', () => pending.clear(), { once: true });
+    let sending = false;
+    let baseline: Map<number, string> | undefined;
+    const fail = () => {
+      if (!controller.signal.aborted) {
+        void this.#pause('Live captions stopped. Check the meeting tab before resuming.');
+      }
+    };
+    const send = async () => {
+      if (sending) return;
+      sending = true;
+      try {
+        for (const [key, update] of [...pending].slice(0, 4)) {
+          pending.delete(key);
+          controller.signal.throwIfAborted();
+          const reply = await this.#client.request({
+            type: 'input.caption',
+            automatic: true,
+            ...update,
+          });
+          if (reply.type !== 'ack') throw new Error('Caption rejected');
+          if (!controller.signal.aborted) this.#patch({ activityAt: Date.now() });
+        }
+      } catch {
+        fail();
+      } finally {
+        sending = false;
+      }
+    };
+    const poll = async () => {
+      try {
+        const lines = await read(meeting);
+        controller.signal.throwIfAborted();
+        baseline ??= new Map(lines.map(({ key, text }) => [key, text]));
+        const freshLines = lines.flatMap((line) => {
+          const original = baseline?.get(line.key);
+          if (!original) return [line];
+          if (line.text === original) return [];
+          if (!line.text.startsWith(`${original} `)) return [line];
+          return [{ ...line, text: line.text.slice(original.length).trimStart() }];
+        });
+        for (const update of updates.update(freshLines, Date.now())) {
+          if (!update.final) continue;
+          if (!pending.has(update.utteranceId) && pending.size >= 32)
+            throw new Error('Caption queue full');
+          pending.set(update.utteranceId, update);
+        }
+        void send();
+        if (!controller.signal.aborted) this.#captionTimer = setTimeout(() => void poll(), 300);
+      } catch {
+        fail();
+      }
+    };
+    this.#patch({ captionsActive: true, notice: '' });
+    void this.#indicator.then((shown) => {
+      if (shown === false) fail();
+      else if (!controller.signal.aborted) void poll();
+    });
   }
   #reset(notice = ''): void {
     this.#stopLocal();
+    this.#clearReconnect();
+    this.#reconnectAttempts = 0;
     this.#client.close();
     this.#token = null;
+    this.#meeting = null;
     if (this.#expiry !== undefined) clearTimeout(this.#expiry);
     this.#expiry = undefined;
     this.#state = { ...initialStatus(this.mediaEnabled), notice };
@@ -74,15 +183,49 @@ export class SessionManager {
   #lost(): void {
     this.#stopLocal();
     if (this.#ending) return;
-    const lost = 'Connection lost. Capture stopped. Reconnect explicitly.';
+    const lost = 'Connection lost. Capture stopped.';
     this.#patch({
       phase: this.#token ? 'disconnected' : 'idle',
-      notice: this.#state.notice ? `${this.#state.notice} ${lost}` : lost,
+      viewerMode: undefined,
+      notice: this.#state.cleanupPending
+        ? 'Capture stopped. Waiting to confirm server cleanup.'
+        : lost,
     });
+    this.#scheduleReconnect();
+  }
+  #clearReconnect(): void {
+    clearTimeout(this.#reconnectTimer);
+    this.#reconnectTimer = undefined;
+  }
+  #scheduleReconnect(): void {
+    if (this.#reconnectTimer || !this.#token || this.#state.phase !== 'disconnected') return;
+    const delay = LIMITS.reconnectDelaysMs[this.#reconnectAttempts];
+    if (
+      delay === undefined ||
+      !this.#state.expiresAt ||
+      Date.now() + delay >= this.#state.expiresAt
+    )
+      return;
+    this.#reconnectTimer = setTimeout(() => {
+      this.#reconnectTimer = undefined;
+      this.#reconnectAttempts++;
+      void this.execute({ type: 'reconnect' })
+        .catch(() => {})
+        .finally(() => this.#scheduleReconnect());
+    }, delay);
   }
   #receive(event: ServerEvent): void {
-    if (event.type === 'pairing.status' && event.paired && !this.#state.viewerPaired) {
-      this.#patch({ viewerPaired: true, pairingCode: null, pairingExpiresAt: null });
+    if (event.type === 'live.status') {
+      if (this.#state.liveArmed !== event.armed) this.#patch({ liveArmed: event.armed });
+      return;
+    }
+    if (event.type === 'pairing.status') {
+      if (!event.mode && this.#state.viewerMode) this.#stopLocal();
+      this.#patch({
+        viewerPaired: event.paired,
+        viewerMode: event.mode,
+        ...(event.paired && { pairingCode: null, pairingExpiresAt: null }),
+      });
       return;
     }
     if (event.type === 'auth.ok') {
@@ -98,9 +241,23 @@ export class SessionManager {
     if (
       event.type === 'error' &&
       !event.requestId &&
+      event.error.code === 'BACKPRESSURE' &&
+      this.#state.capture === 'active'
+    ) {
+      this.#showAudioBackpressure();
+      return;
+    }
+    if (
+      event.type === 'error' &&
+      !event.requestId &&
       this.#state.capture === 'active' &&
       (event.error.code === 'RATE_LIMITED' || event.error.code === 'PROVIDER_UNAVAILABLE')
     ) {
+      if (event.source === 'remote_audio' && event.error.retryable) {
+        const notice = 'Transcription missed an audio segment. Capture is still active.';
+        if (this.#state.notice !== notice) this.#patch({ notice });
+        return;
+      }
       void this.#pause(captureFailure(new Error(event.error.code)));
       return;
     }
@@ -111,12 +268,19 @@ export class SessionManager {
     }
     // Transcript and answer contents are never retained by the capture client.
   }
-  async #create(tabId: number): Promise<void> {
+  #sameMeeting({ tabId, url, documentId }: MeetingDocument): boolean {
+    return (
+      this.#meeting?.tabId === tabId &&
+      this.#meeting.url === url &&
+      this.#meeting.documentId === documentId
+    );
+  }
+  async #create(): Promise<void> {
     if (this.#state.phase !== 'idle') throw new Error('End the current session first');
     const epoch = ++this.#epoch;
     const controller = new AbortController();
     this.#operation = controller;
-    this.#patch({ phase: 'connecting', tabId, notice: '' });
+    this.#patch({ phase: 'connecting', notice: '' });
     const timer = setTimeout(() => controller.abort(), 5000);
     try {
       const result = await createSession(controller.signal);
@@ -154,12 +318,18 @@ export class SessionManager {
       Date.now() >= this.#state.expiresAt
     )
       throw new Error('Session unavailable');
+    this.#clearReconnect();
     const epoch = ++this.#epoch;
     const token = this.#token;
     this.#patch({ phase: 'connecting', notice: '' });
     try {
       await this.#client.connect(token);
       if (epoch !== this.#epoch) throw new Error('Cancelled');
+      this.#reconnectAttempts = 0;
+      if (this.#state.cleanupPending) {
+        await this.#end();
+        return;
+      }
       this.#patch({ phase: 'ready' });
       void this.#watchPairing(token);
     } catch (error) {
@@ -202,43 +372,126 @@ export class SessionManager {
   async #end(): Promise<void> {
     if (this.#ending) return;
     this.#ending = true;
+    this.#clearReconnect();
     this.#stopLocal();
     try {
-      if (this.#client.ready) await this.#client.request({ type: 'session.end' });
+      if (this.#client.ready) {
+        await this.#client.request({ type: 'session.end' });
+        this.#reset('Session ended.');
+      } else if (!this.#token) {
+        this.#reset('Disconnected.');
+      } else {
+        this.#pendingCleanup();
+      }
+    } catch {
+      if (this.#token) this.#pendingCleanup();
     } finally {
-      this.#reset('Session closed locally.');
       this.#ending = false;
+      if (this.#state.cleanupPending) this.#scheduleReconnect();
     }
+  }
+  #pendingCleanup(): void {
+    this.#client.close();
+    this.#patch({
+      phase: 'disconnected',
+      cleanupPending: true,
+      notice: 'Capture stopped. Waiting to confirm server cleanup.',
+    });
+  }
+  async #renew(): Promise<void> {
+    if (this.#state.phase !== 'ready' || !this.#client.ready || this.#state.capture === 'active')
+      throw new Error('Pause capture before reconnecting the companion');
+    const epoch = this.#epoch;
+    const reply = await this.#client.request({ type: 'pairing.renew' });
+    if (epoch !== this.#epoch || reply.type !== 'pairing.issued')
+      throw new Error('Pairing cancelled');
+    this.#patch({
+      viewerPaired: false,
+      viewerMode: undefined,
+      pairingCode: reply.pairingCode,
+      pairingExpiresAt: reply.pairingExpiresAt,
+      notice: '',
+    });
   }
   #canActivate(): boolean {
     return (
       mayCapture(this.#state, Date.now()) && this.#client.ready && this.#state.capture !== 'active'
     );
   }
-  async #activate(tabId: number, intentId: string): Promise<number> {
+  async #activate(tabId: number, intentId: string, source: CaptureSource): Promise<number> {
     if (!this.#canActivate() || this.#state.tabId !== tabId || this.#intentId !== intentId)
       throw new Error('Capture unavailable');
     this.#intentId = null;
     const epoch = ++this.#epoch;
     try {
-      const reply = await this.#client.request({ type: 'capture.state', state: 'active' });
+      const mode = this.#state.viewerMode;
+      if (!mode) throw new Error('Connect the companion first');
+      if (mode === 'live' && source !== 'frame') {
+        const live = await this.#client.request({ type: 'live.enable', authorizedUse: true });
+        if (live.type !== 'ack') throw new Error('Live Answers unavailable');
+        this.#checkCaptureEpoch(epoch);
+        this.#patch({ liveArmed: true });
+      }
+      const reply = await this.#client.request({
+        type: 'capture.state',
+        state: 'active',
+        source,
+        authorizedUse: true,
+      });
       if (reply.type !== 'ack') throw new Error('Activation rejected');
+      this.#checkCaptureEpoch(epoch);
+      this.#patch({
+        capture: 'active',
+        source,
+        inputSince: undefined,
+        activityAt: undefined,
+        audioLevels: [],
+        notice: '',
+      });
+      if ((await this.#indicator) === false) throw new Error('Capture indicator unavailable');
       this.#checkCaptureEpoch(epoch);
     } catch (error) {
       if (epoch === this.#epoch) await this.#pause(captureFailure(error));
       throw new Error('Activation cancelled');
     }
-    this.#patch({ capture: 'active', notice: '' });
     return epoch;
+  }
+  #inputReady(epoch: number): void {
+    this.#checkCaptureEpoch(epoch);
+    const now = Date.now();
+    const source = this.#state.source;
+    if (source === 'captions' || source === 'tab_audio')
+      this.#patch({ inputSince: now, startedAt: this.#state.startedAt ?? now, lastInput: source });
   }
   #checkCaptureEpoch(epoch: number): void {
     if (epoch !== this.#epoch || !mayCapture(this.#state, Date.now()))
       throw new Error('Capture stopped');
   }
+  async #checkMediaDocument(epoch: number): Promise<void> {
+    const meeting = this.#meeting;
+    if (!meeting || (this.confirmMeeting && !(await this.confirmMeeting(meeting))))
+      throw new Error('Meeting changed');
+    this.#checkCaptureEpoch(epoch);
+  }
+  #showAudioBackpressure(): void {
+    if (this.#state.notice !== audioBackpressureNotice)
+      this.#patch({ notice: audioBackpressureNotice });
+  }
   async #submit(command: Parameters<RealtimeClient['request']>[0], epoch: number): Promise<void> {
     this.#checkCaptureEpoch(epoch);
     if (this.#state.capture !== 'active') throw new Error('Capture stopped');
-    if ((await this.#client.request(command)).type !== 'ack') throw new Error('Input rejected');
+    try {
+      if ((await this.#client.request(command)).type !== 'ack') throw new Error('Input rejected');
+    } catch (error) {
+      if (
+        command.type !== 'input.audio' ||
+        !(error instanceof Error) ||
+        error.message !== 'BACKPRESSURE'
+      )
+        throw error;
+      this.#checkCaptureEpoch(epoch);
+      this.#showAudioBackpressure();
+    }
   }
   async execute(command: WorkerCommand): Promise<SessionStatus> {
     if (command.type === 'status') return this.status;
@@ -256,30 +509,71 @@ export class SessionManager {
     }
     if (this.#busy || this.#ending) throw new Error('Another operation is running');
     if (command.type === 'prepare-capture') {
-      if (!this.#canActivate()) throw new Error('Capture unavailable');
+      if (
+        !this.#state.viewerMode ||
+        !this.#state.mediaEnabled ||
+        this.#state.phase !== 'ready' ||
+        this.#state.cleanupPending ||
+        this.#state.capture === 'active' ||
+        !this.#client.ready
+      )
+        throw new Error('Capture unavailable');
+      if (this.#meeting && !this.#sameMeeting(command)) throw new Error('Meeting changed');
+      this.#meeting = { tabId: command.tabId, url: command.url, documentId: command.documentId };
+      this.#patch({ tabId: command.tabId });
       this.#intentId = command.intentId;
       return this.status;
     }
     this.#busy = true;
     try {
       switch (command.type) {
+        case 'start-captions': {
+          const epoch = await this.#activate(command.tabId, command.intentId, 'captions');
+          try {
+            await this.#checkMediaDocument(epoch);
+            if (!this.#meeting) throw new Error('Meeting unavailable');
+            this.#startCaptions(this.#meeting);
+            this.#inputReady(epoch);
+          } catch (error) {
+            if (epoch === this.#epoch) await this.#pause(captureFailure(error));
+            throw error;
+          }
+          break;
+        }
         case 'create':
-          await this.#create(command.tabId);
+          await this.#create();
+          break;
+        case 'renew':
+          await this.#renew();
           break;
         case 'reconnect':
           await this.#reconnect();
           break;
         case 'start': {
-          const epoch = await this.#activate(command.tabId, command.intentId);
+          const epoch = await this.#activate(command.tabId, command.intentId, 'tab_audio');
           try {
-            this.#checkCaptureEpoch(epoch);
+            await this.#checkMediaDocument(epoch);
             await this.#audio.start(
               command.streamId,
-              (chunk) => this.#submit({ type: 'input.audio', chunk }, epoch),
+              async (chunk) => {
+                if (chunk.sequence === 0) await this.#checkMediaDocument(epoch);
+                await this.#submit({ type: 'input.audio', chunk }, epoch);
+              },
               (error) => {
                 if (epoch === this.#epoch) void this.#pause(captureFailure(error));
               },
+              (levels) => {
+                const now = Date.now();
+                if (epoch === this.#epoch && now - this.#publishedActivity >= 250) {
+                  this.#publishedActivity = now;
+                  this.#patch({
+                    audioLevels: levels,
+                    ...(levels.some((level) => level > 0) && { activityAt: now }),
+                  });
+                }
+              },
             );
+            this.#inputReady(epoch);
           } catch (error) {
             if (epoch === this.#epoch) await this.#pause(captureFailure(error));
             throw new Error('Audio unavailable');
@@ -288,14 +582,20 @@ export class SessionManager {
         }
         case 'frame':
         case 'caption': {
-          const epoch = await this.#activate(command.tabId, command.intentId);
+          const epoch = await this.#activate(
+            command.tabId,
+            command.intentId,
+            command.type === 'frame' ? 'frame' : 'selection',
+          );
           this.#checkCaptureEpoch(epoch);
           const controller = new AbortController();
           this.#operation = controller;
           let notice: string | undefined;
           try {
             if (command.type === 'frame') {
+              await this.#checkMediaDocument(epoch);
               const frame = await captureFrame(command.streamId, controller.signal);
+              await this.#checkMediaDocument(epoch);
               await this.#submit({ type: 'input.frame', frame }, epoch);
             } else {
               const text = normalizeCaption(command.text);

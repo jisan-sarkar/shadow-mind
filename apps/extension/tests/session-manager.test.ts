@@ -1,6 +1,9 @@
+import { PROTOCOL_VERSION } from '@shadow-mind/shared';
 import type { CaptureState, ServerEvent } from '@shadow-mind/shared';
 import { describe, expect, it, vi } from 'vitest';
 import { SessionManager } from '../session/session-manager';
+import { CaptureManager } from '../capture/capture-manager';
+import type { SessionStatus } from '../session/session-state';
 
 const transport = vi.hoisted(() => ({
   receive: vi.fn<(event: ServerEvent) => void>(),
@@ -9,6 +12,11 @@ const transport = vi.hoisted(() => ({
   request: vi.fn(),
   connectionError: null as Error | null,
 }));
+const meeting = {
+  tabId: 1,
+  url: 'https://meet.google.com/abc-defg-hij',
+  documentId: 'synthetic-document',
+};
 const media = vi.hoisted(() => ({ open: vi.fn(), frame: vi.fn() }));
 vi.mock('../capture/tab-capture', async (original) => ({
   ...(await original<typeof import('../capture/tab-capture')>()),
@@ -18,9 +26,9 @@ vi.mock('../capture/frame-capture', () => ({ captureFrame: media.frame }));
 vi.mock('../lib/api', () => ({
   createSession: async () => ({
     token: 'fixture-token',
-    pairingCode: 'FIXTURE2',
+    pairingCode: '012345',
     pairingExpiresAt: Date.now() + 60_000,
-    expiresAt: Date.now() + 60_000,
+    expiresAt: Date.now() + 120_000,
   }),
 }));
 vi.mock('../lib/websocket', () => ({
@@ -37,7 +45,7 @@ vi.mock('../lib/websocket', () => ({
       if (transport.connectionError) throw transport.connectionError;
       transport.receive({
         type: 'auth.ok',
-        version: 1,
+        version: PROTOCOL_VERSION,
         requestId: crypto.randomUUID(),
         role: 'capture',
         snapshot: {
@@ -56,12 +64,40 @@ vi.mock('../lib/websocket', () => ({
 }));
 
 describe('capture session status', () => {
+  it('retries after a stale capture socket has timed out', async () => {
+    vi.useFakeTimers();
+    const manager = new SessionManager(false, vi.fn());
+    transport.captureState = 'idle';
+    transport.connectionError = null;
+    try {
+      await manager.execute({ type: 'create' });
+      transport.captureState = 'paused';
+      transport.connectionError = new Error('INVALID_STATE');
+      transport.lost();
+      setTimeout(() => {
+        transport.connectionError = null;
+      }, 60_000);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(manager.status.phase).toBe('disconnected');
+      await vi.advanceTimersByTimeAsync(6_000);
+      expect(manager.status).toMatchObject({ phase: 'ready', capture: 'paused' });
+    } finally {
+      manager.dispose();
+      vi.useRealTimers();
+      transport.connectionError = null;
+    }
+  });
   it('reflects a server-confirmed pause before any local capture has started', () => {
     const changed = vi.fn();
     const manager = new SessionManager(false, changed);
     expect(manager.status.capture).toBe('idle');
 
-    transport.receive({ type: 'capture.updated', version: 1, revision: 1, state: 'paused' });
+    transport.receive({
+      type: 'capture.updated',
+      version: PROTOCOL_VERSION,
+      revision: 1,
+      state: 'paused',
+    });
 
     expect(manager.status.capture).toBe('paused');
     expect(changed).toHaveBeenLastCalledWith(expect.objectContaining({ capture: 'paused' }));
@@ -71,7 +107,12 @@ describe('capture session status', () => {
     const changed = vi.fn();
     const manager = new SessionManager(false, changed);
 
-    transport.receive({ type: 'capture.updated', version: 1, revision: 1, state: 'active' });
+    transport.receive({
+      type: 'capture.updated',
+      version: PROTOCOL_VERSION,
+      revision: 1,
+      state: 'active',
+    });
 
     expect(manager.status.capture).toBe('idle');
     expect(changed).not.toHaveBeenCalled();
@@ -85,7 +126,7 @@ describe('capture session status', () => {
     const manager = new SessionManager(false, vi.fn());
     transport.captureState = 'idle';
     try {
-      await manager.execute({ type: 'create', tabId: 1 });
+      await manager.execute({ type: 'create' });
       transport.lost();
       expect(manager.status.phase).toBe('disconnected');
 
@@ -101,17 +142,96 @@ describe('capture session status', () => {
 });
 
 describe('explicit capture operations', () => {
-  async function setupCapture() {
+  async function setupCapture(
+    changed: (status: SessionStatus) => void | Promise<boolean> = vi.fn(),
+    confirmMeeting?: () => Promise<boolean>,
+  ) {
     transport.captureState = 'idle';
     transport.connectionError = null;
     transport.request.mockReset().mockResolvedValue({ type: 'ack' });
     media.open.mockReset();
     media.frame.mockReset();
-    const manager = new SessionManager(true, vi.fn());
-    await manager.execute({ type: 'create', tabId: 1 });
-    await manager.execute({ type: 'prepare-capture', intentId: 'first' });
+    const manager = new SessionManager(true, changed, undefined, confirmMeeting);
+    await manager.execute({ type: 'create' });
+    transport.receive({
+      type: 'pairing.status',
+      version: PROTOCOL_VERSION,
+      paired: true,
+      mode: 'manual',
+    });
+    await manager.execute({ type: 'prepare-capture', ...meeting, intentId: 'first' });
     return manager;
   }
+
+  it.each(['badge', 'document'])('opens no media when the %s check fails', async (failure) => {
+    const changed = async (status: SessionStatus) =>
+      !(failure === 'badge' && status.capture === 'active');
+    const manager = await setupCapture(changed, async () => failure !== 'document');
+    try {
+      await expect(
+        manager.execute({ type: 'start', tabId: 1, intentId: 'first', streamId: 'fixture' }),
+      ).rejects.toThrow();
+      expect(media.open).not.toHaveBeenCalled();
+      expect(manager.status.capture).toBe('paused');
+    } finally {
+      manager.dispose();
+    }
+  });
+
+  it('keeps authorized audio capture active when a segment is rejected or expires', async () => {
+    const manager = await setupCapture();
+    const mediaStart = vi
+      .spyOn(CaptureManager.prototype, 'start')
+      .mockImplementationOnce(async (_id, submit) => {
+        const chunk = {
+          format: 'pcm_s16le',
+          sampleRate: 16000,
+          channels: 1,
+          sequence: 0,
+          data: 'AAA=',
+        } as const;
+        await submit(chunk);
+        await submit({ ...chunk, sequence: 1 });
+      });
+    try {
+      transport.request
+        .mockResolvedValueOnce({ type: 'ack' })
+        .mockRejectedValueOnce(new Error('BACKPRESSURE'))
+        .mockResolvedValueOnce({ type: 'ack' });
+      await expect(
+        manager.execute({ type: 'start', tabId: 1, intentId: 'first', streamId: 'fixture' }),
+      ).resolves.toMatchObject({
+        capture: 'active',
+        notice: expect.stringContaining('skipped an audio segment'),
+      });
+      expect(
+        transport.request.mock.calls.filter(([event]) => event.type === 'input.audio'),
+      ).toHaveLength(2);
+      transport.receive({
+        type: 'error',
+        version: PROTOCOL_VERSION,
+        error: { code: 'BACKPRESSURE', retryable: true },
+      });
+      expect(manager.status.capture).toBe('active');
+      transport.receive({
+        type: 'error',
+        version: PROTOCOL_VERSION,
+        source: 'remote_audio',
+        error: { code: 'RATE_LIMITED', retryable: true },
+      });
+      expect(manager.status).toMatchObject({
+        capture: 'active',
+        notice: expect.stringContaining('Transcription missed'),
+      });
+      expect(transport.request).not.toHaveBeenCalledWith({
+        type: 'capture.state',
+        state: 'paused',
+      });
+    } finally {
+      manager.dispose();
+      mediaStart.mockRestore();
+    }
+  });
 
   it.each([{ type: 'pause' }, { type: 'end' }, { type: 'tab-gone', tabId: 1 }] as const)(
     'rejects a delayed preflight after $type',
@@ -157,7 +277,13 @@ describe('explicit capture operations', () => {
       await expect(
         manager.execute({ type: 'caption', tabId: 1, intentId: 'first', text: 'Stale fixture' }),
       ).rejects.toThrow('Capture unavailable');
-      await manager.execute({ type: 'prepare-capture', intentId: 'second' });
+      transport.receive({
+        type: 'pairing.status',
+        version: PROTOCOL_VERSION,
+        paired: true,
+        mode: 'manual',
+      });
+      await manager.execute({ type: 'prepare-capture', ...meeting, intentId: 'second' });
       await manager.execute({ type: 'caption', tabId: 1, intentId: 'second', text: 'New fixture' });
       expect(transport.request).toHaveBeenCalledWith(
         expect.objectContaining({ type: 'input.caption', text: 'New fixture' }),
@@ -210,7 +336,11 @@ describe('explicit capture operations', () => {
       });
       const cancelled = expect(start).rejects.toThrow();
       await vi.waitFor(() => expect(manager.status.capture).toBe('active'));
-      transport.receive({ type: 'error', version: 1, error: { code, retryable: true } });
+      transport.receive({
+        type: 'error',
+        version: PROTOCOL_VERSION,
+        error: { code, retryable: true },
+      });
       stream.reject(new Error('Cancelled'));
       await cancelled;
       expect(manager.status).toMatchObject({
@@ -234,7 +364,7 @@ describe('explicit capture operations', () => {
         notice: expect.stringContaining('Create a new authorized session'),
       });
       transport.connectionError = null;
-      await expect(manager.execute({ type: 'create', tabId: 1 })).resolves.toMatchObject({
+      await expect(manager.execute({ type: 'create' })).resolves.toMatchObject({
         phase: 'ready',
       });
     } finally {
@@ -246,7 +376,7 @@ describe('explicit capture operations', () => {
     vi.useFakeTimers();
     const manager = await setupCapture();
     try {
-      await vi.advanceTimersByTimeAsync(60_000);
+      await vi.advanceTimersByTimeAsync(120_000);
       expect(manager.status).toMatchObject({ phase: 'idle', notice: 'Session expired.' });
       await expect(
         manager.execute({ type: 'start', tabId: 1, intentId: 'first', streamId: 'fixture' }),

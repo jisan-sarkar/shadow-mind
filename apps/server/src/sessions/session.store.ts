@@ -7,6 +7,7 @@ export type SessionRecord = {
   captureDigest: string | null;
   viewerDigest: string | null;
   pairing: { digest: string; expiresAt: number } | null;
+  ownerAuthDeadline: number | null;
 };
 
 type Credential = { sessionId: string; role: Role };
@@ -17,6 +18,7 @@ export class SessionStore {
   readonly #sessions = new Map<string, SessionRecord>();
   readonly #credentials = new Map<string, Credential>();
   readonly #pairing = new Map<string, string>();
+  readonly #retiredPairing = new Map<string, number>();
 
   constructor(private readonly capacity = 100) {
     if (!Number.isSafeInteger(capacity) || capacity < 1)
@@ -33,6 +35,15 @@ export class SessionStore {
 
   hasPairing(digest: string): boolean {
     return this.#pairing.has(digest);
+  }
+
+  canIssuePairing(digest: string): boolean {
+    return !this.#pairing.has(digest) && !this.#retiredPairing.has(digest);
+  }
+
+  #retirePairing(pairing: NonNullable<SessionRecord['pairing']>): void {
+    this.#pairing.delete(pairing.digest);
+    this.#retiredPairing.set(pairing.digest, pairing.expiresAt);
   }
 
   hasViewer(id: string): boolean {
@@ -54,7 +65,7 @@ export class SessionStore {
         : this.hasCredential(captureDigest) ||
           viewerDigest !== null ||
           pairing === null ||
-          this.hasPairing(pairing.digest))
+          !this.canIssuePairing(pairing.digest))
     ) {
       throw new AppError('INTERNAL_ERROR');
     }
@@ -69,32 +80,38 @@ export class SessionStore {
   resolve(digest: string, now: number): Credential | null {
     const credential = this.#credentials.get(digest);
     if (!credential) return null;
-    const record = this.#sessions.get(credential.sessionId);
+    const record = this.#current(credential.sessionId, now);
     if (!record) return null;
-    if (record.snapshot.expiresAt <= now) {
-      this.remove(credential.sessionId);
-      return null;
-    }
+    if (credential.role === 'capture' || record.captureDigest === null)
+      record.ownerAuthDeadline = null;
     return { ...credential };
   }
 
-  snapshot(id: string, now: number): SessionSnapshot | null {
+  #current(id: string, now: number): SessionRecord | undefined {
     const record = this.#sessions.get(id);
-    if (!record) return null;
-    if (record.snapshot.expiresAt <= now) {
+    if (
+      record &&
+      (record.snapshot.expiresAt <= now ||
+        (record.ownerAuthDeadline !== null && record.ownerAuthDeadline <= now))
+    ) {
       this.remove(id);
-      return null;
+      return undefined;
     }
-    return structuredClone(record.snapshot);
+    return record;
+  }
+
+  captureState(id: string, now: number): CaptureState | null {
+    return this.#current(id, now)?.snapshot.captureState ?? null;
+  }
+
+  snapshot(id: string, now: number): SessionSnapshot | null {
+    const record = this.#current(id, now);
+    return record ? structuredClone(record.snapshot) : null;
   }
 
   updateCaptureState(id: string, state: CaptureState, now: number): SessionSnapshot | null {
-    const record = this.#sessions.get(id);
+    const record = this.#current(id, now);
     if (!record) return null;
-    if (record.snapshot.expiresAt <= now) {
-      this.remove(id);
-      return null;
-    }
     if (record.snapshot.captureState !== state) {
       record.snapshot.captureState = state;
       record.snapshot.revision++;
@@ -108,9 +125,9 @@ export class SessionStore {
     now: number,
     apply: (snapshot: SessionSnapshot) => void,
   ): SessionSnapshot | null {
-    const record = this.#sessions.get(id);
-    const snapshot = this.snapshot(id, now);
-    if (!record || !snapshot) return null;
+    const record = this.#current(id, now);
+    if (!record) return null;
+    const snapshot = structuredClone(record.snapshot);
     apply(snapshot);
     snapshot.revision = record.snapshot.revision + 1;
     // Keep the newest answer and transcript while preserving room for the envelope.
@@ -127,23 +144,30 @@ export class SessionStore {
   consumePairing(digest: string, viewerDigest: string, now: number): SessionSnapshot | null {
     const id = this.#pairing.get(digest);
     if (!id) return null;
-    const record = this.#sessions.get(id);
+    const record = this.#current(id, now);
     if (!record || record.pairing?.digest !== digest || record.viewerDigest !== null) return null;
-    if (record.snapshot.expiresAt <= now) {
-      this.remove(id);
-      return null;
-    }
     if (record.pairing.expiresAt <= now) {
       this.#pairing.delete(digest);
       record.pairing = null;
       return null;
     }
     if (this.hasCredential(viewerDigest)) throw new AppError('INTERNAL_ERROR');
-    this.#pairing.delete(digest);
+    this.#retirePairing(record.pairing);
     record.pairing = null;
     record.viewerDigest = viewerDigest;
     this.#credentials.set(viewerDigest, { sessionId: id, role: 'viewer' });
     return structuredClone(record.snapshot);
+  }
+
+  replacePairing(id: string, pairing: NonNullable<SessionRecord['pairing']>, now: number): boolean {
+    const record = this.#current(id, now);
+    if (!record?.captureDigest) return false;
+    if (record.viewerDigest !== null) this.#credentials.delete(record.viewerDigest);
+    if (record.pairing !== null) this.#retirePairing(record.pairing);
+    record.viewerDigest = null;
+    record.pairing = pairing;
+    this.#pairing.set(pairing.digest, id);
+    return true;
   }
 
   remove(id: string): boolean {
@@ -151,7 +175,7 @@ export class SessionStore {
     if (!record) return false;
     if (record.captureDigest !== null) this.#credentials.delete(record.captureDigest);
     if (record.viewerDigest !== null) this.#credentials.delete(record.viewerDigest);
-    if (record.pairing !== null) this.#pairing.delete(record.pairing.digest);
+    if (record.pairing !== null) this.#retirePairing(record.pairing);
     record.snapshot.transcripts.length = 0;
     record.snapshot.answers.length = 0;
     this.#sessions.delete(id);
@@ -159,10 +183,12 @@ export class SessionStore {
   }
 
   sweep(now: number): void {
-    for (const [id, record] of this.#sessions) {
-      if (record.snapshot.expiresAt <= now) {
-        this.remove(id);
-      } else if (record.pairing !== null && record.pairing.expiresAt <= now) {
+    for (const [digest, expiresAt] of this.#retiredPairing) {
+      if (expiresAt <= now) this.#retiredPairing.delete(digest);
+    }
+    for (const id of this.#sessions.keys()) {
+      const record = this.#current(id, now);
+      if (record?.pairing && record.pairing.expiresAt <= now) {
         this.#pairing.delete(record.pairing.digest);
         record.pairing = null;
       }
@@ -171,5 +197,6 @@ export class SessionStore {
 
   clear(): void {
     for (const id of this.#sessions.keys()) this.remove(id);
+    this.#retiredPairing.clear();
   }
 }

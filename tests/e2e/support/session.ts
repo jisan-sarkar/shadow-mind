@@ -1,3 +1,4 @@
+import { PROTOCOL_VERSION } from '../../../packages/shared/dist/index.js';
 import { expect } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
 
@@ -11,7 +12,7 @@ type Reply = {
 // Only the synthetic backend is used. Never capture actual media in these tests.
 export async function createCapture(request: APIRequestContext): Promise<Capture> {
   const response = await request.post('/api/sessions', {
-    data: { version: 1, authorizedUse: true },
+    data: { version: PROTOCOL_VERSION, intent: 'pair' },
   });
   expect(response.status()).toBe(201);
   expect(response.headers()['cache-control']).toBe('no-store');
@@ -19,6 +20,7 @@ export async function createCapture(request: APIRequestContext): Promise<Capture
 }
 export async function pairViewer(page: Page, code: string): Promise<void> {
   await page.goto('/');
+  await page.getByLabel('Session mode').selectOption('manual');
   await page.getByLabel('Pairing code').fill(code);
   await page.getByRole('checkbox').check();
   await page.getByRole('button', { name: 'Connect session' }).click();
@@ -58,7 +60,7 @@ export async function openCapture(page: Page, token: string): Promise<Reply> {
 }
 export async function sendCapture(page: Page, command: Record<string, unknown>): Promise<Reply> {
   return page.evaluate(
-    (command) =>
+    ({ command, protocol }) =>
       new Promise<Reply>((resolve, reject) => {
         const socket = (window as Window & { syntheticCapture?: WebSocket }).syntheticCapture;
         if (!socket || socket.readyState !== WebSocket.OPEN) {
@@ -78,9 +80,9 @@ export async function sendCapture(page: Page, command: Record<string, unknown>):
           resolve(reply);
         }
         socket.addEventListener('message', receive);
-        socket.send(JSON.stringify({ ...command, version: 1, requestId }));
+        socket.send(JSON.stringify({ ...command, version: protocol, requestId }));
       }),
-    command,
+    { command, protocol: PROTOCOL_VERSION },
   );
 }
 export async function endViewer(page: Page): Promise<void> {

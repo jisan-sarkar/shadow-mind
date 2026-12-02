@@ -70,9 +70,11 @@ describe('realtime gateway', () => {
     return client;
   }
 
-  async function pair(providers?: PipelineProviders) {
-    const server = await start(providers);
-    const created = server.sessions.create(true);
+  async function pair(providers?: PipelineProviders, live = false) {
+    const server = await start(
+      providers ?? { language: null, speech: null, media: true, vision: false },
+    );
+    const created = server.sessions.create();
     const viewer = server.sessions.pair(created.pairingCode);
     const captureClient = await connect();
     const viewerClient = await connect();
@@ -84,6 +86,10 @@ describe('realtime gateway', () => {
       type: 'auth.ok',
       role: 'viewer',
     });
+    if (!live) {
+      viewerClient.send({ ...request(), type: 'viewer.ready' });
+      expect(await viewerClient.next()).toMatchObject({ type: 'ack' });
+    }
     return { server, created, viewer, captureClient, viewerClient };
   }
 
@@ -206,7 +212,13 @@ describe('realtime gateway', () => {
       role: 'viewer',
       snapshot: { sessionId, captureState: 'unavailable' },
     });
-    viewer.send({ ...request(), type: 'capture.state', state: 'active' });
+    viewer.send({
+      ...request(),
+      type: 'capture.state',
+      state: 'active',
+      source: 'captions',
+      authorizedUse: true,
+    });
     expect(await viewer.next()).toMatchObject({ type: 'error', error: { code: 'FORBIDDEN' } });
     viewer.send({
       ...request(),
@@ -306,7 +318,7 @@ describe('realtime gateway', () => {
 
   it('notifies a capture subscriber on redemption and recovers the state after reconnect', async () => {
     const server = await start();
-    const created = server.sessions.create(true);
+    const created = server.sessions.create();
     const capture = await connect();
     await capture.authenticate(created.token);
     const subscription = request();
@@ -341,7 +353,7 @@ describe('realtime gateway', () => {
     let now = Date.now();
     const sessions = new SessionService({ now: () => now });
     await start(undefined, sessions);
-    const issued = sessions.create(true);
+    const issued = sessions.create();
     const paired = sessions.pair(issued.pairingCode);
     const capture = await connect();
     const viewer = await connect();
@@ -474,16 +486,67 @@ describe('realtime gateway', () => {
 
   it('rejects viewer capture-state commands', async () => {
     const { viewerClient } = await pair();
-    viewerClient.send({ ...request(), type: 'capture.state', state: 'active' });
+    viewerClient.send({
+      ...request(),
+      type: 'capture.state',
+      state: 'active',
+      source: 'captions',
+      authorizedUse: true,
+    });
     expect(await viewerClient.next()).toMatchObject({
       type: 'error',
       error: { code: 'FORBIDDEN' },
     });
   });
 
+  it('requires consent and rejects media outside the approved source', async () => {
+    const { captureClient, viewerClient } = await pair();
+    captureClient.send({
+      ...request(),
+      type: 'capture.state',
+      state: 'active',
+      source: 'captions',
+    });
+    expect(await captureClient.next()).toMatchObject({
+      type: 'error',
+      error: { code: 'INVALID_STATE' },
+    });
+    captureClient.send({
+      ...request(),
+      type: 'capture.state',
+      state: 'active',
+      source: 'captions',
+      authorizedUse: true,
+    });
+    expect(await captureClient.next()).toMatchObject({ type: 'ack' });
+    await captureClient.next();
+    await viewerClient.next();
+    captureClient.send({
+      ...request(),
+      type: 'input.audio',
+      chunk: {
+        format: 'pcm_s16le',
+        channels: 1,
+        sampleRate: 16000,
+        sequence: 0,
+        data: 'AAA=',
+      },
+    });
+    expect(await captureClient.next()).toMatchObject({
+      type: 'error',
+      error: { code: 'INVALID_STATE' },
+    });
+  });
+
   it('broadcasts revisioned capture state and deduplicates requests', async () => {
     const { captureClient, viewerClient } = await pair();
-    const message = { ...request(), type: 'capture.state' as const, state: 'active' as const };
+    const message = {
+      ...request(),
+      type: 'capture.state' as const,
+      state: 'active' as const,
+      source: 'captions' as const,
+      authorizedUse: true as const,
+    };
     captureClient.send(message);
     expect(await captureClient.next()).toMatchObject({ type: 'ack', requestId: message.requestId });
     const update = { version, type: 'capture.updated', revision: 1, state: 'active' };
@@ -500,7 +563,13 @@ describe('realtime gateway', () => {
 
   it('pauses capture on disconnect and does not automatically resume it', async () => {
     const { created, captureClient, viewerClient } = await pair();
-    captureClient.send({ ...request(), type: 'capture.state', state: 'active' });
+    captureClient.send({
+      ...request(),
+      type: 'capture.state',
+      state: 'active',
+      source: 'captions',
+      authorizedUse: true,
+    });
     await captureClient.next();
     await captureClient.next();
     await viewerClient.next();
@@ -514,6 +583,32 @@ describe('realtime gateway', () => {
     expect(await reconnected.authenticate(created.token)).toMatchObject({
       type: 'auth.ok',
       snapshot: { revision: 2, captureState: 'paused' },
+    });
+  });
+
+  it('pauses active capture when the live viewer leaves before automatic answering is armed', async () => {
+    const { captureClient, viewerClient, viewer } = await pair(undefined, true);
+    viewerClient.send({ ...request(), type: 'live.sync' });
+    expect(await viewerClient.next()).toMatchObject({
+      type: 'live.snapshot',
+      live: { armed: false },
+    });
+    captureClient.send({
+      ...request(),
+      type: 'capture.state',
+      state: 'active',
+      source: 'captions',
+      authorizedUse: true,
+    });
+    await captureClient.next();
+    await captureClient.next();
+    await viewerClient.next();
+    viewerClient.socket.terminate();
+    expect(await captureClient.next()).toMatchObject({ type: 'capture.updated', state: 'paused' });
+    const reconnected = await connect();
+    expect(await reconnected.authenticate(viewer.token)).toMatchObject({
+      type: 'auth.ok',
+      snapshot: { captureState: 'paused' },
     });
   });
 
@@ -593,7 +688,13 @@ describe('realtime gateway', () => {
     let now = Date.now();
     vi.spyOn(Date, 'now').mockImplementation(() => now);
     const { created, captureClient, viewerClient } = await pair();
-    captureClient.send({ ...request(), type: 'capture.state', state: 'active' });
+    captureClient.send({
+      ...request(),
+      type: 'capture.state',
+      state: 'active',
+      source: 'captions',
+      authorizedUse: true,
+    });
     await captureClient.next();
     await captureClient.next();
     await viewerClient.next();

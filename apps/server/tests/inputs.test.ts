@@ -19,22 +19,227 @@ const chunk = (sequence: number, fill = 1) => ({
   sequence,
   data: Buffer.alloc(6400, fill).toString('base64'),
 });
-function setup(media = true) {
+function setup(media = true, live = false) {
   const sessions = new SessionService();
-  const id = sessions.create(true).sessionId;
+  const created = sessions.create();
+  const { sessionId: id } = sessions.authenticate(created.token);
   sessions.updateCaptureState(id, 'active');
   const language = new MockLanguageProvider();
   const speech = new MockSpeechProvider();
   const events: ServerEvent[] = [];
   const pipeline = new InputPipeline(
     sessions,
-    { language, speech, media, vision: false },
+    { language, speech, media, vision: false, live },
     (_id, event) => events.push(event),
   );
   return { sessions, id, pipeline, language, speech, events };
 }
 
 describe('bounded input handling', () => {
+  it('transcribes one queued segment in order and reports overflow', async () => {
+    const { pipeline, id, sessions, speech } = setup();
+    const first = Promise.withResolvers<string>();
+    const transcribe = vi
+      .spyOn(speech, 'transcribe')
+      .mockReturnValueOnce(first.promise)
+      .mockResolvedValueOnce('Second segment');
+    const send = (start: number, fill: number) => {
+      for (let i = start; i < start + 20; i++)
+        pipeline.handle(id, { ...envelope(), type: 'input.audio', chunk: chunk(i, fill) });
+    };
+    try {
+      send(0, 1);
+      send(20, 2);
+      expect(() => send(40, 3)).toThrow('BACKPRESSURE');
+      await vi.waitFor(() => expect(transcribe).toHaveBeenCalledOnce());
+      first.resolve('First segment');
+      await vi.waitFor(() => {
+        expect(sessions.snapshotById(id)?.transcripts.map(({ text }) => text)).toEqual([
+          'First segment',
+          'Second segment',
+        ]);
+      });
+      expect(transcribe).toHaveBeenCalledTimes(2);
+      for (const [wav] of transcribe.mock.calls) expect(wav.every((byte) => byte === 0)).toBe(true);
+    } finally {
+      first.resolve('');
+      pipeline.close();
+      sessions.close();
+    }
+  });
+
+  it('bounds the global backlog and admits queued sessions in order', async () => {
+    const { pipeline, id, sessions, speech } = setup();
+    const segments = Array.from({ length: 6 }, () => Promise.withResolvers<string>());
+    const order: number[] = [];
+    vi.spyOn(speech, 'transcribe').mockImplementation(async (wav) => {
+      order.push(wav[44]!);
+      return segments[order.length - 1]!.promise;
+    });
+    try {
+      for (const [index, session] of [
+        id,
+        ...Array.from({ length: 12 }, () => sessions.create().sessionId),
+      ].entries()) {
+        sessions.updateCaptureState(session, 'active');
+        const submit = () => {
+          for (let sequence = 0; sequence < 20; sequence++)
+            pipeline.handle(session, {
+              ...envelope(),
+              type: 'input.audio',
+              chunk: chunk(sequence, index + 1),
+            });
+        };
+        if (index === 12) expect(submit).toThrow('BACKPRESSURE');
+        else submit();
+      }
+      await vi.waitFor(() => expect(order).toEqual([1, 2, 3, 4]));
+      segments[2]!.resolve('Third segment');
+      await vi.waitFor(() => expect(order).toEqual([1, 2, 3, 4, 5]));
+      segments[0]!.resolve('First segment');
+      await vi.waitFor(() => expect(order).toEqual([1, 2, 3, 4, 5, 6]));
+    } finally {
+      pipeline.close();
+      sessions.close();
+      for (const segment of segments) segment.resolve('');
+    }
+  });
+
+  it.each(['pause', 'disconnect', 'end', 'expiry'] as const)(
+    'discards a queued audio segment on %s',
+    async (reason) => {
+      const { pipeline, id, sessions, speech, events } = setup();
+      const first = Promise.withResolvers<string>();
+      const transcribe = vi.spyOn(speech, 'transcribe').mockReturnValue(first.promise);
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      try {
+        for (let sequence = 0; sequence < 40; sequence++)
+          pipeline.handle(id, { ...envelope(), type: 'input.audio', chunk: chunk(sequence) });
+        await Promise.resolve();
+        expect(transcribe).toHaveBeenCalledOnce();
+        if (reason === 'end') pipeline.end(id);
+        else if (reason !== 'expiry') pipeline.pause(id, reason === 'disconnect');
+        await vi.advanceTimersByTimeAsync(8000);
+        first.resolve('First segment');
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(transcribe).toHaveBeenCalledOnce();
+        expect(events.filter((event) => event.type === 'error')).toEqual(
+          reason === 'expiry'
+            ? [expect.objectContaining({ error: { code: 'BACKPRESSURE', retryable: true } })]
+            : [],
+        );
+      } finally {
+        first.resolve('');
+        pipeline.close();
+        sessions.close();
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it.each([false, true])(
+    'uses audio capture time when STT finishes late (disconnected: %s)',
+    async (disconnected) => {
+      const { pipeline, id, sessions, speech, language } = setup(true, true);
+      const capturedAt = Date.now();
+      const clock = vi.spyOn(Date, 'now').mockReturnValue(capturedAt);
+      const transcribed = Promise.withResolvers<string>();
+      const transcribe = vi.spyOn(speech, 'transcribe').mockReturnValue(transcribed.promise);
+      vi.spyOn(language, 'stream').mockImplementation(async function* (request) {
+        if (!request.json) {
+          yield 'Synthetic answer.';
+          return;
+        }
+        const { transcript } = JSON.parse(request.text) as { transcript: string };
+        yield transcript.endsWith('?')
+          ? JSON.stringify({ kind: 'answer', question: transcript })
+          : '{"kind":"incomplete"}';
+      });
+      try {
+        pipeline.enableLive(id);
+        pipeline.handle(id, {
+          ...envelope(),
+          type: 'input.caption',
+          utteranceId: randomUUID(),
+          automatic: true,
+          final: true,
+          text: 'How can our distributed team measure browser Cache eviction performance',
+        });
+        for (let i = 0; i < 20; i++)
+          pipeline.handle(id, { ...envelope(), type: 'input.audio', chunk: chunk(i) });
+        await vi.waitFor(() => expect(transcribe).toHaveBeenCalledOnce(), { timeout: 1200 });
+        clock.mockReturnValue(capturedAt + 6_000);
+        if (disconnected) pipeline.pause(id, true);
+        transcribed.resolve(
+          'can our distributed team measure browser cache eviction performance quickly?',
+        );
+        if (disconnected) {
+          await new Promise<void>((resolve) => queueMicrotask(resolve));
+          expect(sessions.snapshotById(id)?.transcripts).toHaveLength(1);
+          expect(pipeline.live.snapshot(id).cards).toEqual([]);
+        } else {
+          await vi.waitFor(() =>
+            expect(pipeline.live.snapshot(id).cards).toMatchObject([
+              {
+                question:
+                  'How can our distributed team measure browser Cache eviction performance quickly?',
+                status: 'completed',
+              },
+            ]),
+          );
+          expect(sessions.snapshotById(id)?.transcripts).toHaveLength(2);
+        }
+      } finally {
+        pipeline.close();
+        sessions.close();
+        clock.mockRestore();
+      }
+    },
+  );
+
+  it('keeps caption wording for covered text and still transcribes other segments', async () => {
+    const { pipeline, id, sessions, speech } = setup(true, true);
+    try {
+      const caption = {
+        ...envelope(),
+        type: 'input.caption' as const,
+        utteranceId: randomUUID(),
+        automatic: true as const,
+        final: true,
+        text: 'How would you measure end to end latency?',
+      };
+      const transcribe = vi.spyOn(speech, 'transcribe').mockResolvedValueOnce(caption.text);
+      pipeline.enableLive(id);
+      pipeline.handle(id, caption);
+      for (let i = 0; i < 20; i++)
+        pipeline.handle(id, { ...envelope(), type: 'input.audio', chunk: chunk(i) });
+      await vi.waitFor(() => expect(transcribe).toHaveBeenCalledOnce());
+      expect(sessions.snapshotById(id)?.transcripts).toMatchObject([{ source: 'caption' }]);
+      for (let i = 20; i < 40; i++)
+        pipeline.handle(id, { ...envelope(), type: 'input.audio', chunk: chunk(i) });
+      await vi.waitFor(() => expect(transcribe).toHaveBeenCalledTimes(2), { timeout: 1200 });
+      expect(sessions.snapshotById(id)?.transcripts).toMatchObject([
+        { source: 'caption' },
+        { source: 'remote_audio' },
+      ]);
+      pipeline.handle(id, { ...caption, utteranceId: randomUUID(), text: 'Synthetic transcript' });
+      expect(sessions.snapshotById(id)?.transcripts).toHaveLength(2);
+      pipeline.pause(id);
+      pipeline.enableLive(id);
+      pipeline.handle(id, {
+        ...caption,
+        utteranceId: randomUUID(),
+        text: 'How would you measure the [inaudible]',
+      });
+      for (let i = 0; i < 20; i++)
+        pipeline.handle(id, { ...envelope(), type: 'input.audio', chunk: chunk(i) });
+      await vi.waitFor(() => expect(transcribe).toHaveBeenCalledTimes(3), { timeout: 1200 });
+    } finally {
+      pipeline.close();
+      sessions.close();
+    }
+  });
   it('writes a valid mono PCM WAV header', () => {
     const wav = pcmToWav(Buffer.alloc(6400));
     expect(wav.toString('ascii', 0, 4)).toBe('RIFF');
@@ -166,6 +371,7 @@ describe('bounded input handling', () => {
           type: 'error',
           version: PROTOCOL_VERSION,
           error: { code: 'RATE_LIMITED', retryable: true },
+          source: 'remote_audio',
         },
       ]),
     );

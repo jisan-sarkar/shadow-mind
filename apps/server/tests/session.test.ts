@@ -1,6 +1,7 @@
 import {
   API_PATHS,
   LIMITS,
+  PROTOCOL_VERSION,
   createSessionResponseSchema,
   pairSessionResponseSchema,
   sessionSnapshotSchema,
@@ -13,15 +14,15 @@ import { SessionService } from '../src/sessions/session.service.js';
 const testConfig = loadConfig({ NODE_ENV: 'test', LOG_LEVEL: 'silent' });
 
 describe('session lifecycle', () => {
-  it('requires explicit authorized-use acknowledgment', () => {
+  it('requires explicit authorized use for standalone practice', () => {
     const sessions = new SessionService();
-    expect(() => sessions.create(false)).toThrow('FORBIDDEN');
+    expect(() => sessions.createPractice(false)).toThrow('FORBIDDEN');
     expect(sessions.size).toBe(0);
   });
 
   it('creates an idle session and returns independent snapshots', () => {
     const sessions = new SessionService({ now: () => 1000 });
-    const capture = createSessionResponseSchema.parse(sessions.create(true));
+    const capture = createSessionResponseSchema.parse(sessions.create());
     const snapshot = sessionSnapshotSchema.parse(sessions.snapshot(capture.token));
     expect(snapshot.captureState).toBe('idle');
     expect(snapshot.revision).toBe(0);
@@ -34,7 +35,7 @@ describe('session lifecycle', () => {
   it('expires both credentials and removes state exactly at the deadline', () => {
     let now = 1000;
     const sessions = new SessionService({ now: () => now });
-    const capture = sessions.create(true);
+    const capture = sessions.create();
     const viewer = sessions.pair(capture.pairingCode);
     now = capture.expiresAt;
     expect(() => sessions.authenticate(capture.token)).toThrow('UNAUTHENTICATED');
@@ -45,31 +46,71 @@ describe('session lifecycle', () => {
   it('bounds capacity and frees expired entries before creation', () => {
     let now = 1000;
     const sessions = new SessionService({ now: () => now, capacity: 1 });
-    const capture = sessions.create(true);
-    expect(() => sessions.create(true)).toThrow('BACKPRESSURE');
+    const capture = sessions.create();
+    expect(() => sessions.create()).toThrow('BACKPRESSURE');
     now = capture.expiresAt;
-    expect(sessions.create(true).sessionId).not.toBe(capture.sessionId);
+    expect(sessions.create().sessionId).not.toBe(capture.sessionId);
     expect(sessions.size).toBe(1);
+  });
+
+  it('reclaims a session without its owner at the pairing deadline even if a viewer joined', () => {
+    let now = 1000;
+    const sessions = new SessionService({ now: () => now, capacity: 1 });
+    const capture = sessions.create();
+    const viewer = sessions.pair(capture.pairingCode);
+    expect(sessions.authenticate(viewer.token).role).toBe('viewer');
+    now = capture.pairingExpiresAt;
+    expect(() => sessions.authenticate(viewer.token)).toThrow('UNAUTHENTICATED');
+    expect(() => sessions.authenticate(capture.token)).toThrow('UNAUTHENTICATED');
+    const practice = sessions.createPractice(true);
+    expect(sessions.authenticate(practice.token).role).toBe('viewer');
+    now += LIMITS.pairingTtlMs;
+    expect(sessions.authenticate(practice.token).role).toBe('viewer');
   });
 
   it('clears sessions and prevents new operations on close', () => {
     const sessions = new SessionService();
-    sessions.create(true);
+    sessions.create();
     sessions.close();
     sessions.close();
     expect(sessions.size).toBe(0);
-    expect(() => sessions.create(true)).toThrow('BACKPRESSURE');
+    expect(() => sessions.create()).toThrow('BACKPRESSURE');
   });
 });
 
 describe('session REST routes', () => {
+  it('enforces the new numeric pairing attempt budget before redemption', async () => {
+    const app = buildApp(testConfig);
+    try {
+      const unused = app.sessions.create();
+      for (let remaining = 0; remaining < 5; remaining++) {
+        const rejected = await app.inject({
+          method: 'POST',
+          url: API_PATHS.pair,
+          payload: { version: PROTOCOL_VERSION, pairingCode: 'invalid' },
+        });
+        expect(rejected.statusCode).toBe(404);
+        expect(rejected.json().error.code).toBe('PAIRING_UNAVAILABLE');
+      }
+      const limited = await app.inject({
+        method: 'POST',
+        url: API_PATHS.pair,
+        payload: { version: PROTOCOL_VERSION, pairingCode: unused.pairingCode },
+      });
+      expect(limited.statusCode).toBe(429);
+      expect(limited.headers['retry-after']).toBeDefined();
+      expect(app.sessions.pair(unused.pairingCode).sessionId).toBe(unused.sessionId);
+    } finally {
+      await app.close();
+    }
+  });
   it('creates and pairs a session using shared response contracts without caching', async () => {
     const app = buildApp(testConfig);
     try {
       const create = await app.inject({
         method: 'POST',
         url: API_PATHS.sessions,
-        payload: { version: 1, authorizedUse: true },
+        payload: { version: PROTOCOL_VERSION, intent: 'pair' },
       });
       expect(create.statusCode).toBe(201);
       expect(create.headers['cache-control']).toBe('no-store');
@@ -77,7 +118,7 @@ describe('session REST routes', () => {
       const pair = await app.inject({
         method: 'POST',
         url: API_PATHS.pair,
-        payload: { version: 1, pairingCode: capture.pairingCode },
+        payload: { version: PROTOCOL_VERSION, pairingCode: capture.pairingCode },
       });
       expect(pair.statusCode).toBe(200);
       expect(pair.headers['cache-control']).toBe('no-store');
@@ -86,7 +127,7 @@ describe('session REST routes', () => {
       const replay = await app.inject({
         method: 'POST',
         url: API_PATHS.pair,
-        payload: { version: 1, pairingCode: capture.pairingCode },
+        payload: { version: PROTOCOL_VERSION, pairingCode: capture.pairingCode },
       });
       expect(replay.statusCode).toBe(404);
       expect(replay.json()).toEqual({ error: { code: 'PAIRING_UNAVAILABLE', retryable: false } });
@@ -110,12 +151,20 @@ describe('session REST routes', () => {
       const create = {
         method: 'POST' as const,
         url: API_PATHS.sessions,
-        payload: { version: 1, authorizedUse: true },
+        payload: { version: PROTOCOL_VERSION, intent: 'pair' },
       };
       for (const blocked of ['https://untrusted.example', 'null', 'http://127.0.0.1:9999']) {
         const response = await app.inject({ ...create, headers: { origin: blocked } });
         expect(response.statusCode).toBe(403);
         expect(response.json().error.code).toBe('FORBIDDEN');
+      }
+      // Requests denied by their browser origin must leave the admission budget available.
+      for (let count = 0; count < 10; count++) {
+        const response = await app.inject({
+          ...create,
+          headers: { origin: 'https://untrusted.example' },
+        });
+        expect(response.statusCode).toBe(403);
       }
       expect(app.sessions.size).toBe(0);
       const allowed = await app.inject({ ...create, headers: { origin: extensionOrigin } });
@@ -124,7 +173,7 @@ describe('session REST routes', () => {
       const pair = {
         method: 'POST' as const,
         url: API_PATHS.pair,
-        payload: { version: 1, pairingCode: capture.pairingCode },
+        payload: { version: PROTOCOL_VERSION, pairingCode: capture.pairingCode },
       };
       expect(
         (await app.inject({ ...pair, headers: { origin: 'https://untrusted.example' } }))
@@ -140,8 +189,8 @@ describe('session REST routes', () => {
     const app = buildApp(testConfig);
     try {
       for (const payload of [
-        { version: 1, authorizedUse: false },
-        { version: 1, authorizedUse: true, role: 'viewer' },
+        { version: PROTOCOL_VERSION, intent: 'wrong' },
+        { version: PROTOCOL_VERSION, intent: 'pair', role: 'viewer' },
       ]) {
         const result = await app.inject({ method: 'POST', url: API_PATHS.sessions, payload });
         expect(result.statusCode).toBe(400);
@@ -149,7 +198,7 @@ describe('session REST routes', () => {
       const wrongVersion = await app.inject({
         method: 'POST',
         url: API_PATHS.sessions,
-        payload: { version: 2, authorizedUse: true },
+        payload: { version: 1, intent: 'pair' },
       });
       expect(wrongVersion.json().error.code).toBe('UNSUPPORTED_VERSION');
       const plain = await app.inject({
@@ -172,14 +221,14 @@ describe('session REST routes', () => {
         const response = await app.inject({
           method: 'POST',
           url: API_PATHS.sessions,
-          payload: { version: 1 },
+          payload: { version: PROTOCOL_VERSION },
         });
         expect(response.statusCode).toBe(400);
       }
       const limited = await app.inject({
         method: 'POST',
         url: API_PATHS.sessions,
-        payload: { version: 1, authorizedUse: true },
+        payload: { version: PROTOCOL_VERSION, intent: 'pair' },
       });
       expect(limited.statusCode).toBe(429);
       expect(Number(limited.headers['retry-after'])).toBeGreaterThan(0);

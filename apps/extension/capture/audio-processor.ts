@@ -1,6 +1,22 @@
 import { LIMITS } from '@shadow-mind/shared';
 import type { AudioChunk } from '@shadow-mind/shared';
 
+export const AUDIO_LEVEL_BARS = 11;
+
+export function audioLevels(samples: Float32Array): number[] {
+  return Array.from({ length: AUDIO_LEVEL_BARS }, (_, index) => {
+    const start = Math.floor((samples.length * index) / AUDIO_LEVEL_BARS);
+    const end = Math.floor((samples.length * (index + 1)) / AUDIO_LEVEL_BARS);
+    let sum = 0;
+    for (let offset = start; offset < end; offset++) {
+      const sample = samples[offset]!;
+      if (Number.isFinite(sample)) sum += sample * sample;
+    }
+    const rms = Math.sqrt(sum / Math.max(1, end - start));
+    return rms > 0.005 ? Math.min(1, rms * 4) : 0;
+  });
+}
+
 export function pcm16(samples: Float32Array): Uint8Array {
   const bytes = new Uint8Array(samples.length * 2);
   const view = new DataView(bytes.buffer);

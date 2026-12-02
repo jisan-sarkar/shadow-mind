@@ -1,14 +1,15 @@
 import { createContext, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import { LIMITS } from '@shadow-mind/shared';
 import type { SessionSnapshot, ServerEvent, ViewerSessionResponse } from '@shadow-mind/shared';
-import type { CoachingRound, PracticeTrack } from '@shadow-mind/shared';
+import type { CoachingRound, PracticeTrack, LiveSnapshot } from '@shadow-mind/shared';
 import { createPracticeSession, pairSession } from '../lib/api';
 import { RealtimeClient } from '../lib/websocket';
 import type { ViewerCommand } from '../lib/websocket';
 import { applyUpdate } from './session.reducer';
 
 type Phase = 'idle' | 'pairing' | 'connecting' | 'ready' | 'disconnected' | 'ended';
-type Mode = 'paired' | 'practice' | 'coach';
+type Mode = 'paired' | 'practice' | 'coach' | 'live';
 type PracticeDraft = { track: PracticeTrack; answers: string[]; step: number };
 type State = {
   mode: Mode | null;
@@ -18,12 +19,14 @@ type State = {
   coachDraft: { key: string; text: string } | null;
   phase: Phase;
   snapshot: SessionSnapshot | null;
+  live: LiveSnapshot | null;
   notice: string;
   busy: boolean;
   syncing: boolean;
 };
 type Session = State & {
   pair: (code: string) => Promise<boolean>;
+  pairLive: (code: string) => Promise<boolean>;
   startPractice: (track: PracticeTrack) => Promise<boolean>;
   startCoach: (track: PracticeTrack) => Promise<boolean>;
   updateCoachDraft: (draft: NonNullable<State['coachDraft']>) => void;
@@ -42,6 +45,7 @@ const initial: State = {
   coachDraft: null,
   phase: 'idle',
   snapshot: null,
+  live: null,
   notice: '',
   busy: false,
   syncing: false,
@@ -72,6 +76,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const client = useRef<RealtimeClient | null>(null);
   const pairing = useRef<AbortController | null>(null);
   const expiry = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const reconnectTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const reconnectAttempts = useRef(0);
   const epoch = useRef(0);
   const syncTarget = useRef(0);
   const coachStarted = useRef(false);
@@ -79,6 +85,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const patch = (change: Partial<State>) => {
     current.current = { ...current.current, ...change };
     if (active.current) setState(current.current);
+  };
+  const clearReconnect = () => {
+    if (reconnectTimer.current !== null) clearTimeout(reconnectTimer.current);
+    reconnectTimer.current = null;
   };
   const release = () => {
     epoch.current++;
@@ -89,6 +99,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     credential.current = null;
     if (expiry.current !== null) clearTimeout(expiry.current);
     expiry.current = null;
+    clearReconnect();
+    reconnectAttempts.current = 0;
     syncTarget.current = 0;
     coachStarted.current = false;
   };
@@ -98,7 +110,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   };
   useEffect(() => {
     active.current = true;
+    const pageHidden = () => finish('Viewer closed. Pair again to open a session.');
+    window.addEventListener('pagehide', pageHidden);
     return () => {
+      window.removeEventListener('pagehide', pageHidden);
       active.current = false;
       release();
       current.current = initial;
@@ -113,11 +128,33 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     patch({
       phase: 'disconnected',
       snapshot: null,
+      live: null,
       coachRound: null,
       busy: false,
       syncing: false,
-      notice: 'Connection lost. Reconnect to restore the current session; nothing is replayed.',
+      notice:
+        current.current.mode === 'live'
+          ? 'Connection lost. Retrying the live viewer connection.'
+          : 'Connection lost. Reconnect to restore the current session.',
     });
+    const delay = LIMITS.reconnectDelaysMs[reconnectAttempts.current];
+    if (
+      current.current.mode !== 'live' ||
+      delay === undefined ||
+      !credential.current ||
+      Date.now() + delay >= credential.current.expiresAt
+    ) {
+      if (current.current.mode === 'live')
+        patch({ notice: 'Connection lost. Reconnect to restore the current session.' });
+      return;
+    }
+    clearReconnect();
+    reconnectTimer.current = setTimeout(() => {
+      reconnectTimer.current = null;
+      if (current.current.phase !== 'disconnected') return;
+      reconnectAttempts.current++;
+      void connect();
+    }, delay);
   };
   const updateRound = (round: CoachingRound) => {
     if (round.track !== current.current.coachTrack) return;
@@ -167,6 +204,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       updateRound(event.round);
       return;
     }
+    if (event.type === 'live.snapshot') {
+      if (
+        current.current.mode === 'live' &&
+        event.live.revision >= (current.current.live?.revision ?? 0)
+      )
+        patch({ live: event.live });
+      return;
+    }
     if (!('revision' in event)) return;
     const snapshot = current.current.snapshot;
     if (!snapshot) {
@@ -184,6 +229,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     } else if (result.kind === 'applied') patch({ snapshot: result.snapshot });
   };
   const connect = async () => {
+    clearReconnect();
     const issued = credential.current;
     if (!issued || issued.expiresAt <= Date.now()) {
       finish('Session expired.');
@@ -204,6 +250,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         finish('Session unavailable.');
         return;
       }
+      if (current.current.mode === 'live') {
+        const reply = await socket.request({ type: 'live.sync' });
+        if (client.current !== socket) return;
+        if (reply.type !== 'live.snapshot') throw new Error('Invalid live session');
+        receive(socket, reply);
+      } else if (current.current.mode === 'paired') {
+        const reply = await socket.request({ type: 'viewer.ready' });
+        if (client.current !== socket) return;
+        if (reply.type !== 'ack') throw new Error('Invalid viewer session');
+      }
       const track = current.current.coachTrack;
       if (track) {
         const reply = await socket.request({
@@ -216,6 +272,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         coachStarted.current = true;
         updateRound(reply.round);
       }
+      reconnectAttempts.current = 0;
       patch({ phase: 'ready', snapshot: event.snapshot });
       if (syncTarget.current > event.snapshot.revision) void synchronize(socket);
       else syncTarget.current = 0;
@@ -306,6 +363,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         'paired',
         (signal) => pairSession(code, signal),
         'Unable to pair. Check the code and connection. If the code was redeemed, create a new session.',
+      ),
+    pairLive: (code) =>
+      open(
+        'live',
+        (signal) => pairSession(code, signal),
+        'Unable to pair Live Answers. Check the extension pairing code and connection.',
       ),
     startPractice: (track) =>
       open(

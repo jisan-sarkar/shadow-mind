@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { useSession } from '../session/useSession';
+import { useLeaveViewer } from '../session/useLeaveViewer';
 import { SessionHeader } from '../components/SessionHeader';
 import { SessionControls } from '../components/SessionControls';
 import { ConnectionBanner } from '../components/ConnectionBanner';
@@ -22,6 +23,7 @@ export default function SessionPage() {
     main.current?.focus();
   }, []);
   const session = useSession();
+  useLeaveViewer(session.mode === 'paired' ? session.leave : null);
   const navigate = useNavigate();
   const snapshot = session.snapshot;
   const latestAnswer = snapshot?.answers.at(-1);
@@ -29,6 +31,7 @@ export default function SessionPage() {
   const generating = snapshot?.answers.some((answer) => answer.status === 'streaming') ?? false;
   if (session.mode === 'practice') return <Navigate to="/practice" replace />;
   if (session.mode === 'coach') return <Navigate to="/practice/coach" replace />;
+  if (session.mode === 'live') return <Navigate to="/live" replace />;
   if (session.phase === 'idle' || session.phase === 'ended' || session.phase === 'pairing')
     return (
       <main ref={main} className="shell" id="main-content" tabIndex={-1}>

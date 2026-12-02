@@ -7,7 +7,10 @@ import WebSocket from 'ws';
 type Command<T = ClientEvent> = T extends ClientEvent ? Omit<T, 'version' | 'requestId'> : never;
 
 export class RuntimeClient {
-  private constructor(readonly socket: WebSocket) {}
+  readonly socket: WebSocket;
+  private constructor(socket: WebSocket) {
+    this.socket = socket;
+  }
 
   static async open(base: string, origin = base): Promise<RuntimeClient> {
     const url = new URL(API_PATHS.websocket, base);

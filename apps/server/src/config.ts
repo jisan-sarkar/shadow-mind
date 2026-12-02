@@ -34,12 +34,36 @@ const envSchema = z.object({
   AI_ENABLED: z.enum(['true', 'false']).default('false'),
   AI_MEDIA_ENABLED: z.enum(['true', 'false']).default('false'),
   AI_VISION_ENABLED: z.enum(['true', 'false']).default('false'),
+  AI_LIVE_ENABLED: z.enum(['true', 'false']).default('false'),
   AI_BASE_URL: z.string().max(2048).optional(),
   AI_API_KEY: z.string().max(4096).optional(),
   AI_LLM_MODEL: z.string().trim().min(1).max(128).optional(),
   AI_STT_MODEL: z.string().trim().min(1).max(128).optional(),
+  AI_FALLBACK_BASE_URL: z.string().max(2048).optional(),
+  AI_FALLBACK_API_KEY: z.string().max(4096).optional(),
+  AI_FALLBACK_LLM_MODEL: z.string().trim().min(1).max(128).optional(),
+  AI_FALLBACK_STT_MODEL: z.string().trim().min(1).max(128).optional(),
   AI_TIMEOUT_MS: integerEnv(1000, 60000).default(30000),
 });
+
+function providerUrl(raw: string | undefined, key: string | undefined, field: string): string {
+  try {
+    if (!raw) throw new Error();
+    const url = new URL(raw);
+    if (url.username || url.password || url.search || url.hash) throw new Error();
+    if (url.protocol === 'https:') {
+      if (!key?.trim()) throw new Error();
+    } else if (
+      url.protocol !== 'http:' ||
+      !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
+    ) {
+      throw new Error();
+    }
+    return url.toString().replace(/\/+$/, '');
+  } catch {
+    throw new Error(`Invalid server configuration: ${field}`);
+  }
+}
 
 export function loadConfig(environment: NodeJS.ProcessEnv = process.env) {
   const parsed = envSchema.safeParse(environment);
@@ -63,11 +87,16 @@ export function loadConfig(environment: NodeJS.ProcessEnv = process.env) {
   const enabled = env.AI_ENABLED === 'true';
   const media = env.AI_MEDIA_ENABLED === 'true';
   const vision = env.AI_VISION_ENABLED === 'true';
+  const live = env.AI_LIVE_ENABLED === 'true';
   if ((!enabled && (media || vision)) || (vision && !media)) {
     throw new Error(
       'Invalid server configuration: AI_ENABLED, AI_MEDIA_ENABLED, AI_VISION_ENABLED',
     );
   }
+  if (live && (!enabled || !media))
+    throw new Error(
+      'Invalid server configuration: AI_LIVE_ENABLED requires AI_ENABLED and AI_MEDIA_ENABLED',
+    );
   let ai: {
     baseUrl: string;
     apiKey: string;
@@ -75,36 +104,41 @@ export function loadConfig(environment: NodeJS.ProcessEnv = process.env) {
     sttModel: string | null;
     media: boolean;
     vision: boolean;
+    live: boolean;
     timeoutMs: number;
+    fallback: {
+      baseUrl: string;
+      apiKey: string;
+      llmModel: string | null;
+      sttModel: string | null;
+    } | null;
   } | null = null;
   if (enabled) {
-    let url: URL;
-    try {
-      if (!env.AI_BASE_URL) throw new Error();
-      url = new URL(env.AI_BASE_URL);
-      if (
-        url.username ||
-        url.password ||
-        url.search ||
-        url.hash ||
-        (url.protocol !== 'https:' &&
-          !(url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)))
-      )
-        throw new Error();
-    } catch {
-      throw new Error('Invalid server configuration: AI_BASE_URL');
-    }
+    const baseUrl = providerUrl(env.AI_BASE_URL, env.AI_API_KEY, 'AI_BASE_URL or AI_API_KEY');
     if (!env.AI_LLM_MODEL) throw new Error('Invalid server configuration: AI_LLM_MODEL');
-    if (url.protocol === 'https:' && !env.AI_API_KEY?.trim())
-      throw new Error('Invalid server configuration: AI_API_KEY');
+    const fallback =
+      env.AI_FALLBACK_LLM_MODEL || env.AI_FALLBACK_STT_MODEL
+        ? {
+            baseUrl: providerUrl(
+              env.AI_FALLBACK_BASE_URL,
+              env.AI_FALLBACK_API_KEY,
+              'AI_FALLBACK_BASE_URL or AI_FALLBACK_API_KEY',
+            ),
+            apiKey: env.AI_FALLBACK_API_KEY ?? '',
+            llmModel: env.AI_FALLBACK_LLM_MODEL ?? null,
+            sttModel: env.AI_FALLBACK_STT_MODEL ?? null,
+          }
+        : null;
     ai = {
-      baseUrl: url.toString().replace(/\/+$/, ''),
+      baseUrl,
       apiKey: env.AI_API_KEY ?? '',
       llmModel: env.AI_LLM_MODEL,
       sttModel: env.AI_STT_MODEL ?? null,
       media,
       vision,
+      live,
       timeoutMs: env.AI_TIMEOUT_MS,
+      fallback,
     };
   }
   return {

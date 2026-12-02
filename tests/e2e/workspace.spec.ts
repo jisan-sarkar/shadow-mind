@@ -10,8 +10,13 @@ test('follows captions received while the mobile transcript is hidden', async ({
   const session = await createCapture(request);
   const capture = await context.newPage();
   await openCapture(capture, session.token);
-  await sendCapture(capture, { type: 'capture.state', state: 'active' });
   await pairViewer(page, session.pairingCode);
+  await sendCapture(capture, {
+    type: 'capture.state',
+    state: 'active',
+    source: 'selection',
+    authorizedUse: true,
+  });
   await page.getByRole('button', { name: 'Transcript', exact: true }).click();
   await page.getByRole('checkbox', { name: 'Follow latest' }).check();
   await page.getByRole('button', { name: 'Practice', exact: true }).click();
@@ -84,9 +89,12 @@ test('keeps pairing and the desktop workspace usable from the keyboard', async (
   await page.keyboard.press('Enter');
   await expect(page.getByRole('main')).toBeFocused();
   await page.keyboard.press('Tab');
+  await expect(page.getByLabel('Session mode')).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Tab');
   const input = page.getByLabel('Pairing code');
   await expect(input).toBeFocused();
-  await page.keyboard.type('ZZZZZZZZ');
+  await page.keyboard.type('000000');
   await page.keyboard.press('Tab');
   await page.keyboard.press('Space');
   await page.keyboard.press('Tab');

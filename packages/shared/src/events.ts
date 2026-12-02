@@ -1,21 +1,26 @@
 import { z } from 'zod';
+import { liveSnapshotSchema } from './live.js';
 import { LIMITS, PROTOCOL_VERSION } from './constants.js';
 import { coachingActionSchema, coachingRoundSchema } from './coaching.js';
 import { practiceAnswersSchema, practiceTrackSchema } from './practice.js';
 import {
   answerSchema,
   audioChunkSchema,
+  captureSourceSchema,
   captureStateSchema,
   endReasonSchema,
   errorSchema,
   idSchema,
+  pairingCodeSchema,
   roleSchema,
   sequenceSchema,
   sessionSnapshotSchema,
   textSchema,
+  timestampSchema,
   tokenSchema,
   transcriptSchema,
   visualFrameSchema,
+  viewerModeSchema,
 } from './schemas.js';
 import type { Role } from './schemas.js';
 
@@ -31,10 +36,14 @@ export const clientEventSchema = z.discriminatedUnion('type', [
   z.strictObject({ ...request, type: z.literal('session.sync') }),
   z.strictObject({ ...request, type: z.literal('session.end') }),
   z.strictObject({ ...request, type: z.literal('pairing.watch') }),
+  z.strictObject({ ...request, type: z.literal('pairing.renew') }),
+  z.strictObject({ ...request, type: z.literal('viewer.ready') }),
   z.strictObject({
     ...request,
     type: z.literal('capture.state'),
     state: captureStateSchema,
+    source: captureSourceSchema.optional(),
+    authorizedUse: z.literal(true).optional(),
   }),
   z.strictObject({ ...request, type: z.literal('input.audio'), chunk: audioChunkSchema }),
   z.strictObject({
@@ -43,6 +52,7 @@ export const clientEventSchema = z.discriminatedUnion('type', [
     utteranceId: idSchema,
     text: textSchema,
     final: z.boolean(),
+    automatic: z.literal(true).optional(),
   }),
   z.strictObject({ ...request, type: z.literal('input.frame'), frame: visualFrameSchema }),
   z.strictObject({ ...request, type: z.literal('input.manual'), text: textSchema }),
@@ -52,6 +62,8 @@ export const clientEventSchema = z.discriminatedUnion('type', [
     track: practiceTrackSchema,
     answers: practiceAnswersSchema,
   }),
+  z.strictObject({ ...request, type: z.literal('live.enable'), authorizedUse: z.literal(true) }),
+  z.strictObject({ ...request, type: z.literal('live.sync') }),
   z.strictObject({ ...request, type: z.literal('assistant.cancel'), answerId: idSchema }),
   z.strictObject({ ...request, type: z.literal('coach.action'), action: coachingActionSchema }),
 ]);
@@ -67,6 +79,13 @@ export const serverEventSchema = z.discriminatedUnion('type', [
   z.strictObject({ ...request, type: z.literal('ack') }),
   z.strictObject({
     version,
+    type: z.literal('live.snapshot'),
+    requestId: idSchema.optional(),
+    live: liveSnapshotSchema,
+  }),
+  z.strictObject({ version, type: z.literal('live.status'), armed: z.boolean() }),
+  z.strictObject({
+    version,
     type: z.literal('coach.snapshot'),
     requestId: idSchema.optional(),
     round: coachingRoundSchema,
@@ -76,6 +95,13 @@ export const serverEventSchema = z.discriminatedUnion('type', [
     type: z.literal('pairing.status'),
     requestId: idSchema.optional(),
     paired: z.boolean(),
+    mode: viewerModeSchema.optional(),
+  }),
+  z.strictObject({
+    ...request,
+    type: z.literal('pairing.issued'),
+    pairingCode: pairingCodeSchema,
+    pairingExpiresAt: timestampSchema,
   }),
   z.strictObject({
     ...request,
@@ -87,6 +113,7 @@ export const serverEventSchema = z.discriminatedUnion('type', [
     type: z.literal('error'),
     requestId: idSchema.optional(),
     error: errorSchema,
+    source: z.literal('remote_audio').optional(),
   }),
   z.strictObject({ ...update, type: z.literal('capture.updated'), state: captureStateSchema }),
   z.strictObject({
@@ -125,6 +152,8 @@ const roleEvents = {
     'session.sync',
     'session.end',
     'pairing.watch',
+    'pairing.renew',
+    'live.enable',
     'capture.state',
     'input.audio',
     'input.caption',
@@ -138,6 +167,8 @@ const roleEvents = {
     'input.manual',
     'practice.debrief',
     'coach.action',
+    'live.sync',
+    'viewer.ready',
     'assistant.cancel',
   ],
 } as const satisfies Record<Role, readonly ClientEventType[]>;

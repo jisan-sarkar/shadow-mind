@@ -10,7 +10,12 @@ test('capture disconnect pauses server state and reauthentication does not resum
   const capture = await context.newPage();
   await openCapture(capture, session.token);
   await pairViewer(page, session.pairingCode);
-  await sendCapture(capture, { type: 'capture.state', state: 'active' });
+  await sendCapture(capture, {
+    type: 'capture.state',
+    state: 'active',
+    source: 'selection',
+    authorizedUse: true,
+  });
   await expect(page.getByText('Capture: active', { exact: true })).toBeVisible();
   await capture.close();
   await expect(page.getByText('Capture: paused', { exact: true })).toBeVisible();

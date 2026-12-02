@@ -17,7 +17,7 @@ async function collect(response: Response) {
 }
 function fixture() {
   const sessions = new SessionService();
-  const id = sessions.create(true).sessionId;
+  const id = sessions.create().sessionId;
   const events: ServerEvent[] = [];
   const provider = new MockLanguageProvider();
   const assistant = new Assistant(sessions, provider, (_id, event) =>
@@ -149,7 +149,7 @@ describe('provider configuration and streaming', () => {
   });
   it('caps answer length and delta size', async () => {
     const sessions = new SessionService();
-    const id = sessions.create(true).sessionId;
+    const id = sessions.create().sessionId;
     const events: ServerEvent[] = [];
     const assistant = new Assistant(
       sessions,
@@ -164,7 +164,7 @@ describe('provider configuration and streaming', () => {
   });
   it('keeps captured history out of manual provider requests', async () => {
     const sessions = new SessionService();
-    const id = sessions.create(true).sessionId;
+    const id = sessions.create().sessionId;
     const language = new MockLanguageProvider();
     const events: ServerEvent[] = [];
     sessions.mutateSnapshot(id, (s) =>

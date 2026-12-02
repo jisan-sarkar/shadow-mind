@@ -1,6 +1,6 @@
 import { LIMITS } from '@shadow-mind/shared';
 import type { AudioChunk } from '@shadow-mind/shared';
-import { audioChunk } from './audio-processor';
+import { audioChunk, audioLevels } from './audio-processor';
 import { WORKLET_NAME, WORKLET_PATH } from './audio.worklet';
 import { openTabStream, stopStream } from './tab-capture';
 
@@ -13,6 +13,7 @@ export class CaptureManager {
     streamId: string,
     submit: (chunk: AudioChunk) => Promise<void>,
     failed: (error?: unknown) => void,
+    activity?: (levels: number[]) => void,
   ): Promise<void> {
     this.stop();
     const epoch = this.#epoch;
@@ -43,8 +44,10 @@ export class CaptureManager {
         const chunkSequence = sequence++;
         if (sending) return;
         sending = true;
+        const samples = event.data as Float32Array;
+        if (activity) activity(audioLevels(samples));
         void Promise.resolve()
-          .then(() => submit(audioChunk(event.data as Float32Array, chunkSequence)))
+          .then(() => submit(audioChunk(samples, chunkSequence)))
           .catch((error: unknown) => {
             if (epoch === this.#epoch) {
               this.stop();

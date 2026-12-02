@@ -8,10 +8,12 @@ import {
 } from '@shadow-mind/shared';
 import type {
   ClientEvent,
+  CaptureSource,
   EndReason,
   ErrorCode,
   ServerEvent,
   SessionSnapshot,
+  ViewerMode,
 } from '@shadow-mind/shared';
 import type { FastifyInstance } from 'fastify';
 import type { RawData, WebSocket } from 'ws';
@@ -23,6 +25,7 @@ import { CONNECTION_LIMITS, Connections, sendEvent } from './connections.js';
 import type { Peer } from './connections.js';
 import { InputPipeline } from '../inputs/input-pipeline.js';
 import type { PipelineProviders } from '../inputs/input-pipeline.js';
+import type { LiveMeasurement } from '../live/answers.js';
 
 const version = PROTOCOL_VERSION;
 const CLOSE_GRACE_MS = 1000;
@@ -32,12 +35,15 @@ type SessionTransport = {
   revision: number;
   ownerLostAt: number | null;
   seen: Map<string, true>;
+  source?: CaptureSource;
 };
 
 export class RealtimeGateway {
   readonly #connections = new Connections();
+  readonly #viewers = new WeakMap<Peer, ViewerMode>();
   readonly #states = new Map<string, SessionTransport>();
   readonly #upgrades = new RequestLimiter(30, 240);
+  readonly #pairingRenewals = new RequestLimiter(5, 30);
   #timer: ReturnType<typeof setInterval> | undefined;
   #stopping = false;
 
@@ -46,22 +52,46 @@ export class RealtimeGateway {
     private readonly sessions: SessionService,
     private readonly origins: readonly string[],
     providers: PipelineProviders = { language: null, speech: null, media: false, vision: false },
+    measureLive?: (measurement: LiveMeasurement) => void,
   ) {
-    this.#inputs = new InputPipeline(sessions, providers, (id, event, viewerOnly) => {
-      const state = this.#states.get(id);
-      if (!state || this.#stopping) return;
-      if ('revision' in event) state.revision = event.revision;
-      if (viewerOnly) {
+    this.#inputs = new InputPipeline(
+      sessions,
+      providers,
+      (id, event, viewerOnly) => {
+        const state = this.#states.get(id);
+        if (!state || this.#stopping) return;
+        if ('revision' in event) state.revision = event.revision;
+        if (viewerOnly) {
+          const viewer = this.#connections.role(id, 'viewer');
+          if (viewer) this.#send(viewer, event);
+        } else this.#broadcast(id, event);
+      },
+      (id, live) => {
         const viewer = this.#connections.role(id, 'viewer');
-        if (viewer) this.#send(viewer, event);
-      } else this.#broadcast(id, event);
-    });
+        if (viewer && this.#viewers.get(viewer) === 'live')
+          this.#send(viewer, { version, type: 'live.snapshot', live });
+        const capture = this.#connections.role(id, 'capture');
+        if (capture && !live.armed)
+          this.#send(capture, { version, type: 'live.status', armed: false });
+      },
+      measureLive,
+    );
   }
 
   viewerPaired(id: string): void {
     const capture = this.#connections.role(id, 'capture');
-    if (capture?.watchesPairing)
-      this.#send(capture, { version, type: 'pairing.status', paired: true });
+    if (capture?.watchesPairing) this.#send(capture, this.#pairingStatus(id));
+  }
+
+  #pairingStatus(id: string): Extract<ServerEvent, { type: 'pairing.status' }> {
+    const viewer = this.#connections.role(id, 'viewer');
+    const mode = viewer && this.#viewers.get(viewer);
+    return {
+      version,
+      type: 'pairing.status',
+      paired: this.sessions.hasViewer(id),
+      ...(mode && { mode }),
+    };
   }
 
   register(app: FastifyInstance): void {
@@ -83,16 +113,16 @@ export class RealtimeGateway {
         {
           websocket: true,
           preValidation: async (request) => {
+            const origin = request.headers.origin;
+            if (typeof origin !== 'string' || !this.origins.includes(origin)) {
+              throw new AppError('FORBIDDEN');
+            }
             if (
               this.#stopping ||
               this.#upgrades.take(request.ip) !== null ||
               !this.#connections.canOpen(request.ip)
             ) {
               throw new AppError('RATE_LIMITED');
-            }
-            const origin = request.headers.origin;
-            if (typeof origin !== 'string' || !this.origins.includes(origin)) {
-              throw new AppError('FORBIDDEN');
             }
           },
         },
@@ -167,7 +197,7 @@ export class RealtimeGateway {
       if (
         code === 'UNAUTHENTICATED' &&
         peer.identity &&
-        !this.sessions.snapshotById(peer.identity.sessionId)
+        this.sessions.captureStateById(peer.identity.sessionId) === null
       ) {
         // An input can discover expiry before the next sweep. End both roles together.
         this.#end(peer.identity.sessionId, 'expired');
@@ -221,15 +251,45 @@ export class RealtimeGateway {
       throw new AppError('FORBIDDEN');
     if (event.type === 'input.manual' && this.sessions.isPractice(id))
       throw new AppError('FORBIDDEN');
-    const snapshot = this.sessions.snapshotById(id);
     const state = this.#states.get(id);
-    if (!snapshot || !state) throw new AppError('UNAUTHENTICATED');
+    if (!state) throw new AppError('UNAUTHENTICATED');
     if (state.ownerLostAt !== null && now - state.ownerLostAt >= LIMITS.reconnectWindowMs) {
       this.#end(id, 'disconnected');
       return;
     }
     if (now - peer.lastPingAt >= LIMITS.heartbeatTimeoutMs) throw new AppError('UNAUTHENTICATED');
     switch (event.type) {
+      case 'live.sync': {
+        if (this.sessions.isPractice(id) || this.#viewers.get(peer) === 'manual')
+          throw new AppError('FORBIDDEN');
+        this.#viewers.set(peer, 'live');
+        this.#send(peer, {
+          version,
+          type: 'live.snapshot',
+          requestId: event.requestId,
+          live: this.#inputs.live.snapshot(id),
+        });
+        this.viewerPaired(id);
+        return;
+      }
+      case 'viewer.ready': {
+        if (this.sessions.isPractice(id)) throw new AppError('FORBIDDEN');
+        if (!this.#viewers.has(peer)) this.#viewers.set(peer, 'manual');
+        this.#send(peer, { version, type: 'ack', requestId: event.requestId });
+        this.viewerPaired(id);
+        return;
+      }
+      case 'live.enable': {
+        const viewer = this.#connections.role(id, 'viewer');
+        if (!viewer || this.#viewers.get(viewer) !== 'live') throw new AppError('INVALID_STATE');
+        const key = `${identity.role}:${event.requestId}`;
+        if (!state.seen.has(key)) {
+          this.#inputs.enableLive(id);
+          this.#remember(state, key);
+        }
+        this.#send(peer, { version, type: 'ack', requestId: event.requestId });
+        return;
+      }
       case 'coach.action': {
         if (!this.sessions.isPractice(id)) throw new AppError('FORBIDDEN');
         const key = `${identity.role}:${event.requestId}`;
@@ -245,18 +305,38 @@ export class RealtimeGateway {
         peer.lastPingAt = now;
         this.#send(peer, { version, type: 'pong', requestId: event.requestId });
         return;
-      case 'session.sync':
+      case 'session.sync': {
+        const snapshot = this.sessions.snapshotById(id);
+        if (!snapshot) throw new AppError('UNAUTHENTICATED');
         this.#snapshot(peer, 'session.snapshot', event.requestId, snapshot);
         return;
+      }
       case 'pairing.watch':
         peer.watchesPairing = true;
         this.#send(peer, {
-          version,
-          type: 'pairing.status',
+          ...this.#pairingStatus(id),
           requestId: event.requestId,
-          paired: this.sessions.hasViewer(id),
         });
         return;
+      case 'pairing.renew': {
+        if (this.sessions.captureStateById(id) === 'active') throw new AppError('INVALID_STATE');
+        if (state.seen.has(`renew:${event.requestId}`)) throw new AppError('INVALID_STATE');
+        if (this.#pairingRenewals.take(id) !== null) throw new AppError('RATE_LIMITED');
+        const pairing = this.sessions.renewPairing(id);
+        this.#remember(state, `renew:${event.requestId}`);
+        const viewer = this.#connections.role(id, 'viewer');
+        if (viewer) {
+          this.#error(viewer, 'UNAUTHENTICATED');
+          this.#close(viewer, 1008);
+        }
+        this.#send(peer, {
+          version,
+          type: 'pairing.issued',
+          requestId: event.requestId,
+          ...pairing,
+        });
+        return;
+      }
       case 'session.end':
         this.#send(peer, { version, type: 'ack', requestId: event.requestId });
         this.#end(id, 'requested');
@@ -267,13 +347,30 @@ export class RealtimeGateway {
           this.#send(peer, { version, type: 'ack', requestId: event.requestId });
           return;
         }
-        if (event.state !== 'active') this.#inputs.pause(id);
+        if (event.state === 'active') {
+          const viewer = this.#connections.role(id, 'viewer');
+          if (
+            !viewer ||
+            !this.#viewers.has(viewer) ||
+            !event.source ||
+            !event.authorizedUse ||
+            state.source
+          )
+            throw new AppError('INVALID_STATE');
+          this.#inputs.checkCaptureSource(event.source);
+          state.source = event.source;
+        } else {
+          if (event.state !== 'paused') throw new AppError('INVALID_STATE');
+          delete state.source;
+          this.#inputs.pause(id);
+        }
+        const previousRevision = state.revision;
         const updated = this.sessions.updateCaptureState(id, event.state);
         if (!updated) throw new AppError('UNAUTHENTICATED');
         this.#remember(state, key);
         state.revision = updated.revision;
         this.#send(peer, { version, type: 'ack', requestId: event.requestId });
-        if (updated.revision !== snapshot.revision) {
+        if (updated.revision !== previousRevision) {
           this.#broadcast(id, {
             version,
             type: 'capture.updated',
@@ -291,6 +388,17 @@ export class RealtimeGateway {
       case 'assistant.cancel': {
         const key = `${identity.role}:${event.requestId}`;
         if (!state.seen.has(key)) {
+          const source =
+            event.type === 'input.audio'
+              ? 'tab_audio'
+              : event.type === 'input.caption'
+                ? event.automatic
+                  ? 'captions'
+                  : 'selection'
+                : event.type === 'input.frame'
+                  ? 'frame'
+                  : undefined;
+          if (source !== undefined && state.source !== source) throw new AppError('INVALID_STATE');
           this.#inputs.handle(id, event);
           this.#remember(state, key);
         }
@@ -368,12 +476,36 @@ export class RealtimeGateway {
     peer.identity = null;
     peer.digest = null;
     if (this.#stopping || !identity) return;
+    if (identity.role === 'viewer' && !this.sessions.isPractice(identity.sessionId)) {
+      this.#viewers.delete(peer);
+      this.viewerPaired(identity.sessionId);
+      if (
+        this.#inputs.live.snapshot(identity.sessionId).armed ||
+        this.sessions.captureStateById(identity.sessionId) === 'active'
+      ) {
+        this.#inputs.pause(identity.sessionId, true);
+        const paused = this.sessions.updateCaptureState(identity.sessionId, 'paused');
+        const state = this.#states.get(identity.sessionId);
+        if (state) delete state.source;
+        if (paused && state && paused.revision !== state.revision) {
+          state.revision = paused.revision;
+          this.#broadcast(identity.sessionId, {
+            version,
+            type: 'capture.updated',
+            revision: paused.revision,
+            state: 'paused',
+          });
+        }
+      }
+      return;
+    }
     if (identity.role !== 'capture' && !this.sessions.isPractice(identity.sessionId)) return;
     const state = this.#states.get(identity.sessionId);
     const snapshot = this.sessions.snapshotById(identity.sessionId);
     if (!state || !snapshot) return;
     state.ownerLostAt = Date.now();
     if (identity.role !== 'capture') return;
+    delete state.source;
     this.#inputs.pause(identity.sessionId, true);
     if (snapshot.captureState === 'active') {
       const paused = this.sessions.updateCaptureState(identity.sessionId, 'paused');
@@ -406,7 +538,7 @@ export class RealtimeGateway {
     if (this.#stopping) return;
     const now = Date.now();
     for (const [id, state] of this.#states) {
-      if (!this.sessions.snapshotById(id)) this.#end(id, 'expired');
+      if (this.sessions.captureStateById(id) === null) this.#end(id, 'expired');
       else if (state.ownerLostAt !== null && now - state.ownerLostAt >= LIMITS.reconnectWindowMs)
         this.#end(id, 'disconnected');
     }

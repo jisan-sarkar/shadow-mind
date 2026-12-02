@@ -14,6 +14,11 @@ export const createSessionRequestSchema = z.strictObject({
   authorizedUse: z.literal(true),
 });
 
+export const createPairingRequestSchema = z.strictObject({
+  version: z.literal(PROTOCOL_VERSION),
+  intent: z.literal('pair'),
+});
+
 export const createSessionResponseSchema = z.strictObject({
   sessionId: idSchema,
   role: z.literal('capture'),

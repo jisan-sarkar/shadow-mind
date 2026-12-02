@@ -24,7 +24,7 @@ describe('session credentials', () => {
 
   it('binds each token to its server-assigned session and role', () => {
     const sessions = new SessionService();
-    const capture = sessions.create(true);
+    const capture = sessions.create();
     const viewer = sessions.pair(capture.pairingCode);
     expect(viewer.token).not.toBe(capture.token);
     expect(sessions.authenticate(capture.token)).toEqual({
@@ -35,14 +35,12 @@ describe('session credentials', () => {
       sessionId: capture.sessionId,
       role: 'viewer',
     });
-    expect(sessions.authenticate(sessions.create(true).token).sessionId).not.toBe(
-      capture.sessionId,
-    );
+    expect(sessions.authenticate(sessions.create().token).sessionId).not.toBe(capture.sessionId);
   });
 
   it('checks role permissions without trusting client claims', () => {
     const sessions = new SessionService();
-    const capture = sessions.create(true);
+    const capture = sessions.create();
     const viewer = sessions.pair(capture.pairingCode);
     expect(authorize(sessions, viewer.token, 'input.manual').role).toBe('viewer');
     expect(() => authorize(sessions, viewer.token, 'input.audio')).toThrow('FORBIDDEN');
@@ -54,7 +52,7 @@ describe('session credentials', () => {
 
   it('rechecks authorization after session termination', () => {
     const sessions = new SessionService();
-    const capture = sessions.create(true);
+    const capture = sessions.create();
     const viewer = sessions.pair(capture.pairingCode);
     sessions.end(viewer.token);
     expect(() => authorize(sessions, capture.token, 'ping')).toThrow('UNAUTHENTICATED');

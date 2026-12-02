@@ -5,9 +5,11 @@ const names = { remote_audio: 'Tab audio', caption: 'Shared caption', manual: 'M
 export function TranscriptPanel({
   entries,
   selected,
+  live = false,
 }: {
   entries: Transcript[];
   selected: boolean;
+  live?: boolean;
 }) {
   const [follow, setFollow] = useState(false);
   const ref = useAutoScroll(
@@ -29,7 +31,9 @@ export function TranscriptPanel({
         </label>
       </div>
       <p className="muted">
-        Authorized shared text only. Transcripts do not trigger automatic answers.
+        {live
+          ? 'Final transcript text can trigger an answer while live answering is enabled.'
+          : 'Authorized shared text only. Transcripts do not trigger automatic answers.'}
       </p>
       <div
         className="transcript-list"

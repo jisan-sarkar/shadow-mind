@@ -12,8 +12,8 @@ async function start(page: Page, track: string) {
 
 async function answer(page: Page, text: string) {
   const heading = page.locator('#coach-step');
-  const previous = (await heading.textContent()) ?? '';
   await page.getByRole('textbox').fill(text);
+  const previous = (await heading.textContent()) ?? '';
   await page.getByRole('button', { name: 'Submit answer' }).press('Enter');
   await expect(heading).not.toHaveText(previous);
 }

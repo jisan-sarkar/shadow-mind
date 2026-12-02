@@ -35,7 +35,7 @@ try {
     200,
   );
 
-  const created = await post(API_PATHS.sessions, { authorizedUse: true });
+  const created = await post(API_PATHS.sessions, { intent: 'pair' });
   assert.equal(created.status, 201);
   const { token, pairingCode } = createSessionResponseSchema.parse(await created.json());
   const capture = await connect();
@@ -52,6 +52,14 @@ try {
   const companion = await connect();
   assert.equal((await companion.request({ type: 'auth', token: viewer.token })).type, 'auth.ok');
   assert.equal((await companion.request({ type: 'ping' })).type, 'pong');
+  const livePage = await fetch(new URL('/live', base), { signal: AbortSignal.timeout(5000) });
+  assert.equal(livePage.status, 200);
+  const live = await companion.request({ type: 'live.sync' });
+  assert.equal(live.type, 'live.snapshot');
+  assert.equal(live.live.armed, false);
+  const liveDisabled = await capture.request({ type: 'live.enable', authorizedUse: true });
+  assert.equal(liveDisabled.type, 'error');
+  assert.equal(liveDisabled.error.code, 'PROVIDER_UNAVAILABLE');
   const ended = capture.waitFor((event) => event.type === 'session.ended');
   assert.equal((await companion.request({ type: 'session.end' })).type, 'ack');
   await ended;

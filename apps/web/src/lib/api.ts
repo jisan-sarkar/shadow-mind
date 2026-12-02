@@ -12,7 +12,7 @@ export async function pairSession(
   signal: AbortSignal,
 ): Promise<ViewerSessionResponse> {
   if (!pairingCodeSchema.safeParse(code).success)
-    throw new Error('Enter a valid eight-character pairing code.');
+    throw new Error('Enter a valid six-digit pairing code.');
   return requestViewerSession(API_PATHS.pair, { pairingCode: code }, signal);
 }
 
