@@ -13,7 +13,7 @@ A TypeScript monorepo for mock interviews, accessibility workflows and explicitl
 
 ## Development status
 
-The local build supports consent-based pairing and standalone mock interviews with behavioral and technical communication tracks. From the companion home page, choose **Start mock interview** to practice with typed answers and a self-review checklist. AI and media are off by default. See [local pilot setup](docs/development.md#v02-mock-interview-pilot) and [validation](docs/validation.md).
+The local build supports consent-based pairing and standalone mock interviews with Behavioral and Technical Communication tracks. Choose **Start mock interview** for quick practice, or open **Coached interview** for answer-dependent follow-ups, a rubric scorecard, and a targeted retry. You can save scores and retry completion in this browser. AI and media are off by default. See [coached interview setup and gates](docs/development.md#v03-coached-interview) and [validation](docs/validation.md).
 
 Use Node.js 24 and the pinned pnpm version. See [development](docs/development.md) and [integration](docs/integration.md) for the direct and Compose setup. [Architecture](docs/architecture.md), [protocol](docs/protocol.md), [extension](docs/extension.md), [web](docs/web.md) and [privacy](docs/privacy.md) describe the current source design.
 

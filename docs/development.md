@@ -25,6 +25,14 @@ Use the reviewed `dev` commit whose workspace and Compose checks passed. Record 
 
 Record aggregate counts only. Include the number of participants, unassisted completions with a specific next step, sessions where participants found the feedback useful, and failures by category. Keep names, answers, credentials and recordings out of the results. The pilot passes when at least four of five complete the flow with a specific next step, with zero session-isolation or cleanup failures. Stop on consent withdrawal or an isolation or cleanup failure. Fix and rerun affected scenarios before widening access.
 
+## v0.3 coached interview
+
+Start the loopback stack as above and open **Start mock interview → Coached interview**. Run both tracks with AI disabled before rehearsing live text. Every round has three core questions and two follow-ups. Use an area button for a follow-up, self-score the responses, then revise the answer for the weakest rubric dimension. **Save progress** stores scores and retry completion on that browser and origin. Use the progress page to delete individual attempts or clear all history.
+
+From the root, build shared with `pnpm --filter @shadow-mind/shared build`. With the intended provider configured and approved for fictional inputs, run the 20-case quality check using `AI_ENABLED=true AI_MEDIA_ENABLED=false AI_VISION_ENABLED=false pnpm --filter @shadow-mind/server exec node --env-file-if-exists=.env --import tsx tests/evaluate-coaching.ts --live`. The runner sends only built-in fictional inputs and reports aggregate results. It passes when at least 18 rounds have scores within one point of all three expected rubric scores. Responses with unsupported evidence are rejected before scoring. The runner spaces requests and allows up to four cooldowns on rate-limit responses.
+
+Finish the five-person v0.2 pilot before inviting v0.3 participants. Verify the intended provider account retention and the full coached flow with spoken screen-reader output on the intended setup. After local and hosted checks pass, run a ten-person local beta. Record aggregate results only. Release when at least eight complete the coached round and targeted retry without facilitator intervention and identify one concrete improvement, with zero isolation or cleanup failures.
+
 ## Paired-session rehearsal
 
 Run 3–5 consented sessions on the loopback build. Use a mock interview or an accessibility exercise that permits the selected assistance. Rehearse with synthetic inputs first. Before participant data is processed, confirm the visible capture indicator and screen reader checks on the pilot setup. Verify the retention policy in GroqCloud Data Controls for the organization that owns the pilot API key and confirm it covers the endpoints in use. Record the setting and date without saving any key or participant data.

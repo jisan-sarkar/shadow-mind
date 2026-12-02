@@ -85,3 +85,11 @@ The isolated Compose smoke check passed with external providers disabled. It exe
 The native Chrome regression passed with synthetic capture. It covered 65 seconds of capture across worker suspension, plus pause, disconnect, explicit reconnect, expiry and cleanup on bound-tab navigation.
 
 The five-participant pilot, the intended device's spoken screen-reader checks and the pilot account's retention preflight are pending. See the [pilot runbook](development.md#v02-mock-interview-pilot).
+
+## v0.3 coached interview verification
+
+On December 2, 2026, typecheck, lint, formatting, all workspace builds, 155 workspace tests and 17 Chromium browser scenarios passed. The new cases cover both tracks, follow-up selection, self-scoring and AI scoring, evidence validation, targeted retries, cancellation, reconnect, expiry, and explicitly saved browser progress. The browser checks also cover 360 px layout, keyboard focus, history limits and deletion, and recovery from a storage failure.
+
+The native Chrome capture regression passed. The isolated Compose smoke check passed with external providers disabled. The default Docker build network timed out connecting to the npm registry, so the successful run used host networking for image builds through a temporary override. The Compose services retained their normal runtime network and loopback binding.
+
+The final live evaluation met the rubric tolerance in 16 of 20 fictional rounds. Four responses were rejected and the run encountered no rate-limit pauses. The result is below the 18-of-20 acceptance threshold. The participant pilots, spoken screen-reader verification on the intended setup, and provider account retention preflight remain pending.
