@@ -9,6 +9,7 @@ onlyBuiltDependencies:
 
 overrides:
   '@wxt-dev/module-react>@vitejs/plugin-react': '^5.2.0'
+  'esbuild@0.27.7': '0.28.2'
   'firefox-profile>adm-zip': '^0.6.1'
   'fx-runner>shell-quote': '^1.9.0'
   'node-notifier>uuid': '^11.1.1'

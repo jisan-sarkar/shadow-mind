@@ -84,6 +84,7 @@ export class CompatibleLanguageProvider implements LanguageProvider {
         stream: !input.json,
         ...(input.json ? { response_format: { type: 'json_object' } } : {}),
         max_completion_tokens: input.maxOutputTokens ?? 1024,
+        ...(input.temperature === undefined ? {} : { temperature: input.temperature }),
         store: false,
         messages: [
           { role: 'system', content: input.system },

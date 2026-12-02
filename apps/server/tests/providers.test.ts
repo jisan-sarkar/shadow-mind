@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { pcmToWav } from '../src/inputs/transcription.js';
 import { CompatibleLanguageProvider } from '../src/providers/llm.js';
 import { CompatibleSpeechProvider } from '../src/providers/stt.js';
+import { languageFallback, speechFallback } from '../src/providers/fallback.js';
 
 describe('compatible provider HTTP adapters', () => {
   let server: ReturnType<typeof createServer> | undefined;
@@ -90,6 +91,29 @@ describe('compatible provider HTTP adapters', () => {
     ).rejects.toMatchObject({ code: 'PROVIDER_UNAVAILABLE' });
   });
 
+  it.each([302, 401])('keeps permanently rejected requests on the primary (%s)', async (status) => {
+    const settings = await start((_request, response) => {
+      response.writeHead(status, { location: '/different-endpoint' }).end();
+    });
+    const fallback = {
+      stream: vi.fn(async function* () {
+        yield 'Secondary text';
+      }),
+      transcribe: vi.fn().mockResolvedValue('Secondary text'),
+    };
+    const language = languageFallback(new CompatibleLanguageProvider(settings), fallback, 1000);
+    const speech = speechFallback(new CompatibleSpeechProvider(settings), fallback, 1000);
+    const signal = new AbortController().signal;
+    await expect(Array.fromAsync(language.stream(input, signal))).rejects.toMatchObject({
+      code: 'PROVIDER_UNAVAILABLE',
+    });
+    await expect(speech.transcribe(pcmToWav(Buffer.alloc(4)), signal)).rejects.toMatchObject({
+      code: 'PROVIDER_UNAVAILABLE',
+    });
+    expect(fallback.stream).not.toHaveBeenCalled();
+    expect(fallback.transcribe).not.toHaveBeenCalled();
+  });
+
   it('requests complete JSON for coaching and rejects a truncated result', async () => {
     let calls = 0;
     const settings = await start((request, response) => {
@@ -123,12 +147,14 @@ describe('compatible provider HTTP adapters', () => {
     await expect(request()).rejects.toMatchObject({ code: 'PROVIDER_UNAVAILABLE' });
   });
 
-  it('reports a rate limit and blocks new calls until Retry-After elapses', async () => {
+  it.each(['seconds', 'HTTP date'])('honors Retry-After in %s', async (format) => {
     let calls = 0;
+    const now = Math.floor(Date.now() / 1000) * 1000;
+    const retryAfter = format === 'seconds' ? '7' : new Date(now + 7000).toUTCString();
     const settings = await start((_request, response) => {
       calls++;
       if (calls === 1) {
-        response.writeHead(429, { 'retry-after': '3' }).end('private upstream details');
+        response.writeHead(429, { 'retry-after': retryAfter }).end('private upstream details');
         return;
       }
       response.writeHead(200, { 'content-type': 'text/event-stream' });
@@ -138,22 +164,40 @@ describe('compatible provider HTTP adapters', () => {
     });
     const provider = new CompatibleLanguageProvider(settings);
     const request = () => Array.fromAsync(provider.stream(input, new AbortController().signal));
-    const now = Date.now();
     const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
     try {
       await expect(request()).rejects.toMatchObject({
         code: 'RATE_LIMITED',
         message: 'RATE_LIMITED',
       });
-      clock.mockReturnValue(now + 2999);
+      clock.mockReturnValue(now + 6999);
       await expect(request()).rejects.toMatchObject({ code: 'RATE_LIMITED' });
       expect(calls).toBe(1);
-      clock.mockReturnValue(now + 3000);
+      clock.mockReturnValue(now + 7000);
       await expect(request()).resolves.toEqual(['Synthetic']);
       expect(calls).toBe(2);
     } finally {
       clock.mockRestore();
     }
+  });
+
+  it('retries a 503 once before any stream begins', async () => {
+    let calls = 0;
+    const settings = await start((_request, response) => {
+      if (++calls === 1) {
+        response.writeHead(503).end();
+        return;
+      }
+      response.writeHead(200, { 'content-type': 'text/event-stream' });
+      response.end(
+        'data: {"choices":[{"delta":{"content":"Synthetic"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
+      );
+    });
+    const provider = new CompatibleLanguageProvider(settings);
+    await expect(
+      Array.fromAsync(provider.stream(input, new AbortController().signal)),
+    ).resolves.toEqual(['Synthetic']);
+    expect(calls).toBe(2);
   });
 
   it('aborts an open response body when its deadline expires', async () => {

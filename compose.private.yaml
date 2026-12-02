@@ -1,0 +1,33 @@
+# Use as a standalone Compose file on an authenticated private network.
+services:
+  server:
+    build:
+      context: .
+      dockerfile: infrastructure/Dockerfile
+      target: server
+    env_file:
+      - ${SHADOW_MIND_SERVER_ENV:?Provide a private server env file}
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: '3000'
+    init: true
+    stop_grace_period: 35s
+    networks: [backend]
+  web:
+    build:
+      context: .
+      dockerfile: infrastructure/Dockerfile
+      target: web
+    environment:
+      SHADOW_MIND_HOST: ${SHADOW_MIND_HOST:?Provide the private HTTPS hostname}
+    ports:
+      - '${SHADOW_MIND_BIND_IP:?Provide the private network interface address}:443:443'
+    volumes:
+      - ./infrastructure/Caddyfile.private:/etc/caddy/Caddyfile:ro
+      - ${SHADOW_MIND_TLS_DIR:?Provide the directory containing tls.crt and tls.key}:/run/shadow-mind-tls:ro
+    depends_on: [server]
+    networks: [backend, edge]
+networks:
+  backend:
+  edge:
