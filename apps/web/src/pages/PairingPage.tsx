@@ -17,7 +17,13 @@ export default function PairingPage() {
         {['ready', 'disconnected', 'connecting'].includes(session.phase) ? (
           <Link
             className="primary link-button"
-            to={session.mode === 'practice' ? '/practice' : '/session'}
+            to={
+              session.mode === 'coach'
+                ? '/practice/coach'
+                : session.mode === 'practice'
+                  ? '/practice'
+                  : '/session'
+            }
           >
             Open current session
           </Link>

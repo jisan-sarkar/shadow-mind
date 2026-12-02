@@ -28,6 +28,7 @@ export default function SessionPage() {
   const disabled = session.phase !== 'ready' || session.busy || session.syncing;
   const generating = snapshot?.answers.some((answer) => answer.status === 'streaming') ?? false;
   if (session.mode === 'practice') return <Navigate to="/practice" replace />;
+  if (session.mode === 'coach') return <Navigate to="/practice/coach" replace />;
   if (session.phase === 'idle' || session.phase === 'ended' || session.phase === 'pairing')
     return (
       <main ref={main} className="shell" id="main-content" tabIndex={-1}>

@@ -4,13 +4,15 @@ import { practiceTrackSchema, practiceTracks } from '@shadow-mind/shared';
 import type { PracticeTrack } from '@shadow-mind/shared';
 import { ConnectionBanner } from '../components/ConnectionBanner';
 import { PracticeInterview } from '../components/PracticeInterview';
+import { CoachedInterview } from '../components/CoachedInterview';
 import { useSession } from '../session/useSession';
 
-export default function PracticePage() {
+export default function PracticePage({ coached = false }: { coached?: boolean }) {
   const session = useSession();
   const [track, setTrack] = useState<PracticeTrack>('behavioral');
   const main = useRef<HTMLElement>(null);
-  const active = session.mode === 'practice' && session.phase !== 'pairing';
+  const mode = coached ? 'coach' : 'practice';
+  const active = session.mode === mode && session.phase !== 'pairing';
   const ended = session.phase === 'ended';
 
   useEffect(() => {
@@ -20,10 +22,14 @@ export default function PracticePage() {
   return (
     <main className="pair-shell" id="main-content" tabIndex={-1} ref={main}>
       <section className="panel pair-panel" aria-labelledby="practice-title">
-        <h1 id="practice-title">Mock interview</h1>
+        <h1 id="practice-title">{coached ? 'Coached interview' : 'Mock interview'}</h1>
         <ConnectionBanner phase={session.phase} syncing={session.syncing} notice={session.notice} />
         {session.mode === 'paired' ? (
           <Link to="/session">Return to your paired session</Link>
+        ) : session.mode && session.mode !== mode ? (
+          <Link to={session.mode === 'coach' ? '/practice/coach' : '/practice'}>
+            Return to your interview
+          </Link>
         ) : active ? (
           <>
             {session.phase === 'disconnected' && (
@@ -42,7 +48,7 @@ export default function PracticePage() {
                 </button>
               </div>
             )}
-            <PracticeInterview />
+            {coached ? <CoachedInterview /> : <PracticeInterview />}
             {session.phase === 'ready' && (
               <button
                 className="danger"
@@ -61,10 +67,15 @@ export default function PracticePage() {
             className="form-stack"
             onSubmit={(event) => {
               event.preventDefault();
-              void session.startPractice(track);
+              if (coached) void session.startCoach(track);
+              else void session.startPractice(track);
             }}
           >
-            <p>Answer three questions, then review your responses before ending the interview.</p>
+            <p>
+              {coached
+                ? 'Answer three interview questions and two follow-ups, then review your scorecard and practice one skill again.'
+                : 'Answer three questions, then review your responses before ending the interview.'}
+            </p>
             <fieldset disabled={session.phase === 'pairing'}>
               <legend>Interview track</legend>
               {practiceTrackSchema.options.map((id) => (
@@ -86,7 +97,13 @@ export default function PracticePage() {
             <button className="primary" disabled={session.phase === 'pairing'}>
               {session.phase === 'pairing' ? 'Starting…' : 'Begin interview'}
             </button>
-            <Link to="/">Back to pairing</Link>
+            <div className="actions">
+              <Link to={coached ? '/practice' : '/practice/coach'}>
+                {coached ? 'Quick practice' : 'Coached interview'}
+              </Link>
+              <Link to="/practice/progress">Practice progress</Link>
+              <Link to="/">Back to pairing</Link>
+            </div>
           </form>
         )}
       </section>

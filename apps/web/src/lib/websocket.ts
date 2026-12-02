@@ -12,6 +12,7 @@ export type ViewerCommand = Strip<
         | 'session.end'
         | 'input.manual'
         | 'practice.debrief'
+        | 'coach.action'
         | 'assistant.cancel';
     }
   >
@@ -135,7 +136,9 @@ export class RealtimeClient {
         ? 'pong'
         : command.type === 'session.sync'
           ? 'session.snapshot'
-          : 'ack',
+          : command.type === 'coach.action'
+            ? 'coach.snapshot'
+            : 'ack',
     );
   }
   #request(command: Command, expected: ServerEvent['type']): Promise<ServerEvent> {
