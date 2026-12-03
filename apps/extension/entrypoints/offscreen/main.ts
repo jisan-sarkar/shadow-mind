@@ -1,20 +1,27 @@
+import { providerIssueMessage } from '@shadow-mind/shared';
+import { RealtimeRequestError } from '../../lib/realtime-error';
 import { SessionManager } from '../../session/session-manager';
 import type { WorkerCommand, Reply } from '../../lib/messaging';
 
 // Explicit integration flag; default off while backend rejects media events.
 const enabled = import.meta.env.VITE_ENABLE_MEDIA === 'true';
 const updates = new BroadcastChannel('shadow-mind-session');
-let badgeActive = false;
+let badgeKey = '';
 let indicator: Promise<boolean> = Promise.resolve(true);
 const manager = new SessionManager(
   enabled,
   (status) => {
     updates.postMessage(status);
     const active = status.capture === 'active';
-    if (badgeActive === active) return indicator;
-    badgeActive = active;
+    const key = `${active}:${status.visionGrant ?? ''}`;
+    if (badgeKey === key) return indicator;
+    badgeKey = key;
     indicator = chrome.runtime
-      .sendMessage({ target: 'worker-status', capture: status.capture })
+      .sendMessage({
+        target: 'worker-status',
+        capture: status.capture,
+        visionGrant: status.visionGrant,
+      })
       .then((shown) => shown === true)
       .catch(() => false);
     return indicator;
@@ -59,12 +66,35 @@ chrome.runtime.onMessage.addListener((message, sender, respond: (reply: Reply) =
       'reconnect',
       'renew',
       'tab-gone',
+      'vision',
+      'submit-image',
+      'profile',
     ].includes(command.type)
   )
     return false;
   void manager.execute(command).then(
     (status) => respond({ ok: true, status }),
-    () => respond({ ok: false, message: 'Operation failed. Check session and permissions.' }),
+    (error: unknown) =>
+      respond({
+        ok: false,
+        ...(error instanceof RealtimeRequestError && error.providerIssue
+          ? {
+              message: providerIssueMessage[error.providerIssue],
+              providerIssue: error.providerIssue,
+            }
+          : {
+              message:
+                error instanceof Error &&
+                [
+                  'Vision is busy. Wait briefly and try again.',
+                  'Vision could not start. Check the session connection and try again.',
+                  'Vision is busy. Wait briefly and share the image again.',
+                  'Vision could not accept the screenshot. Check the tab and try again.',
+                ].includes(error.message)
+                  ? error.message
+                  : 'Could not start the action. Check the connection and permissions before trying again.',
+            }),
+      }),
   );
   return true;
 });

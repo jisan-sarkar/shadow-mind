@@ -1,4 +1,6 @@
-import { allowedTab } from '../capture/tab-capture';
+import type { VisualFrame } from '@shadow-mind/shared';
+import { allowedTab, meetingPlatform } from '../capture/tab-capture';
+import { normalizeVisibleFrame } from '../capture/visible-frame';
 import { readSelectedCaption } from '../captions/selected-caption';
 import { readVisibleCaption } from '../captions/visible-captions';
 import { ensureOffscreen, hasOffscreen } from '../lib/offscreen';
@@ -11,10 +13,38 @@ export default defineBackground(() => {
   const fail = (): Reply => ({
     ok: false,
     message:
-      'Operation unavailable. Open an authorized Google Meet, Zoom Web App, or Microsoft Teams meeting and check the connection.',
+      'Operation unavailable. Open an approved tab and check the connection and permissions.',
   });
   let pendingCapture: { id: string; tabId: number | null } | null = null;
   let pendingConnection: object | null = null;
+  type ImageIntent = {
+    id: string;
+    owner?: string | undefined;
+    meeting: MeetingDocument;
+    windowId: number;
+    activation: string;
+    frame?: VisualFrame;
+    sharing?: boolean;
+    timer?: ReturnType<typeof setTimeout>;
+  };
+  let pendingImage: ImageIntent | null = null;
+  let capturingImage = false;
+  let speechIndicator = false;
+  let badgeUpdate = Promise.resolve();
+  function updateBadge() {
+    const next = badgeUpdate
+      .catch(() => {})
+      .then(() =>
+        chrome.action.setBadgeText({ text: capturingImage ? 'IMG' : speechIndicator ? 'ON' : '' }),
+      );
+    badgeUpdate = next;
+    return next;
+  }
+  function discardImage(intent = pendingImage) {
+    if (!intent || pendingImage !== intent) return;
+    clearTimeout(intent.timer);
+    pendingImage = null;
+  }
   async function activeTab() {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     if (
@@ -25,7 +55,7 @@ export default defineBackground(() => {
       tab.status === 'loading'
     )
       throw new Error('Unsupported tab');
-    return { id: tab.id, url: tab.url };
+    return { id: tab.id, url: tab.url, windowId: tab.windowId };
   }
   async function identifyDocument(tabId: number, url: string): Promise<MeetingDocument> {
     const [frame] = await chrome.scripting.executeScript({
@@ -35,7 +65,7 @@ export default defineBackground(() => {
     if (!frame?.documentId || frame.result !== url) throw new Error('Meeting changed');
     return { tabId, url, documentId: frame.documentId };
   }
-  async function handle(command: PopupCommand): Promise<Reply> {
+  async function handle(command: PopupCommand, owner?: string): Promise<Reply> {
     if (command.type === 'connect') {
       if (pendingConnection) return fail();
       const attempt = {};
@@ -47,6 +77,12 @@ export default defineBackground(() => {
         if (pendingConnection === attempt) pendingConnection = null;
       }
     }
+    if (
+      command.type === 'end' ||
+      (command.type === 'pause' && !command.speechOnly && !command.sourceChange) ||
+      (command.type === 'vision' && !command.enabled)
+    )
+      discardImage();
     if (command.type === 'pause' || command.type === 'end') {
       pendingCapture = null;
       pendingConnection = null;
@@ -54,15 +90,102 @@ export default defineBackground(() => {
     if (command.type === 'inspect-meeting') {
       const { id, url } = await activeTab();
       const current = await workerCommand({ type: 'status' });
-      return current.ok ? { ...current, meeting: await identifyDocument(id, url) } : current;
+      return current.ok
+        ? {
+            ...current,
+            meeting: await identifyDocument(id, url),
+            captionsAvailable: !!meetingPlatform(url),
+          }
+        : current;
     }
     if (command.type === 'begin') return capture(command);
+    if (command.type === 'preview-image') return previewImage(command, owner);
+    if (command.type === 'share-image' || command.type === 'discard-image') {
+      const intent = pendingImage;
+      if (!intent || intent.id !== command.previewId || intent.owner !== owner) return fail();
+      if (command.type === 'discard-image') {
+        discardImage(intent);
+        return workerCommand({ type: 'status' });
+      }
+      if (!intent.frame || intent.sharing) return fail();
+      intent.sharing = true;
+      try {
+        if (!(await sameDocument(intent))) return fail();
+        return await workerCommand({
+          type: 'submit-image',
+          frame: intent.frame,
+          meeting: intent.meeting,
+          activation: intent.activation,
+        });
+      } finally {
+        discardImage(intent);
+      }
+    }
     if (!(await hasOffscreen()))
       return command.type === 'status' ? { ok: true, status: initialStatus(enabled) } : fail();
     return workerCommand(command);
   }
+  async function sameDocument(intent: ImageIntent): Promise<boolean> {
+    const { tabId, url, documentId } = intent.meeting;
+    const current = await activeTab();
+    return (
+      pendingImage === intent &&
+      current.id === tabId &&
+      current.url === url &&
+      current.windowId === intent.windowId &&
+      (await identifyDocument(tabId, url)).documentId === documentId &&
+      pendingImage === intent
+    );
+  }
+
+  async function previewImage(
+    command: Extract<PopupCommand, { type: 'preview-image' }>,
+    owner?: string,
+  ): Promise<Reply> {
+    if (!enabled || command.authorized !== true || capturingImage) return fail();
+    discardImage();
+    const tab = await activeTab();
+    const status = await workerCommand({ type: 'status' });
+    if (
+      tab.id !== command.meeting.tabId ||
+      tab.url !== command.meeting.url ||
+      capturingImage ||
+      !status.ok ||
+      status.status.vision !== 'ready' ||
+      !status.status.visionGrant
+    )
+      return fail();
+    const intent: ImageIntent = {
+      id: crypto.randomUUID(),
+      owner,
+      meeting: command.meeting,
+      windowId: tab.windowId,
+      activation: status.status.visionGrant,
+    };
+    pendingImage = intent;
+    capturingImage = true;
+    try {
+      await updateBadge();
+      if (!(await sameDocument(intent))) return fail();
+      const screenshot = await chrome.tabs.captureVisibleTab(intent.windowId, {
+        format: 'jpeg',
+        quality: 90,
+      });
+      if (!(await sameDocument(intent))) return fail();
+      const frame = await normalizeVisibleFrame(screenshot);
+      if (!(await sameDocument(intent))) return fail();
+      intent.frame = frame;
+      intent.timer = setTimeout(() => discardImage(intent), 30_000);
+      return { ...status, preview: { id: intent.id, url: 'data:image/jpeg;base64,' + frame.data } };
+    } finally {
+      if (!intent.frame) discardImage(intent);
+      capturingImage = false;
+      await updateBadge();
+    }
+  }
   async function capture(command: Extract<PopupCommand, { type: 'begin' }>): Promise<Reply> {
     if (!enabled || command.authorized !== true || pendingCapture) return fail();
+    if (command.source === 'captions' && !meetingPlatform(command.meeting.url)) return fail();
     const { source, meeting } = command;
     const { tabId, url, documentId } = meeting;
     const intent = { id: crypto.randomUUID(), tabId };
@@ -136,9 +259,10 @@ export default defineBackground(() => {
       message?.target === 'worker-status' &&
       sender.url === chrome.runtime.getURL('offscreen.html')
     ) {
-      const active = message.capture === 'active' || message.captionsActive === true;
+      speechIndicator = message.capture === 'active' || message.captionsActive === true;
+      if (pendingImage && message.visionGrant !== pendingImage.activation) discardImage();
       void Promise.all([
-        chrome.action.setBadgeText({ text: active ? 'ON' : '' }),
+        updateBadge(),
         chrome.action.setBadgeBackgroundColor({ color: '#b91c1c' }),
       ]).then(
         () => respond(true),
@@ -148,10 +272,16 @@ export default defineBackground(() => {
     }
     if (message?.target !== 'worker' || sender.url !== chrome.runtime.getURL('popup.html'))
       return false;
-    void handle(message.command as PopupCommand).then(respond, () => respond(fail()));
+    void handle(message.command as PopupCommand, sender.documentId).then(respond, () =>
+      respond(fail()),
+    );
     return true;
   });
+  chrome.tabs.onActivated?.addListener(({ tabId, windowId }) => {
+    if (pendingImage?.windowId === windowId && pendingImage.meeting.tabId !== tabId) discardImage();
+  });
   async function tabGone(id: number) {
+    if (pendingImage?.meeting.tabId === id) discardImage();
     if (pendingCapture && (pendingCapture.tabId === null || pendingCapture.tabId === id))
       pendingCapture = null;
     await workerCommand({ type: 'tab-gone', tabId: id });

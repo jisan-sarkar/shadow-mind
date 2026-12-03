@@ -587,7 +587,16 @@ describe('realtime gateway', () => {
   });
 
   it('pauses active capture when the live viewer leaves before automatic answering is armed', async () => {
-    const { captureClient, viewerClient, viewer } = await pair(undefined, true);
+    const { captureClient, viewerClient, viewer } = await pair(
+      {
+        language: new MockLanguageProvider(),
+        speech: null,
+        media: true,
+        vision: false,
+        live: true,
+      },
+      true,
+    );
     viewerClient.send({ ...request(), type: 'live.sync' });
     expect(await viewerClient.next()).toMatchObject({
       type: 'live.snapshot',
@@ -598,6 +607,7 @@ describe('realtime gateway', () => {
       type: 'capture.state',
       state: 'active',
       source: 'captions',
+      activation: randomUUID(),
       authorizedUse: true,
     });
     await captureClient.next();

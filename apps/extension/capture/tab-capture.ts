@@ -21,8 +21,36 @@ export function meetingPlatform(url: string | undefined) {
   return null;
 }
 
+const approvedOrigins = new Set(
+  (import.meta.env.VITE_APPROVED_CAPTURE_ORIGINS ?? '')
+    .split(',')
+    .map((origin: string) => origin.trim()),
+);
+const meetingOrigins = new Set([
+  'https://meet.google.com',
+  'https://app.zoom.us',
+  'https://teams.microsoft.com',
+]);
+
 export function allowedTab(url: string | undefined): boolean {
-  return meetingPlatform(url) !== null;
+  if (meetingPlatform(url)) return true;
+  if (!url) return false;
+  try {
+    const parsed = new URL(url);
+    const localFixture =
+      import.meta.env.MODE === 'test' &&
+      parsed.protocol === 'http:' &&
+      ['127.0.0.1', 'localhost'].includes(parsed.hostname);
+    return (
+      !parsed.username &&
+      !parsed.password &&
+      !meetingOrigins.has(parsed.origin) &&
+      (parsed.protocol === 'https:' || localFixture) &&
+      approvedOrigins.has(parsed.origin)
+    );
+  } catch {
+    return false;
+  }
 }
 
 // Chrome's tabCapture stream ID is mandatory; never fall back to microphone or desktop.

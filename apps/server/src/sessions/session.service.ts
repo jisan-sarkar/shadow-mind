@@ -1,3 +1,4 @@
+import type { PipelineProviders } from '../providers/types.js';
 import { randomUUID } from 'node:crypto';
 import { LIMITS } from '@shadow-mind/shared';
 import type {
@@ -22,10 +23,20 @@ export class SessionService {
   readonly #codes = new PairingCodes();
   readonly #now: () => number;
   #closed = false;
+  #providerFactory?: () => PipelineProviders;
 
   constructor(options: Options = {}) {
     this.#store = new SessionStore(options.capacity);
     this.#now = options.now ?? Date.now;
+  }
+
+  configureProviders(factory: () => PipelineProviders): void {
+    if (this.#providerFactory) throw new Error('Session provider factory is already configured');
+    this.#providerFactory = factory;
+  }
+
+  providers(id: string) {
+    return this.#store.providers(id, this.#now());
   }
 
   get size(): number {
@@ -37,6 +48,7 @@ export class SessionService {
     const now = this.#now();
     this.#store.sweep(now);
     const sessionId = randomUUID();
+    const providers = this.#providerFactory?.();
     const expiresAt = now + LIMITS.sessionTtlMs;
     const pairingExpiresAt = Math.min(now + LIMITS.pairingTtlMs, expiresAt);
     const token = this.#uniqueToken();
@@ -45,6 +57,7 @@ export class SessionService {
       const digest = this.#codes.digest(pairingCode);
       if (digest === null || !this.#store.canIssuePairing(digest)) continue;
       this.#store.insert({
+        ...(providers && { providers }),
         snapshot: {
           sessionId,
           revision: 0,
@@ -111,9 +124,11 @@ export class SessionService {
     const now = this.#now();
     this.#store.sweep(now);
     const sessionId = randomUUID();
+    const providers = this.#providerFactory?.();
     const expiresAt = now + LIMITS.sessionTtlMs;
     const token = this.#uniqueToken();
     this.#store.insert({
+      ...(providers && { providers }),
       snapshot: {
         sessionId,
         revision: 0,

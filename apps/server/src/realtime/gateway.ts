@@ -1,3 +1,6 @@
+import type { ProviderCapability } from '../providers/types.js';
+import type { ProviderIssue } from '@shadow-mind/shared';
+import type { LiveSnapshot } from '@shadow-mind/shared';
 import websocket from '@fastify/websocket';
 import {
   API_PATHS,
@@ -26,6 +29,7 @@ import type { Peer } from './connections.js';
 import { InputPipeline } from '../inputs/input-pipeline.js';
 import type { PipelineProviders } from '../inputs/input-pipeline.js';
 import type { LiveMeasurement } from '../live/answers.js';
+import { validateFrame } from '../inputs/visual-context.js';
 
 const version = PROTOCOL_VERSION;
 const CLOSE_GRACE_MS = 1000;
@@ -36,16 +40,25 @@ type SessionTransport = {
   ownerLostAt: number | null;
   seen: Map<string, true>;
   source?: CaptureSource;
+  speechActivation?: string;
+  visionActivation?: string;
+  validatingFrame?: string;
+  speechValidation?: string;
+  visionValidation?: string;
 };
 
 export class RealtimeGateway {
   readonly #connections = new Connections();
   readonly #viewers = new WeakMap<Peer, ViewerMode>();
+  readonly #captureIssue = new WeakMap<Peer, ProviderIssue>();
+  readonly #viewerLive = new WeakMap<Peer, LiveSnapshot>();
+  readonly #capabilityUpdates = new WeakMap<Peer, string>();
   readonly #states = new Map<string, SessionTransport>();
   readonly #upgrades = new RequestLimiter(30, 240);
   readonly #pairingRenewals = new RequestLimiter(5, 30);
   #timer: ReturnType<typeof setInterval> | undefined;
   #stopping = false;
+  #validatingFrames = 0;
 
   readonly #inputs: InputPipeline;
   constructor(
@@ -68,9 +81,35 @@ export class RealtimeGateway {
       },
       (id, live) => {
         const viewer = this.#connections.role(id, 'viewer');
-        if (viewer && this.#viewers.get(viewer) === 'live')
-          this.#send(viewer, { version, type: 'live.snapshot', live });
+        if (viewer && this.#viewers.get(viewer) === 'live') this.#sendLive(viewer, live);
         const capture = this.#connections.role(id, 'capture');
+        if (
+          capture &&
+          live.providerIssue &&
+          this.#captureIssue.get(capture) !== live.providerIssue
+        ) {
+          this.#captureIssue.set(capture, live.providerIssue);
+          this.#error(
+            capture,
+            live.providerIssue === 'rate-limit' ? 'RATE_LIMITED' : 'PROVIDER_UNAVAILABLE',
+            undefined,
+            live.providerIssue,
+          );
+        } else if (capture && !live.providerIssue) this.#captureIssue.delete(capture);
+        if (capture && live.capabilities) {
+          const key = `${live.capabilities.speech}:${live.capabilities.vision}`;
+          if (
+            this.#capabilityUpdates.get(capture) !== key &&
+            (live.armed || this.#capabilityUpdates.has(capture))
+          ) {
+            this.#capabilityUpdates.set(capture, key);
+            this.#send(capture, {
+              version,
+              type: 'live.capabilities',
+              capabilities: live.capabilities,
+            });
+          }
+        }
         if (capture && !live.armed)
           this.#send(capture, { version, type: 'live.status', armed: false });
       },
@@ -193,7 +232,7 @@ export class RealtimeGateway {
         this.#dispatch(peer, event, now);
       }
     } catch (error) {
-      const code = normalizeError(error).body.error.code;
+      const { code, providerIssue } = normalizeError(error).body.error;
       if (
         code === 'UNAUTHENTICATED' &&
         peer.identity &&
@@ -203,7 +242,7 @@ export class RealtimeGateway {
         this.#end(peer.identity.sessionId, 'expired');
         return;
       }
-      this.#error(peer, code, event.requestId);
+      this.#error(peer, code, event.requestId, providerIssue);
       if (!peer.identity || code === 'UNAUTHENTICATED' || code === 'INTERNAL_ERROR')
         this.#close(peer, 1008);
     }
@@ -236,7 +275,59 @@ export class RealtimeGateway {
     this.#snapshot(peer, 'auth.ok', event.requestId, snapshot);
   }
 
-  #dispatch(peer: Peer, event: Exclude<ClientEvent, { type: 'auth' }>, now: number): void {
+  #beforeActivation(
+    peer: Peer,
+    state: SessionTransport,
+    event: Exclude<ClientEvent, { type: 'auth' }>,
+    viewer: Peer,
+    lane: 'speechValidation' | 'visionValidation',
+    required: ProviderCapability[],
+    live: boolean,
+  ): boolean {
+    if (state[lane] === event.requestId) return true;
+    if (state[lane]) throw new AppError('BACKPRESSURE');
+    const id = peer.identity!.sessionId;
+    const [first, ...remaining] = required;
+    if (!first) return false;
+    const check = this.#inputs.validateProvider(id, first, live);
+    if (!check) {
+      for (const capability of remaining) this.#inputs.validateProvider(id, capability, live);
+      return false;
+    }
+    state[lane] = event.requestId;
+    const current = () =>
+      !peer.closing &&
+      this.#states.get(id) === state &&
+      state[lane] === event.requestId &&
+      this.#connections.role(id, 'viewer') === viewer;
+    void (async () => {
+      try {
+        await check;
+        for (const capability of remaining) {
+          if (!current()) throw new AppError('INVALID_STATE');
+          await this.#inputs.validateProvider(id, capability, live);
+        }
+        if (!current()) throw new AppError('INVALID_STATE');
+        this.#dispatch(peer, event, Date.now(), true);
+      } catch (error) {
+        if (peer.closing || this.#states.get(id) !== state) return;
+        const { code, providerIssue } = current()
+          ? normalizeError(error).body.error
+          : normalizeError(new AppError('INVALID_STATE')).body.error;
+        this.#error(peer, code, event.requestId, providerIssue);
+      } finally {
+        if (state[lane] === event.requestId) delete state[lane];
+      }
+    })();
+    return true;
+  }
+
+  #dispatch(
+    peer: Peer,
+    event: Exclude<ClientEvent, { type: 'auth' }>,
+    now: number,
+    verified = false,
+  ): void {
     if (!peer.digest || !peer.identity) throw new AppError('UNAUTHENTICATED');
     const identity = this.sessions.authenticateDigest(peer.digest);
     if (identity.sessionId !== peer.identity.sessionId || identity.role !== peer.identity.role) {
@@ -263,12 +354,7 @@ export class RealtimeGateway {
         if (this.sessions.isPractice(id) || this.#viewers.get(peer) === 'manual')
           throw new AppError('FORBIDDEN');
         this.#viewers.set(peer, 'live');
-        this.#send(peer, {
-          version,
-          type: 'live.snapshot',
-          requestId: event.requestId,
-          live: this.#inputs.live.snapshot(id),
-        });
+        this.#sendLive(peer, this.#inputs.live.snapshot(id), event.requestId);
         this.viewerPaired(id);
         return;
       }
@@ -284,6 +370,19 @@ export class RealtimeGateway {
         if (!viewer || this.#viewers.get(viewer) !== 'live') throw new AppError('INVALID_STATE');
         const key = `${identity.role}:${event.requestId}`;
         if (!state.seen.has(key)) {
+          if (
+            !verified &&
+            this.#beforeActivation(
+              peer,
+              state,
+              event,
+              viewer,
+              'speechValidation',
+              ['language'],
+              true,
+            )
+          )
+            return;
           this.#inputs.enableLive(id);
           this.#remember(state, key);
         }
@@ -319,7 +418,8 @@ export class RealtimeGateway {
         });
         return;
       case 'pairing.renew': {
-        if (this.sessions.captureStateById(id) === 'active') throw new AppError('INVALID_STATE');
+        if (this.sessions.captureStateById(id) === 'active' || state.visionActivation)
+          throw new AppError('INVALID_STATE');
         if (state.seen.has(`renew:${event.requestId}`)) throw new AppError('INVALID_STATE');
         if (this.#pairingRenewals.take(id) !== null) throw new AppError('RATE_LIMITED');
         const pairing = this.sessions.renewPairing(id);
@@ -341,6 +441,84 @@ export class RealtimeGateway {
         this.#send(peer, { version, type: 'ack', requestId: event.requestId });
         this.#end(id, 'requested');
         return;
+      case 'vision.set':
+      case 'vision.share':
+      case 'profile.set': {
+        const viewer = this.#connections.role(id, 'viewer');
+        if (!viewer || this.#viewers.get(viewer) !== 'live') throw new AppError('INVALID_STATE');
+        const key = `capture:${event.requestId}`;
+        if (!state.seen.has(key)) {
+          if (event.type === 'vision.set') {
+            if (
+              event.activation &&
+              state.visionActivation &&
+              state.visionActivation !== event.activation
+            )
+              throw new AppError('INVALID_STATE');
+            if (event.activation) {
+              this.#inputs.checkCaptureSource(id, 'frame');
+              if (
+                !verified &&
+                this.#beforeActivation(
+                  peer,
+                  state,
+                  event,
+                  viewer,
+                  'visionValidation',
+                  ['language', 'vision'],
+                  true,
+                )
+              )
+                return;
+            } else delete state.visionValidation;
+            if (state.visionActivation !== (event.activation ?? undefined))
+              this.#inputs.live.setVision(id, event.activation !== null);
+            if (event.activation) state.visionActivation = event.activation;
+            else delete state.visionActivation;
+          } else if (event.type === 'profile.set') {
+            this.#inputs.live.setProfile(id, event.text);
+          } else {
+            if (state.visionActivation !== event.activation) throw new AppError('INVALID_STATE');
+            if (state.validatingFrame === event.requestId) return;
+            if (
+              state.validatingFrame ||
+              this.#validatingFrames >= 4 ||
+              this.#inputs.live.snapshot(id).capabilities?.vision === 'processing'
+            )
+              throw new AppError('BACKPRESSURE');
+            state.validatingFrame = event.requestId;
+            this.#validatingFrames++;
+            void validateFrame(event.frame)
+              .then((image) => {
+                if (
+                  this.#states.get(id) !== state ||
+                  state.visionActivation !== event.activation ||
+                  peer.identity?.sessionId !== id ||
+                  this.sessions.captureStateById(id) === null
+                )
+                  throw new AppError('INVALID_STATE');
+                this.#inputs.live.submitImage(id, image, now);
+                this.#remember(state, key);
+                this.#send(peer, { version, type: 'ack', requestId: event.requestId });
+              })
+              .catch((error: unknown) => {
+                this.#error(
+                  peer,
+                  error instanceof AppError ? error.code : 'INTERNAL_ERROR',
+                  event.requestId,
+                );
+              })
+              .finally(() => {
+                this.#validatingFrames--;
+                if (state.validatingFrame === event.requestId) delete state.validatingFrame;
+              });
+            return;
+          }
+          this.#remember(state, key);
+        }
+        this.#send(peer, { version, type: 'ack', requestId: event.requestId });
+        return;
+      }
       case 'capture.state': {
         const key = `${identity.role}:${event.requestId}`;
         if (state.seen.has(key)) {
@@ -348,6 +526,7 @@ export class RealtimeGateway {
           return;
         }
         if (event.state === 'active') {
+          if (event.sourceChange || event.speechOnly) throw new AppError('INVALID_STATE');
           const viewer = this.#connections.role(id, 'viewer');
           if (
             !viewer ||
@@ -357,12 +536,44 @@ export class RealtimeGateway {
             state.source
           )
             throw new AppError('INVALID_STATE');
-          this.#inputs.checkCaptureSource(event.source);
+          if (
+            this.#viewers.get(viewer) === 'live' &&
+            (!event.activation || (event.source !== 'captions' && event.source !== 'tab_audio'))
+          )
+            throw new AppError('INVALID_STATE');
+          this.#inputs.checkCaptureSource(id, event.source);
+          const live = this.#viewers.get(viewer) === 'live';
+          const required: ProviderCapability[] =
+            event.source === 'tab_audio'
+              ? live
+                ? ['language', 'audio']
+                : ['audio']
+              : event.source === 'frame'
+                ? ['language', 'vision']
+                : live
+                  ? ['language']
+                  : [];
+          if (
+            !verified &&
+            this.#beforeActivation(peer, state, event, viewer, 'speechValidation', required, live)
+          )
+            return;
           state.source = event.source;
+          if (event.activation) state.speechActivation = event.activation;
+          if (event.source === 'captions' || event.source === 'tab_audio')
+            this.#inputs.live.setSpeech(id, event.source);
         } else {
           if (event.state !== 'paused') throw new AppError('INVALID_STATE');
           delete state.source;
-          this.#inputs.pause(id);
+          delete state.speechValidation;
+          if (event.speechOnly || event.sourceChange)
+            this.#inputs.stopSpeech(id, Boolean(state.speechActivation && event.sourceChange));
+          else {
+            delete state.visionActivation;
+            delete state.visionValidation;
+            this.#inputs.pause(id, true);
+          }
+          delete state.speechActivation;
         }
         const previousRevision = state.revision;
         const updated = this.sessions.updateCaptureState(id, event.state);
@@ -399,6 +610,11 @@ export class RealtimeGateway {
                   ? 'frame'
                   : undefined;
           if (source !== undefined && state.source !== source) throw new AppError('INVALID_STATE');
+          if (
+            (event.type === 'input.audio' || event.type === 'input.caption') &&
+            event.activation !== state.speechActivation
+          )
+            throw new AppError('INVALID_STATE');
           this.#inputs.handle(id, event);
           this.#remember(state, key);
         }
@@ -440,6 +656,45 @@ export class RealtimeGateway {
     this.#send(peer, event());
   }
 
+  #sendLive(peer: Peer, live: LiveSnapshot, requestId?: string): void {
+    const previous = this.#viewerLive.get(peer);
+    const stored = { ...live, cards: live.cards.map((card) => ({ ...card })) };
+    this.#viewerLive.set(peer, stored);
+    if (requestId || !previous) {
+      this.#send(peer, { version, type: 'live.snapshot', live, ...(requestId && { requestId }) });
+      return;
+    }
+    const before = new Map(previous.cards.map((card) => [card.id, card]));
+    const cards = live.cards.filter((card) => {
+      const prior = before.get(card.id);
+      return (
+        !prior ||
+        prior.question !== card.question ||
+        prior.text !== card.text ||
+        prior.status !== card.status ||
+        prior.source !== card.source
+      );
+    });
+    const reordered =
+      live.cards.length !== previous.cards.length ||
+      live.cards.some((card, index) => card.id !== previous.cards[index]?.id);
+    this.#send(peer, {
+      version,
+      type: 'live.delta',
+      delta: {
+        fromRevision: previous.revision,
+        revision: live.revision,
+        armed: live.armed,
+        notice: live.notice,
+        ...(live.providerIssue && { providerIssue: live.providerIssue }),
+        cards,
+        ...(live.capabilities && { capabilities: live.capabilities }),
+        ...(live.historyTrimmed && { historyTrimmed: true }),
+        ...(reordered && { order: live.cards.map((card) => card.id) }),
+      },
+    });
+  }
+
   #send(peer: Peer, event: ServerEvent): void {
     if (!sendEvent(peer, event)) {
       // Defer detachment until close to keep revision broadcasts ordered.
@@ -447,8 +702,8 @@ export class RealtimeGateway {
     }
   }
 
-  #error(peer: Peer, code: ErrorCode, requestId?: string): void {
-    const error = normalizeError(new AppError(code)).body.error;
+  #error(peer: Peer, code: ErrorCode, requestId?: string, providerIssue?: ProviderIssue): void {
+    const error = normalizeError(new AppError(code, providerIssue)).body.error;
     this.#send(peer, { version, type: 'error', error, ...(requestId ? { requestId } : {}) });
   }
 
@@ -476,6 +731,11 @@ export class RealtimeGateway {
     peer.identity = null;
     peer.digest = null;
     if (this.#stopping || !identity) return;
+    const transport = this.#states.get(identity.sessionId);
+    if (transport) {
+      delete transport.speechValidation;
+      delete transport.visionValidation;
+    }
     if (identity.role === 'viewer' && !this.sessions.isPractice(identity.sessionId)) {
       this.#viewers.delete(peer);
       this.viewerPaired(identity.sessionId);
@@ -486,7 +746,11 @@ export class RealtimeGateway {
         this.#inputs.pause(identity.sessionId, true);
         const paused = this.sessions.updateCaptureState(identity.sessionId, 'paused');
         const state = this.#states.get(identity.sessionId);
-        if (state) delete state.source;
+        if (state) {
+          delete state.source;
+          delete state.speechActivation;
+          delete state.visionActivation;
+        }
         if (paused && state && paused.revision !== state.revision) {
           state.revision = paused.revision;
           this.#broadcast(identity.sessionId, {
@@ -506,6 +770,8 @@ export class RealtimeGateway {
     state.ownerLostAt = Date.now();
     if (identity.role !== 'capture') return;
     delete state.source;
+    delete state.speechActivation;
+    delete state.visionActivation;
     this.#inputs.pause(identity.sessionId, true);
     if (snapshot.captureState === 'active') {
       const paused = this.sessions.updateCaptureState(identity.sessionId, 'paused');

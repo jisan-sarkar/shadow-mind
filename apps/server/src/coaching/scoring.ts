@@ -7,6 +7,11 @@ import {
 import type { CoachingGrade, CoachingResponse } from '@shadow-mind/shared';
 
 const followupSchema = z.strictObject({ dimension: coachingDimensionSchema });
+export const coachingOutputSchemas = {
+  followup: z.toJSONSchema(followupSchema),
+  grade: z.toJSONSchema(coachingGradeSchema),
+  assessment: z.toJSONSchema(z.strictObject({ grades: z.array(coachingGradeSchema).length(3) })),
+};
 const assessmentSchema = z.strictObject({ grades: coachingGradesSchema });
 
 export function parseFollowup(value: unknown) {

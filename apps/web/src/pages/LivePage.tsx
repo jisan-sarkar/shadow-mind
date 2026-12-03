@@ -1,3 +1,4 @@
+import { providerIssueMessage } from '@shadow-mind/shared';
 import { lazy, memo, Suspense, useEffect } from 'react';
 import type { LiveSnapshot } from '@shadow-mind/shared';
 import { PairingForm } from '../components/PairingForm';
@@ -9,6 +10,9 @@ const notices = {
   provider: 'The AI provider could not complete the latest request.',
   'rate-limit': 'A request limit was reached. Wait before sharing another question.',
   busy: 'The service is busy. Some input was skipped.',
+  unreadable: 'The shared image was unclear. Share a clearer image from the extension.',
+  incomplete: 'The question needs more context. Finish it aloud or share the full prompt.',
+  truncated: 'The answer reached its length limit. The partial answer is shown below.',
 };
 const cardStatus = {
   streaming: 'Preparing answer',
@@ -50,7 +54,11 @@ export default function LivePage() {
   const session = useSession();
   const { live, phase, capture } = session;
   const showingFeed = phase === 'connected' || phase === 'reconnecting';
-  const providerNotice = live?.notice ? notices[live.notice] : undefined;
+  const providerNotice = live?.providerIssue
+    ? providerIssueMessage[live.providerIssue]
+    : live?.notice
+      ? notices[live.notice]
+      : undefined;
   const feedNotice =
     phase === 'reconnecting' ? 'Connection lost. Trying to reconnect.' : providerNotice;
   const { viewport, list, atLatest, handleScroll, jumpToLatest } = useFeedScroll(
@@ -63,7 +71,12 @@ export default function LivePage() {
   if (!showingFeed)
     return (
       <main className="pair-screen" id="main-content" tabIndex={-1}>
-        <section className="pair-dialog" role="dialog" aria-labelledby="pair-heading">
+        <section
+          className="pair-dialog"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="pair-heading"
+        >
           <img className="pair-logo" src="/logo.svg" width="54" height="54" alt="" />
           <h1>Shadow Mind</h1>
           <h2 id="pair-heading">Connect to your session</h2>
@@ -79,17 +92,26 @@ export default function LivePage() {
   const status =
     phase === 'reconnecting'
       ? 'Reconnecting'
-      : capture === 'active' && live?.armed
-        ? 'Capture active'
-        : capture === 'paused'
-          ? 'Capture paused'
-          : 'Connected';
+      : live?.capabilities?.vision === 'processing'
+        ? capture === 'active'
+          ? 'Speech active · Processing image'
+          : 'Processing image'
+        : capture === 'active' && live?.armed
+          ? 'Capture active'
+          : live?.capabilities?.vision === 'ready'
+            ? 'Vision ready'
+            : capture === 'paused' && !live?.armed
+              ? 'Capture paused'
+              : 'Connected';
   const latest = live?.cards[0];
   const announcement = latest
     ? latest.status === 'completed'
       ? `Answer ready. ${latest.question}`
       : `${cardStatus[latest.status]}. ${latest.question}`
     : '';
+  const hasEnabledInput =
+    live?.capabilities &&
+    (live.capabilities.speech !== 'off' || live.capabilities.vision !== 'off');
   return (
     <main className="live-shell" id="main-content" tabIndex={-1}>
       <header className="topbar">
@@ -100,7 +122,9 @@ export default function LivePage() {
         <div className="connection">
           <span
             className="connection-status"
-            data-state={phase === 'reconnecting' || capture === 'paused' ? 'pending' : 'connected'}
+            data-state={
+              phase === 'reconnecting' || status === 'Capture paused' ? 'pending' : 'connected'
+            }
             aria-live="polite"
           >
             {status}
@@ -137,11 +161,11 @@ export default function LivePage() {
           <div className="empty-feed">
             <h2>Waiting for a question</h2>
             <p className="muted">
-              {capture === 'paused'
+              {status === 'Capture paused'
                 ? 'Resume in the extension when you’re ready.'
-                : live?.armed
-                  ? 'Answers will appear here.'
-                  : 'Start the session in the extension.'}
+                : hasEnabledInput
+                  ? 'Use an enabled capability in the extension to submit a question.'
+                  : 'Turn on Speech or Vision in the extension.'}
             </p>
           </div>
         )}
@@ -150,6 +174,7 @@ export default function LivePage() {
             <AnswerEntry key={card.id} {...card} />
           ))}
         </ol>
+        {live?.historyTrimmed && <p className="feed-notice">Older answers have expired.</p>}
       </div>
       {!atLatest && (
         <button type="button" className="jump" onClick={jumpToLatest}>

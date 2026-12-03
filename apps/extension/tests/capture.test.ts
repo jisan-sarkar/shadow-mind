@@ -67,10 +67,19 @@ describe('authorized media utilities', () => {
 });
 
 describe('capture resource cleanup', () => {
-  it('releases media even if audio graph disconnection throws', async () => {
+  it('restores audio through one direct route and releases media even if disconnection throws', async () => {
     const stop = vi.fn();
     const close = vi.fn(async () => {});
     const portClose = vi.fn();
+    const destination = {};
+    const sourceConnect = vi.fn();
+    const worklet = {
+      port: { onmessage: null, close: portClose },
+      connect: vi.fn(),
+      disconnect: vi.fn(() => {
+        throw new Error('Already disconnected');
+      }),
+    };
     const track = { readyState: 'live', stop, addEventListener: vi.fn() };
     vi.stubGlobal('navigator', {
       mediaDevices: { getUserMedia: async () => ({ getTracks: () => [track] }) },
@@ -81,10 +90,10 @@ describe('capture resource cleanup', () => {
       class {
         sampleRate = LIMITS.audioSampleRate;
         state = 'running';
-        destination = {};
+        destination = destination;
         audioWorklet = { addModule: async () => {} };
         createMediaStreamSource() {
-          return { connect: vi.fn() };
+          return { connect: sourceConnect };
         }
         resume = async () => {};
         close = close;
@@ -93,10 +102,8 @@ describe('capture resource cleanup', () => {
     vi.stubGlobal(
       'AudioWorkletNode',
       class {
-        port = { onmessage: null, close: portClose };
-        connect = vi.fn();
-        disconnect() {
-          throw new Error('Already disconnected');
+        constructor() {
+          return worklet;
         }
       },
     );
@@ -107,8 +114,11 @@ describe('capture resource cleanup', () => {
         async () => {},
         () => {},
       );
+      expect(sourceConnect.mock.calls).toEqual([[destination], [worklet]]);
+      expect(worklet.connect).toHaveBeenCalledExactlyOnceWith(destination);
       expect(() => manager.stop()).not.toThrow();
       expect(stop).toHaveBeenCalledOnce();
+      expect(worklet.port.onmessage).toBeNull();
       expect(portClose).toHaveBeenCalledOnce();
       expect(close).toHaveBeenCalledOnce();
       manager.stop();

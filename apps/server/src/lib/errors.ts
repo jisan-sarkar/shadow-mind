@@ -1,4 +1,4 @@
-import type { ApiErrorResponse, ErrorCode } from '@shadow-mind/shared';
+import type { ApiErrorResponse, ErrorCode, ProviderIssue } from '@shadow-mind/shared';
 import type { FastifyInstance } from 'fastify';
 
 const errorDefaults = {
@@ -17,7 +17,10 @@ const errorDefaults = {
 } as const satisfies Record<ErrorCode, { status: number; retryable: boolean }>;
 
 export class AppError extends Error {
-  constructor(public readonly code: ErrorCode) {
+  constructor(
+    public readonly code: ErrorCode,
+    public readonly providerIssue?: ProviderIssue,
+  ) {
     super(code);
     this.name = 'AppError';
   }
@@ -30,7 +33,16 @@ function response(code: ErrorCode, status: number = errorDefaults[code].status):
 }
 
 export function normalizeError(error: unknown): HttpError {
-  if (error instanceof AppError) return response(error.code);
+  if (error instanceof AppError) {
+    const normalized = response(error.code);
+    if (error.providerIssue) {
+      normalized.body.error.providerIssue = error.providerIssue;
+      normalized.body.error.retryable = ['rate-limit', 'timeout', 'provider-unavailable'].includes(
+        error.providerIssue,
+      );
+    }
+    return normalized;
+  }
   const status =
     typeof error === 'object' && error !== null && 'statusCode' in error
       ? error.statusCode

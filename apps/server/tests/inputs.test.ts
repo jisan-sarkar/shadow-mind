@@ -370,7 +370,7 @@ describe('bounded input handling', () => {
         {
           type: 'error',
           version: PROTOCOL_VERSION,
-          error: { code: 'RATE_LIMITED', retryable: true },
+          error: { code: 'RATE_LIMITED', retryable: true, providerIssue: 'rate-limit' },
           source: 'remote_audio',
         },
       ]),

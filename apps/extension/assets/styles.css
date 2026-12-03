@@ -1,14 +1,8 @@
+@import '@shadow-mind/shared/ui-tokens.css';
+
 :root {
-  font-family: system-ui, sans-serif;
-  color-scheme: dark;
-  --bg: #17181b;
-  --panel: #222328;
-  --control: #292b31;
-  --border: #383b44;
-  --ink: #f3f4f6;
-  --muted: #a6aab5;
-  --positive: #65da8e;
-  --danger: #ff9a9a;
+  --control: var(--soft);
+  --positive: var(--success);
 }
 * {
   box-sizing: border-box;
@@ -76,7 +70,8 @@ h2 {
   margin-top: 5px;
 }
 button,
-a {
+a,
+textarea {
   font: inherit;
 }
 button {
@@ -88,6 +83,16 @@ button {
   background: var(--control);
   cursor: pointer;
 }
+textarea {
+  width: 100%;
+  resize: vertical;
+  max-height: 140px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--ink);
+  background: var(--control);
+}
 button:hover:not(:disabled) {
   filter: brightness(1.15);
 }
@@ -96,9 +101,9 @@ button:disabled {
   cursor: default;
 }
 .primary {
-  background: #eff0f3;
-  color: #18191d;
-  border-color: #eff0f3;
+  background: var(--accent);
+  color: var(--on-accent);
+  border-color: var(--accent);
   font-weight: 620;
   min-height: 46px;
 }
@@ -111,9 +116,6 @@ button:disabled {
   background: transparent;
   border-color: transparent;
   color: var(--muted);
-}
-.knob {
-  fill: var(--bg);
 }
 .quiet {
   color: var(--muted);
@@ -129,23 +131,10 @@ a.quiet {
 }
 .danger {
   color: var(--danger);
-  background: #422b2e;
-  border-color: #594045;
+  background: var(--panel);
+  border-color: var(--danger);
 }
 .muted,
-.settings-detail {
-  color: var(--muted);
-  font-size: 13px;
-  overflow-wrap: anywhere;
-}
-.settings-detail {
-  background: var(--panel);
-  padding: 10px;
-  border-radius: 8px;
-}
-.settings-detail p + p {
-  margin-top: 5px;
-}
 .empty-code {
   color: var(--muted);
   font-size: 20px;
@@ -238,7 +227,7 @@ time {
   font-size: 13px;
 }
 :focus-visible {
-  outline: 2px solid #b3cdfb;
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 @media (prefers-reduced-motion: reduce) {
@@ -271,4 +260,16 @@ time {
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+
+.screenshot-preview {
+  display: block;
+  width: 100%;
+  max-height: 220px;
+  object-fit: contain;
+}
+
+.configure-ai {
+  align-self: flex-start;
+  margin-bottom: 10px;
 }

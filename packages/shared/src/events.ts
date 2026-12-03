@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { liveSnapshotSchema } from './live.js';
+import { liveCapabilitiesSchema, liveDeltaSchema, liveSnapshotSchema } from './live.js';
 import { LIMITS, PROTOCOL_VERSION } from './constants.js';
 import { coachingActionSchema, coachingRoundSchema } from './coaching.js';
 import { practiceAnswersSchema, practiceTrackSchema } from './practice.js';
@@ -44,8 +44,16 @@ export const clientEventSchema = z.discriminatedUnion('type', [
     state: captureStateSchema,
     source: captureSourceSchema.optional(),
     authorizedUse: z.literal(true).optional(),
+    activation: idSchema.optional(),
+    sourceChange: z.literal(true).optional(),
+    speechOnly: z.literal(true).optional(),
   }),
-  z.strictObject({ ...request, type: z.literal('input.audio'), chunk: audioChunkSchema }),
+  z.strictObject({
+    ...request,
+    type: z.literal('input.audio'),
+    chunk: audioChunkSchema,
+    activation: idSchema.optional(),
+  }),
   z.strictObject({
     ...request,
     type: z.literal('input.caption'),
@@ -53,8 +61,26 @@ export const clientEventSchema = z.discriminatedUnion('type', [
     text: textSchema,
     final: z.boolean(),
     automatic: z.literal(true).optional(),
+    activation: idSchema.optional(),
   }),
   z.strictObject({ ...request, type: z.literal('input.frame'), frame: visualFrameSchema }),
+  z.strictObject({
+    ...request,
+    type: z.literal('vision.set'),
+    activation: idSchema.nullable(),
+  }),
+  z.strictObject({
+    ...request,
+    type: z.literal('vision.share'),
+    activation: idSchema,
+    authorizedUse: z.literal(true),
+    frame: visualFrameSchema,
+  }),
+  z.strictObject({
+    ...request,
+    type: z.literal('profile.set'),
+    text: z.string().trim().min(1).max(4000).nullable(),
+  }),
   z.strictObject({ ...request, type: z.literal('input.manual'), text: textSchema }),
   z.strictObject({
     ...request,
@@ -83,7 +109,13 @@ export const serverEventSchema = z.discriminatedUnion('type', [
     requestId: idSchema.optional(),
     live: liveSnapshotSchema,
   }),
+  z.strictObject({ version, type: z.literal('live.delta'), delta: liveDeltaSchema }),
   z.strictObject({ version, type: z.literal('live.status'), armed: z.boolean() }),
+  z.strictObject({
+    version,
+    type: z.literal('live.capabilities'),
+    capabilities: liveCapabilitiesSchema,
+  }),
   z.strictObject({
     version,
     type: z.literal('coach.snapshot'),
@@ -158,6 +190,9 @@ const roleEvents = {
     'input.audio',
     'input.caption',
     'input.frame',
+    'vision.set',
+    'vision.share',
+    'profile.set',
     'assistant.cancel',
   ],
   viewer: [

@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { LIMITS, PROTOCOL_VERSION } from '@shadow-mind/shared';
 import type { ServerEvent, SessionSnapshot } from '@shadow-mind/shared';
 import { AppError } from '../lib/errors.js';
-import type { LanguageProvider, GenerationInput } from '../providers/types.js';
+import { forSession } from '../providers/types.js';
+import type { LanguageProvider, GenerationInput, ProviderSource } from '../providers/types.js';
 import type { SessionService } from '../sessions/session.service.js';
 import { boundedDeltas } from './response-stream.js';
 
@@ -19,7 +20,7 @@ export class Assistant {
   #running = 0;
   constructor(
     private readonly sessions: SessionService,
-    private readonly provider: LanguageProvider | null,
+    private readonly provider: ProviderSource<LanguageProvider>,
     private readonly publish: Publish,
   ) {}
 
@@ -48,7 +49,7 @@ export class Assistant {
     input: GenerationInput,
     finish: (result: { text: string } | { error: 'failed' | 'rate-limited' | 'cancelled' }) => void,
   ): string {
-    const provider = this.provider;
+    const provider = forSession(this.provider, id);
     if (!provider) throw new AppError('PROVIDER_UNAVAILABLE');
     const job = this.#reserve(id, 'coaching');
     queueMicrotask(() => {
@@ -84,7 +85,7 @@ export class Assistant {
   }
 
   #reserve(id: string, origin: Job['origin']): Job {
-    if (!this.provider) throw new AppError('PROVIDER_UNAVAILABLE');
+    if (!forSession(this.provider, id)) throw new AppError('PROVIDER_UNAVAILABLE');
     if (this.#jobs.has(id) || this.#running >= 4) throw new AppError('BACKPRESSURE');
     const job: Job = { answerId: randomUUID(), controller: new AbortController(), origin };
     this.#jobs.set(id, job);
@@ -133,9 +134,10 @@ export class Assistant {
       const input = await prepare(job.controller.signal);
       job.controller.signal.throwIfAborted();
       if (this.sessions.captureStateById(id) === null) return;
-      if (!this.provider) throw new AppError('PROVIDER_UNAVAILABLE');
+      const provider = forSession(this.provider, id);
+      if (!provider) throw new AppError('PROVIDER_UNAVAILABLE');
       let length = 0;
-      for await (const chunk of this.provider.stream(input, job.controller.signal)) {
+      for await (const chunk of provider.stream(input, job.controller.signal)) {
         job.controller.signal.throwIfAborted();
         for (const delta of boundedDeltas(chunk, LIMITS.maxAnswerChars - length)) {
           if (

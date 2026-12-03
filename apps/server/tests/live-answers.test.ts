@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, it, vi } from 'vitest';
-import { liveSnapshotSchema } from '@shadow-mind/shared';
+import { liveSnapshotSchema, maxLiveCards } from '@shadow-mind/shared';
 import type { LiveSnapshot, Transcript } from '@shadow-mind/shared';
 import { LiveAnswers } from '../src/live/answers.js';
 
@@ -52,7 +52,7 @@ it('replaces a failed attempt with a usable retry of the same question', async (
   expect(live.snapshot(id).cards).toMatchObject([{ id: originalId, status: 'completed' }]);
 });
 
-it('updates the original answer card when a later clause completes the prompt', async () => {
+it('keeps a completed answer when a later clause materially changes the question', async () => {
   const prefix = 'What happens if the connection drops';
   const suffix = 'during a request and then returns?';
   const live = new LiveAnswers(
@@ -71,7 +71,8 @@ it('updates the original answer card when a later clause completes the prompt', 
   const originalId = live.snapshot(id).cards[0]?.id;
   await live.accept(id, input(suffix));
   expect(live.snapshot(id).cards).toMatchObject([
-    { id: originalId, question: `${prefix} ${suffix}`, status: 'completed' },
+    { question: `${prefix} ${suffix}`, status: 'completed' },
+    { id: originalId, question: prefix, status: 'completed' },
   ]);
 });
 
@@ -100,7 +101,8 @@ it('keeps an extended question within the viewer contract while answering the fu
   await live.accept(id, input(suffix));
   expect(liveSnapshotSchema.safeParse(live.snapshot(id)).success).toBe(true);
   expect(live.snapshot(id).cards).toMatchObject([
-    { id: originalId, question: expect.stringMatching(/…$/), status: 'completed' },
+    { question: expect.stringMatching(/…$/), status: 'completed' },
+    { id: originalId, question: prefix, status: 'completed' },
   ]);
   expect(answerPrompts.at(-1)).toBe(fullQuestion);
 });
@@ -377,4 +379,220 @@ it('processes queued follow-ups in order and passes earlier turns into classific
       source: 'remote_audio',
     },
   ]);
+});
+
+it('rejects unreadable visual evidence and cancels only the disabled input source', async () => {
+  const image = { mimeType: 'image/jpeg' as const, data: 'synthetic normalized frame' };
+  const provider = {
+    async *stream(
+      request: Parameters<import('../src/providers/types.js').LanguageProvider['stream']>[0],
+      signal: AbortSignal,
+    ) {
+      if (request.image && request.json) {
+        yield '{"readable":false}';
+      } else if (request.json) {
+        const { transcript } = JSON.parse(request.text) as { transcript: string };
+        yield JSON.stringify({ kind: 'answer', question: transcript, confidence: 1 });
+      } else {
+        signal.throwIfAborted();
+        yield 'A supported answer.';
+      }
+    },
+  };
+  const live = new LiveAnswers(
+    provider,
+    () => {},
+    () => true,
+  );
+  const id = randomUUID();
+  live.setVision(id, true);
+  live.setSpeech(id, 'captions');
+  live.submitImage(id, image, Date.now());
+  await vi.waitFor(() =>
+    expect(live.snapshot(id)).toMatchObject({
+      notice: 'unreadable',
+      capabilities: { speech: 'captions', vision: 'ready' },
+      cards: [],
+    }),
+  );
+  live.setVision(id, false);
+  await live.accept(id, input('What is a thread?', 'caption'));
+  expect(live.snapshot(id)).toMatchObject({
+    capabilities: { speech: 'captions', vision: 'off' },
+    cards: [{ source: 'speech', status: 'completed' }],
+  });
+  live.setVision(id, true);
+  live.setSpeech(id, 'off');
+  expect(live.snapshot(id).capabilities).toEqual({ speech: 'off', vision: 'ready' });
+  live.end(id);
+});
+
+it('processes Speech while visual extraction is stalled and keeps Speech active when Vision stops', async () => {
+  const extractionStarted = Promise.withResolvers<void>();
+  const extractionStopped = Promise.withResolvers<void>();
+  const live = new LiveAnswers(
+    {
+      async *stream({ image, json, text }, signal) {
+        if (image && json) {
+          extractionStarted.resolve();
+          try {
+            await new Promise<void>((resolve) =>
+              signal.addEventListener('abort', () => resolve(), { once: true }),
+            );
+            signal.throwIfAborted();
+          } finally {
+            extractionStopped.resolve();
+          }
+          return;
+        }
+        if (json)
+          yield JSON.stringify({
+            kind: 'answer',
+            question: JSON.parse(text).transcript,
+            confidence: 1,
+          });
+        else yield 'Speech answer.';
+      },
+    },
+    () => {},
+    () => true,
+  );
+  const id = randomUUID();
+  live.setVision(id, true);
+  live.setSpeech(id, 'captions');
+  live.submitImage(id, { mimeType: 'image/jpeg', data: 'fixture' }, Date.now());
+  await extractionStarted.promise;
+  await live.accept(id, input('What is a thread?', 'caption'));
+  expect(live.snapshot(id)).toMatchObject({
+    capabilities: { speech: 'captions', vision: 'processing' },
+    cards: [{ source: 'speech', status: 'completed', text: 'Speech answer.' }],
+  });
+  live.setVision(id, false);
+  await extractionStopped.promise;
+  expect(live.snapshot(id)).toMatchObject({
+    capabilities: { speech: 'captions', vision: 'off' },
+    cards: [{ source: 'speech', status: 'completed' }],
+  });
+  live.end(id);
+});
+
+it('waits briefly for a same-utterance continuation before streaming', async () => {
+  const prefix = 'What happens if the connection drops';
+  const suffix = 'during a request and then returns?';
+  const question = `${prefix} ${suffix}`;
+  const live = new LiveAnswers(
+    {
+      async *stream({ json, text }) {
+        if (json) yield JSON.stringify({ kind: 'answer', question: JSON.parse(text).transcript });
+        else yield 'The timing changes the recovery behavior.';
+      },
+    },
+    () => {},
+    () => true,
+  );
+  const id = randomUUID();
+  live.arm(id);
+  const first = live.accept(id, input(prefix));
+  live.accept(id, input(suffix));
+  await first;
+  expect(live.snapshot(id).cards).toMatchObject([{ question, status: 'completed' }]);
+  live.end(id);
+});
+
+it('retains the newest 100 answers and reports when older ones expire', async () => {
+  vi.useFakeTimers();
+  const live = new LiveAnswers(
+    {
+      async *stream({ json, text }) {
+        if (json) yield JSON.stringify({ kind: 'answer', question: JSON.parse(text).transcript });
+        else yield 'A synthetic response.';
+      },
+    },
+    () => {},
+    () => true,
+  );
+  const id = randomUUID();
+  try {
+    live.arm(id);
+    for (let index = 0; index <= maxLiveCards; index++) {
+      if (index % 10 === 0) vi.setSystemTime(Date.now() + 61_000);
+      await live.accept(id, input(`What are the constraints for synthetic case ${index}?`));
+    }
+    const snapshot = liveSnapshotSchema.parse(live.snapshot(id));
+    expect(snapshot.historyTrimmed).toBe(true);
+    expect(snapshot.cards).toHaveLength(maxLiveCards);
+    expect(snapshot.cards[0]?.question).toContain('case 100?');
+    expect(snapshot.cards.at(-1)?.question).toContain('case 1?');
+  } finally {
+    live.end(id);
+    vi.useRealTimers();
+  }
+});
+
+it('reuses grounded screenshot text and retains the original image for math or diagrams', async () => {
+  const observed: boolean[] = [];
+  const live = new LiveAnswers(
+    {
+      async *stream({ image, json }) {
+        if (json) {
+          const diagram = image?.data === 'diagram';
+          const question = diagram ? 'How is the flow routed?' : 'What did the notice say?';
+          yield JSON.stringify({
+            readable: true,
+            question,
+            excerpt: question,
+            confidence: 1,
+            references: [],
+            kind: diagram ? 'diagram' : 'general',
+            imageNeeded: false,
+          });
+        } else {
+          observed.push(Boolean(image));
+          yield 'The response follows from the authorized evidence.';
+        }
+      },
+    },
+    () => {},
+    () => true,
+  );
+  const id = randomUUID();
+  live.setVision(id, true);
+  for (const data of ['text', 'diagram']) {
+    live.submitImage(id, { mimeType: 'image/jpeg', data }, Date.now());
+    await vi.waitFor(() => expect(live.snapshot(id).capabilities?.vision).toBe('ready'));
+  }
+  expect(observed).toEqual([false, true]);
+  live.end(id);
+});
+
+it('keeps separate answers for different screenshots that share the same wording', async () => {
+  const question = 'Which value is returned?';
+  const live = new LiveAnswers(
+    {
+      async *stream({ image, json }) {
+        if (json) {
+          yield JSON.stringify({
+            readable: true,
+            question,
+            excerpt: `${question} return ${image?.data}`,
+            confidence: 1,
+            references: [],
+          });
+        } else yield `The result is ${image?.data}.`;
+      },
+    },
+    () => {},
+    () => true,
+  );
+  const id = randomUUID();
+  live.setVision(id, true);
+  for (const data of ['1', '2', '2']) {
+    live.submitImage(id, { mimeType: 'image/jpeg', data }, Date.now());
+    await vi.waitFor(() => expect(live.snapshot(id).capabilities?.vision).toBe('ready'));
+  }
+  expect(live.snapshot(id).cards).toMatchObject([
+    { question, text: 'The result is 2.' },
+    { question, text: 'The result is 1.' },
+  ]);
+  live.end(id);
 });

@@ -10,6 +10,9 @@ describe('server configuration', () => {
   it('uses local-safe defaults', () => {
     expect(loadConfig({})).toEqual({
       ai: null,
+      managed: null,
+      environmentKeys: [],
+      aiPolicy: { enabled: false, media: false, live: false, vision: false, timeoutMs: 30000 },
       wsAllowedOrigins: [
         'http://localhost:5173',
         'http://127.0.0.1:5173',

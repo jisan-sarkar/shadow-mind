@@ -1,17 +1,21 @@
+import { providerError } from '../../apps/server/dist/providers/provider-failure.js';
 import { LIMITS, PROTOCOL_VERSION } from '../../packages/shared/dist/index.js';
 import { RuntimeClient } from '../../apps/server/tests/runtime-client.ts';
 import { RequestLimiter } from '../../apps/server/dist/sessions/session.routes.js';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { randomBytes } from 'node:crypto';
+import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chromium, expect } from '@playwright/test';
-import type { CDPSession } from '@playwright/test';
+import type { BrowserContext, CDPSession, Page } from '@playwright/test';
 import { buildApp } from '../../apps/server/dist/app.js';
 import { loadConfig } from '../../apps/server/dist/config.js';
 import { SessionService } from '../../apps/server/dist/sessions/session.service.js';
 
 const fixture = 'https://meet.google.com/abc-defg-hij';
+const genericFixture = 'https://shadow-mind-audio.test/session';
 const zoomFixture = 'https://app.zoom.us/wc/12345678901/join';
 const teamsFixture =
   'https://teams.microsoft.com/l/meetup-join/19%3ameeting_synthetic%40thread.v2/0';
@@ -35,7 +39,6 @@ async function attachPopup(browser: CDPSession, targetId: string) {
       5000,
     );
     const receive = (event: { sessionId: string; message: string }) => {
-      if (event.sessionId !== sessionId) return;
       if (event.sessionId !== sessionId) return;
       const message = JSON.parse(event.message);
       if (message.id !== id) return;
@@ -61,17 +64,56 @@ async function attachPopup(browser: CDPSession, targetId: string) {
   };
 }
 
-const context = await chromium.launchPersistentContext('', {
-  channel: 'chromium',
-  headless: !process.argv.includes('--headed'),
-  ignoreDefaultArgs: ['--mute-audio'],
-  args: [
-    `--disable-extensions-except=${extension}`,
-    `--load-extension=${extension}`,
-    '--enable-unsafe-extension-debugging',
-  ],
-});
+const settingsDirectory = await mkdtemp(resolve(tmpdir(), 'shadow-native-settings-'));
+const settingsAdmin = randomBytes(32).toString('base64url');
+const profileDirectory = await mkdtemp(resolve(tmpdir(), 'shadow-native-profile-'));
+const openBrowser = () =>
+  chromium.launchPersistentContext(profileDirectory, {
+    channel: 'chromium',
+    headless: !process.argv.includes('--headed'),
+    // Keep real tab loopback samples, but end playback at the test browser's fake device.
+    ignoreDefaultArgs: ['--mute-audio'],
+    args: [
+      `--disable-extensions-except=${extension}`,
+      `--load-extension=${extension}`,
+      '--enable-unsafe-extension-debugging',
+      '--disable-audio-output',
+    ],
+  });
+let context = await openBrowser();
 let app: ReturnType<typeof buildApp> | undefined;
+
+function fixtureAudio(page: Page) {
+  return page.locator('#speech-fixture').evaluate((audio: HTMLAudioElement) => ({
+    paused: audio.paused,
+    time: audio.currentTime,
+    error: audio.error?.code ?? null,
+  }));
+}
+
+async function expectFixtureIdle(page: Page) {
+  await expect.poll(() => fixtureAudio(page)).toEqual({ paused: true, time: 0, error: null });
+}
+
+async function startFixtureAudio(page: Page) {
+  await expectFixtureIdle(page);
+  await page.locator('#speech-fixture').evaluate((audio: HTMLAudioElement) => audio.play());
+  await expect
+    .poll(async () => {
+      const { paused, time, error } = await fixtureAudio(page);
+      return !paused && time > 0 && error === null;
+    })
+    .toBe(true);
+}
+
+async function stopFixtureAudio(page: Page) {
+  await page.locator('#speech-fixture').evaluate((audio: HTMLAudioElement) => {
+    audio.pause();
+    audio.currentTime = 0;
+  });
+  await expectFixtureIdle(page);
+}
+
 try {
   const firstWorker =
     context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker', { timeout: 5000 }));
@@ -83,17 +125,35 @@ try {
   let timeOffset = 0;
   const sessions = new SessionService({ now: () => Date.now() + timeOffset });
   let speechCalls = 0;
+  let visionCalls = 0;
+  let rejectVision = false;
 
   app = buildApp(
     loadConfig({
       NODE_ENV: 'test',
       LOG_LEVEL: 'silent',
+      AI_SETTINGS_PATH: resolve(settingsDirectory, 'secrets'),
+      AI_SETTINGS_KEY: randomBytes(32).toString('base64url'),
+      AI_ADMIN_TOKEN: settingsAdmin,
       WS_ALLOWED_ORIGINS: `chrome-extension://${extensionId},${viewerOrigin}`,
     }),
     {
       language: {
         async *stream(input) {
-          if (input.system.startsWith('Classify English transcript data')) {
+          if (input.system.startsWith('Extract the authorized screenshot')) {
+            assert(input.image);
+            const question =
+              ++visionCalls === 1
+                ? 'What is pictured in the synthetic tab?'
+                : 'What changed in the synthetic tab?';
+            yield JSON.stringify({
+              readable: true,
+              question,
+              excerpt: `${question} A practice prompt.`,
+              references: ['synthetic tab'],
+              confidence: 1,
+            });
+          } else if (input.system.startsWith('Classify English transcript data')) {
             const { transcript } = JSON.parse(input.text) as { transcript: string };
             yield JSON.stringify(
               transcript.startsWith('What ')
@@ -112,8 +172,11 @@ try {
           return 'What is a cache?';
         },
       },
+      async validateCapability(capability: string) {
+        if (capability === 'vision' && rejectVision) throw providerError('invalid-key');
+      },
       media: true,
-      vision: false,
+      vision: true,
       live: true,
     },
     sessions,
@@ -121,43 +184,51 @@ try {
   );
   await app.listen({ host: '127.0.0.1', port: serverPort });
 
+  function routeFixtures(testBrowser: BrowserContext) {
+    return testBrowser.route(
+      (url) =>
+        url.origin === new URL(genericFixture).origin ||
+        meetingFixtures.some((meetingUrl) => meetingUrl.origin === url.origin),
+      (route) => {
+        const path = new URL(route.request().url()).pathname;
+        if (path === '/sample-speech.wav')
+          return route.fulfill({ body: pcm, contentType: 'audio/wav' });
+        if (
+          route.request().url() === genericFixture ||
+          meetingFixtures.some((meetingUrl) => meetingUrl.pathname === path)
+        )
+          return route.fulfill({ body: html, contentType: 'text/html' });
+        if (path === '/profile')
+          return route.fulfill({
+            body: '<title>Synthetic portal</title>',
+            contentType: 'text/html',
+          });
+        return route.fulfill({ status: 404 });
+      },
+    );
+  }
   const meeting = context.pages()[0]!;
-  await meeting.route(
-    (url) => meetingFixtures.some((meetingUrl) => meetingUrl.origin === url.origin),
-    (route) => {
-      const path = new URL(route.request().url()).pathname;
-      if (path === '/sample-speech.wav')
-        return route.fulfill({ body: pcm, contentType: 'audio/wav' });
-      if (meetingFixtures.some((meetingUrl) => meetingUrl.pathname === path))
-        return route.fulfill({ body: html, contentType: 'text/html' });
-      if (path === '/profile')
-        return route.fulfill({
-          body: '<title>Synthetic portal</title>',
-          contentType: 'text/html',
-        });
-      return route.fulfill({ status: 404 });
-    },
-  );
+  await routeFixtures(context);
   await meeting.goto(fixture);
-  await meeting.getByRole('button', { name: 'Play synthetic audio' }).click();
-  await expect
-    .poll(() =>
-      meeting.locator('audio').evaluate((audio: HTMLAudioElement) => ({
-        playing: !audio.paused && audio.currentTime > 0,
-        error: audio.error?.code ?? null,
-      })),
-    )
-    .toEqual({ playing: true, error: null });
+  await expectFixtureIdle(meeting);
 
   const targets = () => browser.send('Target.getTargets');
-  async function openPopup() {
-    await meeting.bringToFront();
+  async function openPopup(source = meeting) {
+    await source.bringToFront();
     const existing = (await targets()).targetInfos.find(
       (entry) => entry.url === `chrome-extension://${extensionId}/popup.html`,
     );
-    if (existing) return attachPopup(browser, existing.targetId);
+    if (existing) {
+      const current = await attachPopup(browser, existing.targetId);
+      await expect
+        .poll(() =>
+          current<boolean>('Boolean(document.querySelector("main.popup"))').catch(() => false),
+        )
+        .toBe(true);
+      return current;
+    }
     const tabs = await browser.send('Target.getTargets', { filter: [{ type: 'tab' }] });
-    const tab = tabs.targetInfos.find((entry) => entry.url === meeting.url());
+    const tab = tabs.targetInfos.find((entry) => entry.url === source.url());
     assert(tab, 'Synthetic meeting tab is missing');
     await browser.send('Extensions.triggerAction', { id: extensionId, targetId: tab.targetId });
     let popupId: string | undefined;
@@ -169,11 +240,17 @@ try {
         return popupId;
       })
       .toBeDefined();
-    return attachPopup(browser, popupId!);
+    const current = await attachPopup(browser, popupId!);
+    await expect
+      .poll(() =>
+        current<boolean>('Boolean(document.querySelector("main.popup"))').catch(() => false),
+      )
+      .toBe(true);
+    return current;
   }
   let popup = await openPopup();
   function popupText() {
-    return popup<string>('document.body.innerText');
+    return popup<string>("document.body?.innerText ?? ''");
   }
   async function expectPopupFits() {
     await expect
@@ -233,10 +310,10 @@ try {
     await expect
       .poll(async () => {
         code = await popup<string>("document.querySelector('output')?.textContent?.trim() ?? ''");
-        await expectPopupFits();
         return code;
       })
       .toMatch(/^[0-9]{3} [0-9]{3}$/);
+    await expectPopupFits();
     return code;
   }
   async function authorize(action: string) {
@@ -244,7 +321,10 @@ try {
     await expect.poll(popupText).toContain('Everyone has consented');
     await expectPopupFits();
     await popup("document.querySelector('input[type=checkbox]').click()");
-    await click('Start capture');
+    await click(action === 'Share Image' ? 'Preview screenshot' : 'Start capture');
+    if (action === 'Share Image') {
+      await click('Share screenshot');
+    }
   }
   async function pairManual(code: string) {
     const paired = await fetch(`${base}/api/sessions/pair`, {
@@ -274,20 +354,61 @@ try {
 
   await expect.poll(popupText).toContain('Connect companion');
   await expectPopupFits();
+  let settingsTab = context.waitForEvent('page');
+  await click('Settings');
+  const settings = await settingsTab;
+  await settings.waitForURL(`chrome-extension://${extensionId}/options.html`);
+  await expect(settings.getByRole('heading', { name: 'AI Configuration' })).toBeVisible();
+  await settings.getByLabel('Backend admin token').fill(settingsAdmin);
+  await settings.getByRole('button', { name: 'Unlock settings' }).click();
+  await expect(settings.getByLabel('AI provider')).toHaveValue('groq');
+  await settings.getByLabel('AI provider').selectOption('claude');
+  await expect(settings.getByLabel('Speech recognition provider')).toBeVisible();
+  await expect(settings.getByLabel('Speech recognition provider')).toHaveValue('');
+  const desktopViewport = settings.viewportSize() ?? { width: 1280, height: 720 };
+  await settings.setViewportSize({ width: 360, height: 740 });
+  await expect
+    .poll(() =>
+      settings.evaluate(() => {
+        const { clientWidth, scrollWidth } = document.documentElement;
+        return scrollWidth <= clientWidth;
+      }),
+    )
+    .toBe(true);
+  await settings.getByRole('radio', { name: 'Light' }).click();
+  await expect(settings.locator('html')).toHaveAttribute('data-theme', 'light');
+  await settings.reload();
+  await expect(settings.getByRole('radio', { name: 'Light' })).toBeChecked();
+  await settings.setViewportSize(desktopViewport);
+  await settings.close();
+  popup = await openPopup();
+  await expect.poll(() => popup('document.documentElement.dataset.theme')).toBe('light');
+  console.log(
+    'Native Settings opens from the disconnected popup, authenticates, and persists appearance.',
+  );
   await click('Connect');
   const code = await readCode();
   await popup("Object.defineProperty(navigator, 'clipboard', { value: undefined })");
   await click('Copy code');
   await expect.poll(popupText).toContain('Select the code to copy it.');
   const viewer = await pairManual(code);
+  await expectFixtureIdle(meeting);
   assert.equal(await popup('document.querySelector("output") === null'), true);
-  await click('Settings');
+  await click('Session actions');
   await expectPopupFits();
   await authorize('Use tab audio');
   await expect.poll(indicators).toEqual(capturing);
+  await startFixtureAudio(meeting);
   await expect
     .poll(() => sessions.snapshot(viewer.token).transcripts.length, { timeout: 10000 })
     .toBeGreaterThan(0);
+  settingsTab = context.waitForEvent('page');
+  await click('Settings');
+  const activeSettings = await settingsTab;
+  await activeSettings.waitForURL(`chrome-extension://${extensionId}/options.html`);
+  await expect.poll(indicators).toEqual(capturing);
+  await activeSettings.close();
+  popup = await openPopup();
   const openPopupTarget = (await targets()).targetInfos.find(
     (entry) => entry.url === `chrome-extension://${extensionId}/popup.html`,
   );
@@ -309,21 +430,29 @@ try {
   await expect.poll(indicators).toEqual(capturing);
   await click('Pause');
   await expect.poll(indicators).toEqual(stopped);
+  await stopFixtureAudio(meeting);
   await expect.poll(() => sessions.snapshot(viewer.token).captureState).toBe('paused');
   console.log(`Native capture continued for ${sustainedSeconds}s after stopping the worker.`);
 
   await authorize('Resume');
   await expect.poll(indicators).toEqual(capturing);
+  await startFixtureAudio(meeting);
+  const callsBeforeDisconnect = speechCalls;
+  await expect.poll(() => speechCalls, { timeout: 10000 }).toBeGreaterThan(callsBeforeDisconnect);
   for (const socket of app.websocketServer.clients) socket.terminate();
   await expect.poll(popupText).toContain('Connection lost');
   await expectPopupFits();
   await expect.poll(indicators).toEqual(stopped);
+  await stopFixtureAudio(meeting);
+  const callsAfterDisconnect = speechCalls;
   const reconnected = await RuntimeClient.open(base, viewerOrigin);
   assert.equal((await reconnected.request({ type: 'auth', token: viewer.token })).type, 'auth.ok');
   await reconnected.request({ type: 'viewer.ready' });
   await expect.poll(popupText).toContain('Paused');
   await expectPopupFits();
   await expect.poll(indicators).toEqual(stopped);
+  await expectFixtureIdle(meeting);
+  expect(speechCalls).toBe(callsAfterDisconnect);
   timeOffset = viewer.expiresAt - Date.now() + 1000;
   await expect.poll(popupText).toContain('Connect companion');
   assert.throws(() => sessions.authenticate(viewer.token), /UNAUTHENTICATED/);
@@ -333,7 +462,7 @@ try {
   pcm = await readFile(resolve(fixtures, 'sample-interview-question.wav'));
   for (const { href: meetingUrl, hostname } of meetingFixtures) {
     await meeting.goto(meetingUrl);
-    await meeting.getByRole('button', { name: 'Play synthetic audio' }).click();
+    await expectFixtureIdle(meeting);
     popup = await openPopup();
     await click('Connect');
     const liveCode = await readCode();
@@ -358,11 +487,11 @@ try {
       }
     });
     const beforeCaptions = speechCalls;
-    await authorize('Start session');
+    await authorize('Speech off');
     await expect.poll(indicators).toEqual({ badge: 'ON', active: 0 });
     await expect.poll(popupText).toContain('Waiting for captions');
     if (meetingUrl === fixture)
-      await expect.poll(popupText, { timeout: 10000 }).toContain('Switch to tab audio');
+      await expect.poll(popupText, { timeout: 10000 }).toContain('Use tab audio');
     await meeting.waitForTimeout(1250);
     await expect(website.getByRole('heading', { name: 'What is an old caption?' })).toHaveCount(0);
     await meeting.locator('.live-transcription-subtitle__item:not([hidden])').evaluate((line) => {
@@ -374,7 +503,19 @@ try {
     ).toBeVisible();
     await expect(website.getByText('What is a hidden caption?')).toHaveCount(0);
     assert.equal(speechCalls, beforeCaptions);
+    await expectFixtureIdle(meeting);
     if (meetingUrl === fixture) {
+      rejectVision = true;
+      popup = await openPopup();
+      await click('Vision off');
+      await expect.poll(popupText).toContain('The provider rejected the API key.');
+      await expect.poll(indicators).toEqual({ badge: 'ON', active: 0 });
+      const resolutionPage = context.waitForEvent('page');
+      await click('Open Settings');
+      const providerSettings = await resolutionPage;
+      await providerSettings.waitForURL(`chrome-extension://${extensionId}/options.html`);
+      await providerSettings.close();
+      rejectVision = false;
       await website.reload();
       await expect(website.getByLabel('Pairing code')).toBeVisible();
       popup = await openPopup();
@@ -383,18 +524,53 @@ try {
       await pairWebsite(website, await readCode());
       await expect(website.getByRole('heading', { name: 'What is a process?' })).toBeVisible();
       popup = await openPopup();
-      await expect.poll(popupText).toContain('Paused');
+      await expect.poll(popupText).toContain('Speech off');
+      await click('Vision off');
+      await authorize('Share Image');
+      await expect(
+        website.getByRole('heading', { name: 'What is pictured in the synthetic tab?' }),
+      ).toBeVisible();
+      await expect.poll(indicators).toEqual(stopped);
+      await expectFixtureIdle(meeting);
+      await authorize('Speech off');
     }
-    await click('Settings');
+    await click('Session actions');
     await authorize('Use tab audio');
     await expect.poll(indicators).toEqual(capturing);
+    await startFixtureAudio(meeting);
     await expect(website.getByRole('heading', { name: 'What is a cache?' })).toBeVisible({
       timeout: 10000,
     });
     if (meetingUrl === fixture) {
+      const visualTab = await context.newPage();
+      await visualTab.goto(genericFixture);
+      await expectFixtureIdle(visualTab);
+      await visualTab.evaluate(() => {
+        const label = document.createElement('h1');
+        label.textContent = 'What changed in the synthetic tab?';
+        document.body.prepend(label);
+      });
+      popup = await openPopup(visualTab);
+      await expectPopupFits();
+      await authorize('Share Image');
+      await expect(
+        website.getByRole('heading', { name: 'What changed in the synthetic tab?' }),
+      ).toBeVisible();
+      await expect.poll(indicators).toEqual(capturing);
+      await visualTab.close();
+      popup = await openPopup();
+      await expect.poll(popupText).toContain('Vision off');
+      await expect.poll(indicators).toEqual(capturing);
       website.once('dialog', (dialog) => void dialog.accept());
       await website.getByRole('button', { name: 'Disconnect' }).click();
-    } else await meeting.goto(new URL('/profile', meetingUrl).href);
+      await expect.poll(indicators).toEqual(stopped);
+      await stopFixtureAudio(meeting);
+    } else {
+      await meeting.goto(new URL('/profile', meetingUrl).href);
+      await expect.poll(indicators).toEqual(stopped);
+      website.once('dialog', (dialog) => void dialog.accept());
+      await website.getByRole('button', { name: 'Disconnect' }).click();
+    }
     await expect.poll(indicators).toEqual(stopped);
     await expect.poll(() => sessions.size).toBe(0);
     await expect(website.getByLabel('Pairing code')).toBeVisible();
@@ -403,6 +579,29 @@ try {
       `Native Live Answers passed on ${hostname}: captions first, explicit audio switch, and cleanup.`,
     );
   }
+  await meeting.goto(genericFixture);
+  await expectFixtureIdle(meeting);
+  popup = await openPopup();
+  await click('Connect');
+  const genericCode = await readCode();
+  const genericViewer = await context.newPage();
+  await genericViewer.goto(viewerOrigin);
+  await pairWebsite(genericViewer, genericCode);
+  popup = await openPopup();
+  await authorize('Speech off');
+  await expect.poll(indicators).toEqual(capturing);
+  await startFixtureAudio(meeting);
+  await expect(genericViewer.getByRole('heading', { name: 'What is a cache?' })).toBeVisible();
+  genericViewer.once('dialog', (dialog) => void dialog.accept());
+  await genericViewer.getByRole('button', { name: 'Disconnect' }).click();
+  await expect.poll(indicators).toEqual(stopped);
+  await stopFixtureAudio(meeting);
+  await expect.poll(() => sessions.size).toBe(0);
+  await genericViewer.close();
+  console.log(
+    'Native audio-only fallback passed on an approved synthetic origin without a caption adapter.',
+  );
+
   const expiryPage = await context.newPage();
   await expiryPage.goto(viewerOrigin);
   const expired = sessions.create();
@@ -413,20 +612,90 @@ try {
   sessions.terminate(expired.sessionId);
   timeOffset = 0;
 
-  await meeting.goto(fixture);
+  await meeting.goto(genericFixture);
   popup = await openPopup();
   await click('Connect');
   await pairWebsite(expiryPage, await readCode());
+  popup = await openPopup();
+  await authorize('Speech off');
+  await expect.poll(indicators).toEqual(capturing);
+  await startFixtureAudio(meeting);
+  await expect(expiryPage.getByRole('heading', { name: 'What is a cache?' })).toBeVisible();
   timeOffset = LIMITS.sessionTtlMs + 1000;
   await expect(expiryPage.getByRole('alert')).toContainText('Session expired');
   await expect(expiryPage.getByRole('region', { name: 'Live answers' })).toHaveCount(0);
   await expect.poll(indicators).toEqual(stopped);
+  await stopFixtureAudio(meeting);
   await expect.poll(() => sessions.size).toBe(0);
   await expiryPage.close();
   console.log(
     'Native companion rejected expired pairing and cleared the viewer and extension at session expiry.',
   );
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    if (
+      String(url) !== 'https://api.groq.com/openai/v1/chat/completions' ||
+      new Headers(init?.headers).get('authorization') !== 'Bearer synthetic-native-key'
+    )
+      return originalFetch(url, init);
+    const body = JSON.parse(String(init?.body)) as { stream: boolean };
+    if (body.stream) {
+      return new Response(
+        'data: {"choices":[{"finish_reason":"stop","delta":{"content":"ready"}}]}\n\ndata: [DONE]\n\n',
+        { headers: { 'content-type': 'text/event-stream' } },
+      );
+    }
+    return Response.json({
+      choices: [{ finish_reason: 'stop', message: { content: '{"word":"ready"}' } }],
+    });
+  };
+  try {
+    const optionsUrl = `chrome-extension://${extensionId}/options.html`;
+    const beforeRestart = await context.newPage();
+    await beforeRestart.goto(optionsUrl);
+    await beforeRestart.getByLabel('Backend admin token').fill(settingsAdmin);
+    await beforeRestart.getByRole('button', { name: 'Unlock settings' }).click();
+    await beforeRestart
+      .getByLabel('GroqCloud API key', { exact: true })
+      .fill('synthetic-native-key');
+    await beforeRestart.getByRole('button', { name: 'Verify & Save' }).click();
+    await expect(
+      beforeRestart.getByText('Configuration verified and saved for new sessions.'),
+    ).toBeVisible();
+    await context.close();
+
+    context = await openBrowser();
+    await routeFixtures(context);
+    const reopenedMeeting = await context.newPage();
+    await reopenedMeeting.goto(fixture);
+    await expectFixtureIdle(reopenedMeeting);
+    await reopenedMeeting.close();
+    const afterRestart = await context.newPage();
+    await afterRestart.goto(optionsUrl);
+    await expect(afterRestart.getByRole('radio', { name: 'Light' })).toBeChecked();
+    await afterRestart.getByLabel('Backend admin token').fill(settingsAdmin);
+    await afterRestart.getByRole('button', { name: 'Unlock settings' }).click();
+    await expect(afterRestart.getByText('Key saved on the backend')).toBeVisible();
+    await expect(afterRestart.getByLabel('GroqCloud API key', { exact: true })).toHaveValue('');
+    afterRestart.once('dialog', (dialog) => void dialog.accept());
+    await afterRestart
+      .getByRole('button', { name: 'Remove all saved AI credentials before uninstall' })
+      .click();
+    await expect(
+      afterRestart.getByText(
+        'All saved AI credentials removed. You can now uninstall the extension.',
+      ),
+    ).toBeVisible();
+    await expect(afterRestart.getByText('No key configured')).toBeVisible();
+    console.log(
+      'Native Settings verified and saved a synthetic key, kept it through Chromium restart, and cleared it with uninstall cleanup.',
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 } finally {
   await context.close();
   await app?.close();
+  await rm(settingsDirectory, { recursive: true, force: true });
+  await rm(profileDirectory, { recursive: true, force: true });
 }

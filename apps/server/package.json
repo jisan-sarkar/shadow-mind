@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "node --env-file-if-exists=.env --watch --import tsx src/index.ts",
     "build": "tsc -p tsconfig.json",
+    "purge-ai-credentials": "node --env-file-if-exists=.env dist/settings/purge-ai-credentials.js",
     "start": "node --env-file-if-exists=.env dist/index.js",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run"

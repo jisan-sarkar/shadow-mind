@@ -1,3 +1,4 @@
+import { providerUsage } from './provider-usage.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -65,12 +66,16 @@ assert(
   Number.isInteger(intervalMs) && intervalMs >= 8_000 && intervalMs <= 60_000,
   'Set --interval-ms between 8000 and 60000.',
 );
-const provider = new CompatibleLanguageProvider({
-  baseUrl: ai.baseUrl,
-  apiKey: ai.apiKey,
-  model: ai.llmModel,
-  timeoutMs: ai.timeoutMs,
-});
+const usage = providerUsage();
+const provider = new CompatibleLanguageProvider(
+  {
+    baseUrl: ai.baseUrl,
+    apiKey: ai.apiKey,
+    model: ai.llmModel,
+    timeoutMs: ai.timeoutMs,
+  },
+  usage.metrics,
+);
 let hits = 0;
 let falsePositives = 0;
 let errors = 0;
@@ -100,20 +105,27 @@ async function evaluate(parts: string[], positive: boolean, index: number) {
     () => true,
   );
   live.arm(id);
+  const split = parts.length > 1 && parts[0] !== parts[1];
+  const submissions: Promise<void>[] = [];
   for (let part = 0; part < parts.length; part++) {
     const source: Transcript['source'] = index % 2 === 0 && part === 0 ? 'remote_audio' : 'caption';
     // Keep split utterances on the same source; the repeated cache fixture crosses sources.
     const actualSource =
       parts.length > 1 && parts[0] !== parts[1] && index % 2 === 0 ? 'remote_audio' : source;
     lastSubmission = Date.now();
-    await live.accept(id, {
+    const work = live.accept(id, {
       id: randomUUID(),
       timestamp: lastSubmission,
       text: parts[part]!,
       source: actualSource,
       final: true,
     });
+    if (split) {
+      if (work) submissions.push(work);
+      if (part < parts.length - 1) await delay(150);
+    } else await work;
   }
+  await Promise.all(submissions);
   const { cards, notice } = live.snapshot(id);
   if (reviewFictional && positive) {
     const completed = cards.find((card) => card.status === 'completed');
@@ -134,7 +146,10 @@ async function evaluate(parts: string[], positive: boolean, index: number) {
       `Fixture ${positive ? 'positive' : 'negative'} ${index + 1}: ${notice ?? 'failed'}`,
     );
   }
-  if (cards.length > 1) duplicates++;
+  if (cards.length > 1) {
+    duplicates++;
+    console.log(`Fixture ${positive ? 'positive' : 'negative'} ${index + 1}: multiple cards`);
+  }
   if (positive && cards.some((card) => matches(card.question) && card.status === 'completed')) {
     hits++;
     if (first !== null) latencies.push(first);
@@ -160,3 +175,5 @@ console.log(
   `Completed positives: ${hits}/20. Negative cards: ${falsePositives}/20. Provider errors: ${errors}. Duplicate cases: ${duplicates}. First-text p95 after final transcript: ${p95} ms. Inter-fixture pause: ${intervalMs} ms.`,
 );
 if (hits < 18 || falsePositives || errors || duplicates || p95 > 8000) process.exitCode = 1;
+
+console.log(usage.summary());

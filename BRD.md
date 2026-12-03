@@ -9,8 +9,8 @@
 ## 2. System Architecture
 
 - Chrome Extension → Backend Server → Independent Web Application.
-- Chrome extension handles remote audio and transcript collection.
-- Backend server handles transcription, contextual understanding, question detection, and answer generation.
+- Chrome extension handles remote audio, visible caption collection and explicit screenshot sharing.
+- Backend server handles transcription, visual extraction, contextual understanding, and answer generation.
 - Web application handles real-time answer presentation.
 - Support desktop, mobile, and tablet browsers without requiring native applications.
 
@@ -20,13 +20,14 @@
 - Capture remote participants' audio with appropriate authorization.
 - Collect available meeting transcripts and captions.
 - Stream audio and transcripts to the backend in real time.
-- Provide simple session start, stop, and connection status controls.
+- Provide independent Speech and Vision controls and visible collection status.
+- Allow separately authorized screenshots and capture from approved HTTPS origins in Chromium.
 - Automatically recover from temporary connection interruptions.
 
 ## 4. Audio and Transcript Processing
 
 - Use reliable platform transcripts as the primary input source.
-- Automatically fall back to speech-to-text when transcripts are unavailable, delayed, incomplete, or unreliable.
+- Offer separately authorized speech-to-text fallback when captions are unavailable, delayed, incomplete, or unreliable.
 - Reconcile audio-derived and platform transcripts when necessary.
 - Use AI to correct transcription errors and misrecognized technical terminology.
 - Handle different accents, pronunciation, background noise, and imperfect audio.
@@ -78,7 +79,7 @@
 1. Finalize requirements, architecture, and shared communication contracts.
 2. Implement and validate extension-based remote audio and transcript capture.
 3. Establish reliable real-time communication between all three components.
-4. Implement transcript processing and automatic speech-to-text fallback.
+4. Implement transcript processing and authorized speech-to-text fallback.
 5. Implement AI-based transcript correction and contextual question detection.
 6. Implement context-aware answer generation and progressive streaming.
 7. Implement the responsive web application and secure session pairing.

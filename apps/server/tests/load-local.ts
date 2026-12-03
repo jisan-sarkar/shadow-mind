@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import sharp from 'sharp';
 import { randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -9,13 +10,21 @@ import { CONNECTION_LIMITS } from '../src/realtime/connections.js';
 import { RuntimeClient } from './runtime-client.js';
 
 const durationSeconds = Number(process.argv[2] ?? 60);
-const liveMode = process.argv.includes('--live');
-assert(Number.isInteger(durationSeconds) && durationSeconds >= 5 && durationSeconds <= 300);
+const mixedMode = process.argv.includes('--mixed');
+const liveMode = mixedMode || process.argv.includes('--live');
+assert(Number.isInteger(durationSeconds) && durationSeconds >= 5 && durationSeconds <= 1800);
 const origin = 'http://127.0.0.1:5173';
 const clients: RuntimeClient[] = [];
 const viewers: RuntimeClient[] = [];
 const captures: RuntimeClient[] = [];
 const latencies: number[] = [];
+const activations: string[] = [];
+const visualActivations: string[] = [];
+const firstText: number[] = [];
+const modes = new Map<string, number[]>();
+const cpuStart = process.cpuUsage();
+let providerCalls = 0;
+let validationBackpressure = 0;
 let running = 0;
 let peakJobs = 0;
 let rejected = 0;
@@ -24,6 +33,17 @@ const baselineRss = peakRss;
 
 const language: LanguageProvider = {
   async *stream(input, signal) {
+    providerCalls++;
+    if (input.json && input.image) {
+      yield JSON.stringify({
+        readable: true,
+        question: 'What does BenchmarkCache show?',
+        excerpt: 'What does BenchmarkCache show? BenchmarkCache tracks requests.',
+        references: ['BenchmarkCache'],
+        confidence: 1,
+      });
+      return;
+    }
     if (input.json) {
       const { transcript } = JSON.parse(input.text) as { transcript: string };
       yield JSON.stringify({ kind: 'answer', question: transcript, confidence: 1 });
@@ -34,7 +54,7 @@ const language: LanguageProvider = {
     try {
       for (let index = 0; index < 4; index++) {
         await delay(60, undefined, { signal });
-        yield 'Synthetic feedback. '.repeat(100);
+        yield 'Synthetic feedback. '.repeat(12);
       }
     } finally {
       running--;
@@ -45,7 +65,7 @@ const server = buildApp(loadConfig({ NODE_ENV: 'test', LOG_LEVEL: 'silent' }), {
   language,
   speech: null,
   media: liveMode,
-  vision: false,
+  vision: mixedMode,
   live: liveMode,
 });
 const address = await server.listen({ host: '127.0.0.1', port: 0 });
@@ -77,26 +97,102 @@ async function practice(client: RuntimeClient, signal: AbortSignal) {
 async function liveQuestion(index: number, batch: number, signal: AbortSignal) {
   const capture = captures[index]!;
   const viewer = viewers[index]!;
-  const question = `How would you measure synthetic service ${batch}?`;
+  const mode = mixedMode
+    ? index % 3 === 0
+      ? 'vision'
+      : index % 3 === 1
+        ? 'combined'
+        : 'speech'
+    : 'speech';
+  const visualQuestion = 'What does BenchmarkCache show?';
+  const question =
+    mode === 'vision'
+      ? visualQuestion
+      : `How would you measure synthetic ${mode === 'combined' ? 'BenchmarkCache' : 'service'} ${batch}?`;
+  const began = Date.now();
   const started = performance.now();
+  const first = viewer
+    .waitFor(
+      (event) =>
+        (event.type === 'live.delta' || event.type === 'live.snapshot') &&
+        (event.type === 'live.delta' ? event.delta : event.live).cards.some(
+          (card) => card.question === question && card.createdAt >= began && !!card.text,
+        ),
+      signal,
+    )
+    .then(() => firstText.push(performance.now() - started));
+  void first.catch(() => {});
   const completed = viewer.waitFor(
     (event) =>
-      event.type === 'live.snapshot' &&
-      event.live.cards.some((card) => card.question === question && card.status === 'completed'),
+      (event.type === 'live.delta' || event.type === 'live.snapshot') &&
+      (event.type === 'live.delta' ? event.delta : event.live).cards.some(
+        (card) =>
+          card.question === question && card.status === 'completed' && card.createdAt >= began,
+      ),
     signal,
   );
-  const response = await capture.request({
-    type: 'input.caption',
-    utteranceId: randomUUID(),
-    text: question,
-    final: true,
-    automatic: true,
+  void completed.catch(() => {});
+  if (mode !== 'speech') {
+    const finishedFrame = viewer.waitFor(
+      (event) =>
+        (event.type === 'live.delta' || event.type === 'live.snapshot') &&
+        (event.type === 'live.delta' ? event.delta : event.live).capabilities?.vision === 'ready',
+      signal,
+    );
+    const bytes = await sharp({
+      create: {
+        width: 32,
+        height: 32,
+        channels: 3,
+        background: { r: (batch * 71) % 251, g: (batch * 37 + 90) % 251, b: 130 },
+      },
+    })
+      .png()
+      .toBuffer();
+    const frame = { mimeType: 'image/png' as const, data: bytes.toString('base64') };
+    for (let attempt = 0; ; attempt++) {
+      const reply = await capture.request({
+        type: 'vision.share',
+        authorizedUse: true,
+        activation: visualActivations[index]!,
+        frame,
+      });
+      if (reply.type === 'ack') break;
+      assert(reply.type === 'error' && reply.error.code === 'BACKPRESSURE' && attempt < 3);
+      validationBackpressure++;
+      await delay(150, undefined, { signal });
+    }
+    await finishedFrame.catch(() => {
+      throw new Error(`Visual fixture did not complete for client ${index} in batch ${batch}`);
+    });
+  }
+  if (mode !== 'vision') {
+    const response = await capture.request({
+      type: 'input.caption',
+      activation: activations[index]!,
+      utteranceId: randomUUID(),
+      text: question,
+      final: true,
+      automatic: true,
+    });
+    assert.equal(response.type, 'ack');
+  }
+  const result = await completed.catch(() => {
+    throw new Error(`Answer did not complete for ${mode} client ${index} in batch ${batch}`);
   });
-  assert.equal(response.type, 'ack');
-  const result = await completed;
-  assert(result.type === 'live.snapshot');
-  assert.equal(result.live.cards.filter((card) => card.question === question).length, 1);
-  latencies.push(performance.now() - started);
+  assert(result.type === 'live.snapshot' || result.type === 'live.delta');
+  const snapshot = await viewer.request({ type: 'live.sync' });
+  assert(snapshot.type === 'live.snapshot');
+  assert.equal(snapshot.live.cards.find((card) => card.question === question)?.source, mode);
+  assert.equal(
+    snapshot.live.cards.filter((card) => card.question === question && card.createdAt >= began)
+      .length,
+    1,
+  );
+  await first;
+  const completion = performance.now() - started;
+  latencies.push(completion);
+  modes.set(mode, [...(modes.get(mode) ?? []), completion]);
 }
 
 try {
@@ -106,7 +202,18 @@ try {
     captures.push(await connect(created.token));
     viewers.push(await connect(paired.token));
     if (liveMode) {
+      const activation = randomUUID();
+      activations.push(activation);
       assert.equal((await viewers.at(-1)!.request({ type: 'live.sync' })).type, 'live.snapshot');
+      if (mixedMode) {
+        const visualActivation = randomUUID();
+        visualActivations.push(visualActivation);
+        assert.equal(
+          (await captures.at(-1)!.request({ type: 'vision.set', activation: visualActivation }))
+            .type,
+          'ack',
+        );
+      }
       assert.equal(
         (await captures.at(-1)!.request({ type: 'live.enable', authorizedUse: true })).type,
         'ack',
@@ -117,6 +224,7 @@ try {
             type: 'capture.state',
             state: 'active',
             source: 'captions',
+            activation,
             authorizedUse: true,
           })
         ).type,
@@ -126,7 +234,7 @@ try {
   }
   await assert.rejects(RuntimeClient.open(address, origin), /429/);
   const start = performance.now();
-  const interval = liveMode ? 21_000 : 9_000;
+  const interval = mixedMode ? 32_000 : liveMode ? 21_000 : 9_000;
   for (let elapsed = 0; elapsed < durationSeconds * 1000; elapsed += interval) {
     if (elapsed > 0) await delay(Math.max(0, start + elapsed - performance.now()));
     const signal = AbortSignal.timeout(5000);
@@ -143,6 +251,10 @@ try {
         assert.equal((await client.request({ type: 'ping' })).type, 'pong');
       }),
     );
+    if (durationSeconds >= 300 && elapsed > 0 && elapsed % (interval * 10) === 0)
+      console.log(
+        `At ${elapsed / 1000}s: ${latencies.length} completed across ${clients.length} sockets.`,
+      );
   }
   await delay(Math.max(0, start + durationSeconds * 1000 - performance.now()));
   assert.equal(peakJobs, 4);
@@ -155,14 +267,20 @@ try {
     assert.equal((await viewer.request({ type: 'session.end' })).type, 'ack');
   }
   assert.equal(server.sessions.size, 0);
-  latencies.sort((a, b) => a - b);
-  const p95 = latencies[Math.ceil(latencies.length * 0.95) - 1] ?? 0;
+  const p95 = (values: number[]) =>
+    Math.round([...values].sort((a, b) => a - b)[Math.ceil(values.length * 0.95) - 1] ?? 0);
+  const cpu = process.cpuUsage(cpuStart);
   const mib = (bytes: number) => Math.round(bytes / (1024 * 1024));
   console.log(
-    `${durationSeconds}s synthetic ${liveMode ? 'Live Answers' : 'practice'} load: ${clients.length} clients, ${latencies.length} completed, ` +
-      `${rejected} backpressure responses, ${peakJobs} peak jobs, ${Math.round(p95)} ms p95 completion, ` +
+    `${durationSeconds}s synthetic ${mixedMode ? 'mixed Live Answers' : liveMode ? 'Live Answers' : 'practice'} load: ${clients.length} clients, ${latencies.length} completed, ` +
+      `${rejected} backpressure responses, ${peakJobs} peak jobs, ${p95(latencies)} ms p95 completion, ` +
       `${mib(baselineRss)} MiB baseline RSS, ${mib(peakRss)} MiB peak RSS, zero sessions after cleanup.`,
   );
+  console.log(
+    `Synthetic provider calls ${providerCalls}, image validation backpressure ${validationBackpressure}, p95 first text ${p95(firstText)} ms, CPU ${Math.round((cpu.user + cpu.system) / 1000)} ms.`,
+  );
+  for (const [mode, values] of modes)
+    console.log(`${mode}: ${values.length} completed, ${p95(values)} ms p95 completion.`);
 } finally {
   clearInterval(stats);
   for (const client of clients) client.socket.terminate();

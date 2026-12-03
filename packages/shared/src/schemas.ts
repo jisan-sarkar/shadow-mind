@@ -1,3 +1,4 @@
+import { providerIssueSchema } from './provider-issues.js';
 import { z } from 'zod';
 import { LIMITS } from './constants.js';
 
@@ -94,6 +95,7 @@ export const sessionSnapshotSchema = z.strictObject({
 export const errorSchema = z.strictObject({
   code: errorCodeSchema,
   retryable: z.boolean(),
+  providerIssue: providerIssueSchema.optional(),
 });
 
 export type Role = z.infer<typeof roleSchema>;

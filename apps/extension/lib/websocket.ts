@@ -1,3 +1,4 @@
+import { RealtimeRequestError } from './realtime-error';
 import { LIMITS, PROTOCOL_VERSION, decodeServerEvent } from '@shadow-mind/shared';
 import type { ClientEvent, ServerEvent } from '@shadow-mind/shared';
 import { SOCKET_URL } from './api';
@@ -50,7 +51,8 @@ export class RealtimeClient {
         if (pending) {
           this.#pending.delete(event.requestId);
           clearTimeout(pending.timer);
-          if (event.type === 'error') pending.reject(new Error(event.error.code));
+          if (event.type === 'error')
+            pending.reject(new RealtimeRequestError(event.error.code, event.error.providerIssue));
           else pending.resolve(event);
         }
         return;
@@ -130,10 +132,17 @@ export class RealtimeClient {
     if (new TextEncoder().encode(message).length > LIMITS.maxWireBytes)
       return Promise.reject(new Error('Message too large'));
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.#pending.delete(requestId);
-        reject(new Error('Request timed out'));
-      }, LIMITS.authTimeoutMs);
+      const timer = setTimeout(
+        () => {
+          this.#pending.delete(requestId);
+          reject(new Error('Request timed out'));
+        },
+        command.type === 'live.enable' ||
+          (command.type === 'capture.state' && command.state === 'active') ||
+          (command.type === 'vision.set' && command.activation)
+          ? LIMITS.aiActivationTimeoutMs
+          : LIMITS.authTimeoutMs,
+      );
       this.#pending.set(requestId, { resolve, reject, timer });
       try {
         socket.send(message);

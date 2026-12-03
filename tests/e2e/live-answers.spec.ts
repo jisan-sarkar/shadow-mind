@@ -8,8 +8,19 @@ async function trackViewerSocket(page: Page) {
     window.WebSocket = class extends NativeSocket {
       constructor(url: string | URL, protocols?: string | string[]) {
         super(url, protocols);
-        if (new URL(url, location.href).pathname === '/ws')
-          (window as Window & { liveViewerSocket?: WebSocket }).liveViewerSocket = this;
+        if (new URL(url, location.href).pathname === '/ws') {
+          const viewer = window as Window & {
+            liveViewerSocket?: WebSocket;
+            dropLiveRevision?: boolean;
+          };
+          viewer.liveViewerSocket = this;
+          this.addEventListener('message', (event) => {
+            if (viewer.dropLiveRevision && JSON.parse(String(event.data)).type === 'live.delta') {
+              viewer.dropLiveRevision = false;
+              event.stopImmediatePropagation();
+            }
+          });
+        }
       }
     };
   });
@@ -32,9 +43,11 @@ test('a paired live viewer receives one answer, pauses, and reconnects automatic
   const issued = (await seed.json()) as { pairingCode: string; token: string };
   const capture = await context.newPage();
   await openCapture(capture, issued.token);
+  let activation = crypto.randomUUID();
   const caption = (text: string) =>
     sendCapture(capture, {
       type: 'input.caption',
+      activation,
       utteranceId: crypto.randomUUID(),
       text,
       final: true,
@@ -56,12 +69,16 @@ test('a paired live viewer receives one answer, pauses, and reconnects automatic
       type: 'capture.state',
       state: 'active',
       source: 'captions',
+      activation,
       authorizedUse: true,
     }),
   ).toMatchObject({ type: 'ack' });
   await expect(page.getByText('Capture active', { exact: true })).toBeVisible();
   expect(await caption('Good afternoon, everyone.')).toMatchObject({ type: 'ack' });
   await expect(page.getByRole('heading', { name: 'Waiting for a question' })).toBeVisible();
+  await page.evaluate(() => {
+    (window as Window & { dropLiveRevision?: boolean }).dropLiveRevision = true;
+  });
   expect(await caption('What is a cache?')).toMatchObject({ type: 'ack' });
   await expect(page.getByRole('heading', { name: 'What is a cache?' })).toBeVisible();
   await expect(page.getByText('Give a concrete example.', { exact: false }).first()).toBeVisible();
@@ -80,14 +97,18 @@ test('a paired live viewer receives one answer, pauses, and reconnects automatic
     type: 'ack',
   });
   await expect(page.getByText('Capture paused', { exact: true })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'What is a slow request?' })).toHaveCount(0);
+  await expect(page.getByRole('article', { name: 'What is a slow request?' })).toContainText(
+    'Answer interrupted',
+  );
   await expect(page.getByRole('heading', { name: 'What is a cache?' })).toBeVisible();
+  activation = crypto.randomUUID();
   expect(await enable()).toMatchObject({ type: 'ack' });
   expect(
     await sendCapture(capture, {
       type: 'capture.state',
       state: 'active',
       source: 'captions',
+      activation,
       authorizedUse: true,
     }),
   ).toMatchObject({ type: 'ack' });
@@ -99,7 +120,9 @@ test('a paired live viewer receives one answer, pauses, and reconnects automatic
   await expect(page.getByRole('heading', { name: 'What is a cache?' })).toBeVisible();
   await expect(page.getByText('Capture paused', { exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'What is another slow request?' })).toBeVisible();
-  await expect(page.getByText('Answer interrupted', { exact: true })).toBeVisible();
+  await expect(page.getByRole('article', { name: 'What is another slow request?' })).toContainText(
+    'Answer interrupted',
+  );
   await expect(page.getByText('What is a cache?', { exact: true }).first()).toBeVisible();
   expect(await caption('What would be sent after reconnect?')).toMatchObject({
     type: 'error',
@@ -132,6 +155,7 @@ test('replaces the companion credential after refresh and restores the same live
   const issued = (await seed.json()) as { pairingCode: string; token: string };
   const capture = await context.newPage();
   expect(await openCapture(capture, issued.token)).toMatchObject({ type: 'auth.ok' });
+  const activation = crypto.randomUUID();
   async function pair(code: string) {
     await pairViewer(page, `${code.slice(0, 3)} ${code.slice(3)}`);
   }
@@ -145,12 +169,14 @@ test('replaces the companion credential after refresh and restores the same live
       type: 'capture.state',
       state: 'active',
       source: 'captions',
+      activation,
       authorizedUse: true,
     }),
   ).toMatchObject({ type: 'ack' });
   expect(
     await sendCapture(capture, {
       type: 'input.caption',
+      activation,
       utteranceId: crypto.randomUUID(),
       text: 'What is a cache?',
       final: true,
@@ -172,6 +198,7 @@ test('replaces the companion credential after refresh and restores the same live
   expect(
     await sendCapture(capture, {
       type: 'input.caption',
+      activation,
       utteranceId: crypto.randomUUID(),
       text: 'What is a queue?',
       final: true,
@@ -199,6 +226,7 @@ test('keeps the reading position through streaming and resize with wide Markdown
   const issued = (await seed.json()) as { pairingCode: string; token: string };
   const capture = await context.newPage();
   expect(await openCapture(capture, issued.token)).toMatchObject({ type: 'auth.ok' });
+  const activation = crypto.randomUUID();
   await pairViewer(page, issued.pairingCode);
   const feed = page.getByRole('region', { name: 'Live answers' });
   await expect(feed).toBeFocused();
@@ -210,6 +238,7 @@ test('keeps the reading position through streaming and resize with wide Markdown
       type: 'capture.state',
       state: 'active',
       source: 'captions',
+      activation,
       authorizedUse: true,
     }),
   ).toMatchObject({ type: 'ack' });
@@ -224,6 +253,7 @@ test('keeps the reading position through streaming and resize with wide Markdown
     expect(
       await sendCapture(capture, {
         type: 'input.caption',
+        activation,
         utteranceId: crypto.randomUUID(),
         text: question,
         final: true,
@@ -308,4 +338,91 @@ test('cancels disconnect and clears the viewer when the backend cannot confirm t
     type: 'session.snapshot',
   });
   expect(await sendCapture(capture, { type: 'session.end' })).toMatchObject({ type: 'ack' });
+});
+
+test('gates screenshot sharing and streams Speech, Vision, and combined answers into one feed', async ({
+  page,
+  request,
+  context,
+}) => {
+  const { readFile } = await import('node:fs/promises');
+  const seed = await request.post('/api/test/live-session');
+  const issued = (await seed.json()) as { pairingCode: string; token: string };
+  const capture = await context.newPage();
+  expect(await openCapture(capture, issued.token)).toMatchObject({ type: 'auth.ok' });
+  await page.goto('/');
+  await pairViewer(page, issued.pairingCode);
+  await expect(page.getByText('Connected', { exact: true })).toBeVisible();
+  const vision = crypto.randomUUID();
+  const speech = crypto.randomUUID();
+  const frame = {
+    mimeType: 'image/png',
+    data: (await readFile('tests/fixtures/sample-screen.png')).toString('base64'),
+  };
+  const share = () =>
+    sendCapture(capture, {
+      type: 'vision.share',
+      frame,
+      activation: vision,
+      authorizedUse: true,
+    });
+  const caption = (text: string, activation = speech) =>
+    sendCapture(capture, {
+      type: 'input.caption',
+      utteranceId: crypto.randomUUID(),
+      text,
+      final: true,
+      automatic: true,
+      activation,
+    });
+  expect(await share()).toMatchObject({ type: 'error', error: { code: 'INVALID_STATE' } });
+  expect(await caption('What is a cache?')).toMatchObject({
+    type: 'error',
+    error: { code: 'INVALID_STATE' },
+  });
+  expect(await sendCapture(capture, { type: 'vision.set', activation: vision })).toMatchObject({
+    type: 'ack',
+  });
+  await expect(page.getByText('Vision ready', { exact: true })).toBeVisible();
+  expect(await share()).toMatchObject({ type: 'ack' });
+  await expect(page.getByRole('heading', { name: 'What does CacheStore do?' })).toBeVisible();
+  await expect(page.getByText('Vision ready', { exact: true })).toBeVisible();
+  expect(await share()).toMatchObject({ type: 'ack' });
+  expect(await sendCapture(capture, { type: 'live.enable', authorizedUse: true })).toMatchObject({
+    type: 'ack',
+  });
+  expect(
+    await sendCapture(capture, {
+      type: 'capture.state',
+      state: 'active',
+      source: 'captions',
+      activation: speech,
+      authorizedUse: true,
+    }),
+  ).toMatchObject({ type: 'ack' });
+  expect(await caption('What is a cache?', crypto.randomUUID())).toMatchObject({
+    type: 'error',
+    error: { code: 'INVALID_STATE' },
+  });
+  expect(await caption('What would cause CacheStore to evict keys?')).toMatchObject({
+    type: 'ack',
+  });
+  await expect(
+    page.getByRole('article', { name: 'What would cause CacheStore to evict keys?' }),
+  ).toContainText('Visual evidence from the authorized screenshot.');
+  expect(await caption('What is a heap?')).toMatchObject({ type: 'ack' });
+  await expect(page.getByRole('article', { name: 'What is a heap?' })).toContainText(
+    'Give a concrete example.',
+  );
+  expect(await sendCapture(capture, { type: 'vision.set', activation: null })).toMatchObject({
+    type: 'ack',
+  });
+  await expect(page.getByText('Capture active', { exact: true })).toBeVisible();
+  expect(await share()).toMatchObject({ type: 'error', error: { code: 'INVALID_STATE' } });
+  expect(await caption('What is a semaphore?')).toMatchObject({ type: 'ack' });
+  await expect(page.getByRole('article', { name: 'What is a semaphore?' })).toContainText(
+    'Give a concrete example.',
+  );
+  await expect(page.getByRole('heading', { name: 'What does CacheStore do?' })).toHaveCount(1);
+  await endViewer(page);
 });

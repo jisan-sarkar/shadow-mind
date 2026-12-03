@@ -10,6 +10,17 @@ import type { LanguageProvider } from '../src/providers/types.js';
 const language: LanguageProvider = {
   async *stream(input, signal) {
     signal.throwIfAborted();
+    if (input.system.startsWith('Extract the authorized screenshot')) {
+      await delay(100, undefined, { signal });
+      yield JSON.stringify({
+        readable: true,
+        question: 'What does CacheStore do?',
+        excerpt: 'What does CacheStore do? CacheStore retains recent keys.',
+        references: ['CacheStore'],
+        confidence: 1,
+      });
+      return;
+    }
     if (input.system.startsWith('Classify English transcript data')) {
       const { transcript } = JSON.parse(input.text) as { transcript: string };
       if (transcript.includes('synthetic rate limit')) throw new AppError('RATE_LIMITED');
@@ -20,7 +31,11 @@ const language: LanguageProvider = {
       );
       return;
     }
-    if (input.system.startsWith('Generate concise talking points')) {
+    if (input.system.startsWith('Give concise guidance for the authorized session')) {
+      if (input.image) {
+        yield 'Visual evidence from the authorized screenshot.';
+        return;
+      }
       if (input.text.includes('synthetic layout')) {
         yield (
           '### Worked example\n\n' +
@@ -50,7 +65,7 @@ const config = loadConfig({
 });
 const app = buildApp(
   config,
-  { language, speech: null, media: true, vision: false, live: true },
+  { language, speech: null, media: true, vision: true, live: true },
   undefined,
   new RequestLimiter(60, 60),
 );

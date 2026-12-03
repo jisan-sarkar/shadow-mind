@@ -20,7 +20,7 @@ export default defineConfig({
       48: 'icons/48.png',
       128: 'icons/128.png',
     },
-    permissions: ['activeTab', 'tabCapture', 'offscreen', 'scripting'],
+    permissions: ['activeTab', 'tabCapture', 'offscreen', 'scripting', 'storage'],
     host_permissions: [serverOrigin ? `${serverOrigin}/*` : 'http://127.0.0.1/*'],
     incognito: 'not_allowed',
   },

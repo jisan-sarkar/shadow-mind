@@ -1,3 +1,4 @@
+import { applyLiveDelta } from '../src/live.js';
 import { describe, expect, it } from 'vitest';
 import {
   LIMITS,
@@ -178,4 +179,28 @@ describe('bounded payloads', () => {
       }).success,
     ).toBe(false);
   });
+});
+
+it('applies consecutive live revisions and requests a snapshot for an unfillable gap', () => {
+  const snapshot = { revision: 12, armed: true, cards: [], notice: null };
+  const card = {
+    id: '6f9a3cc9-17d0-42c0-a453-d926e5c057ca',
+    question: 'How does an iterator advance?',
+    text: 'Call next.',
+    status: 'streaming' as const,
+    createdAt: 100,
+  };
+  const delta = {
+    fromRevision: 12,
+    revision: 13,
+    armed: true,
+    cards: [card],
+    order: [card.id],
+    notice: null,
+  };
+  const updated = applyLiveDelta(snapshot, delta);
+  expect(updated?.cards).toEqual([card]);
+  expect(applyLiveDelta(updated!, delta)).toBe(updated);
+  expect(applyLiveDelta(snapshot, { ...delta, fromRevision: 13, revision: 14 })).toBeUndefined();
+  expect(applyLiveDelta(snapshot, { ...delta, cards: [] })).toBeUndefined();
 });

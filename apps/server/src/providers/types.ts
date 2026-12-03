@@ -1,4 +1,6 @@
+import type { ProviderIssue } from '@shadow-mind/shared';
 import { setTimeout as delay } from 'node:timers/promises';
+import { z } from 'zod';
 import { AppError } from '../lib/errors.js';
 
 export type ProviderSettings = {
@@ -15,6 +17,8 @@ export type GenerationInput = {
   maxOutputTokens?: number;
   temperature?: number;
   json?: true;
+  outputSchema?: object;
+  requireComplete?: true;
 };
 export interface LanguageProvider {
   stream(input: GenerationInput, signal: AbortSignal): AsyncIterable<string>;
@@ -23,23 +27,87 @@ export interface SpeechProvider {
   transcribe(wav: Uint8Array, signal: AbortSignal): Promise<string>;
 }
 
-export class ProviderRequestRejected extends AppError {
+export type ProviderCapability = 'language' | 'audio' | 'vision';
+
+export type PipelineProviders = {
+  language: LanguageProvider | null;
+  speech: SpeechProvider | null;
+  image?: LanguageProvider | null;
+  media: boolean;
+  vision: boolean;
+  live?: boolean;
+  liveLanguage?: LanguageProvider;
+  validateCapability?: (capability: ProviderCapability) => Promise<void>;
+  invalidateCapability?: (capability: ProviderCapability) => void;
+  configurationIssue?: ProviderIssue;
+};
+
+export type ProviderSource<T> = T | null | ((sessionId: string) => T | null);
+export function forSession<T>(source: ProviderSource<T>, id: string): T | null {
+  return typeof source === 'function' ? (source as (id: string) => T | null)(id) : source;
+}
+
+export class ProviderOutputTruncated extends AppError {
   constructor() {
     super('PROVIDER_UNAVAILABLE');
   }
 }
 
+export class ProviderRequestRejected extends AppError {
+  constructor(readonly status?: number) {
+    super('PROVIDER_UNAVAILABLE');
+  }
+}
+
+const rejectionSchema = z.object({
+  error: z.object({
+    code: z.unknown().optional(),
+    type: z.unknown().optional(),
+    details: z.array(z.object({ reason: z.unknown().optional() })).optional(),
+  }),
+});
+
+async function rejectionCodes(response: Response): Promise<unknown[]> {
+  let body = '';
+  try {
+    for await (const chunk of readProviderText(response, 8 * 1024)) body += chunk;
+    const parsed = rejectionSchema.safeParse(JSON.parse(body));
+    if (parsed.success) {
+      const { code, type, details } = parsed.data.error;
+      return [code, type, ...(details ?? []).map(({ reason }) => reason)];
+    }
+  } catch {
+    // The HTTP status still provides a safe classification for an unreadable body.
+  }
+  return [];
+}
+
+const billingCodes = [
+  'insufficient_quota',
+  'billing_hard_limit_reached',
+  'billing_not_active',
+  'payment_required',
+];
+
 export class ProviderTransport {
   #retryAt = 0;
+  #quotaExhausted = false;
 
-  constructor(private readonly settings: ProviderSettings) {}
+  constructor(
+    private readonly settings: ProviderSettings,
+    private readonly authHeaders?: (key: string) => Record<string, string>,
+  ) {}
 
   async post(path: string, body: string | FormData, signal: AbortSignal): Promise<Response> {
     signal.throwIfAborted();
-    if (Date.now() < this.#retryAt) throw new AppError('RATE_LIMITED');
+    if (Date.now() < this.#retryAt) {
+      if (this.#quotaExhausted) throw new ProviderRequestRejected(402);
+      throw new AppError('RATE_LIMITED');
+    }
     const { baseUrl, apiKey, timeoutMs } = this.settings;
     const headers: Record<string, string> = {};
-    if (apiKey) headers.authorization = `Bearer ${apiKey}`;
+    if (apiKey)
+      Object.assign(headers, this.authHeaders?.(apiKey) ?? { authorization: `Bearer ${apiKey}` });
     if (typeof body === 'string') headers['content-type'] = 'application/json';
     const deadline = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]);
     const send = () =>
@@ -79,12 +147,25 @@ export class ProviderTransport {
       const boundedDelay = Number.isNaN(delayMs)
         ? 5000
         : Math.max(0, Math.min(delayMs, 86_400_000));
-      this.#retryAt = Math.max(this.#retryAt, now + boundedDelay);
+      const codes = await rejectionCodes(response);
+      const exhausted = billingCodes.some((code) => codes.includes(code));
+      if (now + boundedDelay >= this.#retryAt) {
+        this.#retryAt = now + boundedDelay;
+        this.#quotaExhausted = exhausted;
+      }
+      if (exhausted) throw new ProviderRequestRejected(402);
+      throw new AppError('RATE_LIMITED');
     }
-    await response.body?.cancel().catch(() => {});
+    if (response.status === 400) {
+      const codes = await rejectionCodes(response);
+      if (codes.includes('API_KEY_INVALID') || codes.includes('invalid_api_key'))
+        throw new ProviderRequestRejected(401);
+      if (billingCodes.some((code) => codes.includes(code))) throw new ProviderRequestRejected(402);
+    } else await response.body?.cancel().catch(() => {});
+    if (response.status === 408) throw new AppError('PROVIDER_UNAVAILABLE', 'timeout');
     if (response.status >= 300 && response.status < 500 && ![408, 429].includes(response.status))
-      throw new ProviderRequestRejected();
-    throw new AppError(response.status === 429 ? 'RATE_LIMITED' : 'PROVIDER_UNAVAILABLE');
+      throw new ProviderRequestRejected(response.status);
+    throw new AppError('PROVIDER_UNAVAILABLE');
   }
 }
 

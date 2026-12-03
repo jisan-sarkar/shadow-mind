@@ -24,6 +24,12 @@ WS_ALLOWED_ORIGINS=http://127.0.0.1:5173,http://127.0.0.1:8080,chrome-extension:
 
 Replace the placeholder with the installed 32-character Chrome extension ID before starting the server. Include `localhost` origins only if used. Restart the server (recreate its container for Compose) after changes. No wildcard or permissive CORS. Native REST clients without Origin remain possible and rate-limited; origin is not authentication. Proxy trust is disabled; proxied requests share the proxy IP quota. The Caddy CSP is local-only and must be independently reviewed before any non-loopback deployment.
 
+## Speech and Vision setup
+
+Add approved communication or practice origins using `VITE_APPROVED_CAPTURE_ORIGINS` before building the extension. Use exact HTTPS origins separated by commas. The three supported caption adapters keep their meeting-route checks. Other approved sites use explicit tab audio or one-shot screenshots under Chrome's temporary tab permission.
+
+To enable live Speech, configure `AI_ENABLED`, `AI_MEDIA_ENABLED`, and `AI_LIVE_ENABLED` on the server. Set `AI_STT_MODEL` to enable audio transcription. For Vision, also enable `AI_VISION_ENABLED` and use an image-capable `AI_VISION_MODEL`. If omitted, Vision uses the configured primary chat model. Confirm the model accepts image data URLs, JSON responses and streaming before use.
+
 ## Local validation order
 
 1. Run `corepack pnpm install --frozen-lockfile`, then run typecheck, build, unit tests, lint and formatting checks.
@@ -53,4 +59,37 @@ Keep `tls.crt`, `tls.key`, and the server environment outside the repository. Do
 
 Build the private extension with `VITE_SERVER_ORIGIN=https://interviews.example.com VITE_ENABLE_MEDIA=true corepack pnpm --filter @shadow-mind/extension build`. Load the resulting extension in the intended profile. From a separate approved device, open `https://interviews.example.com/live` and redeem the one-time pairing code. End the session and verify the viewer credential is revoked.
 
-Update the server before distributing an extension that sends automatic captions. Older extension builds can still submit selected captions to the updated server. Live processing logs report aggregated work and first-text timing after transcript submission. Use the [release verification procedure](validation.md#full-brd-release-verification) for full browser-to-viewer timing.
+Deploy the server, companion and extension together for protocol v3. Requests carrying another protocol version are rejected. Live processing logs report aggregate question, STT and visual work and first-text timing after input submission. Use the [release verification procedure](validation.md#full-brd-release-verification) for full browser-to-viewer timing.
+
+## Manage AI providers from the extension
+
+Open **Settings** in the extension toolbar popup. The backend operator enables managed Settings by configuring `AI_SETTINGS_PATH`, `AI_SETTINGS_KEY` and `AI_ADMIN_TOKEN`. Use an absolute store path inside a dedicated private directory owned by the backend user with mode `0700`. Generate the encryption key and admin token independently using 32 random bytes encoded as unpadded base64url. Set the extension ID's exact `chrome-extension://` origin in `WS_ALLOWED_ORIGINS`. Use the existing loopback or private HTTPS connection.
+
+For Compose, bind-mount that dedicated host directory into the server container and point `AI_SETTINGS_PATH` at the file inside the mount. Give the container's backend user ownership of the private directory. Keep the store, encryption key and admin token outside the source tree. Preserve the store and encryption key together across backend restarts. A disconnected browser or closed session has no effect on saved configuration.
+
+The operator enters the admin token into the Settings tab. Verify & Save sends synthetic capability probes with the proposed provider credentials. For a new managed installation, enable `AI_ENABLED=true` and the required media, live and Vision flags. Those flags continue to govern runtime behavior. The operator can configure the provider before creating a session.
+
+Saved provider choices and keys take priority over matching environment defaults. The original environment-only configuration works as a fallback, including custom compatible endpoints. For a managed provider selection, keys may come from an exact match to `AI_BASE_URL` or `AI_FALLBACK_BASE_URL`. Managed settings use the server catalog's model defaults. Removing a key disables its environment fallback. Use **Reset to environment defaults** to clear the overrides and removal markers. A running session continues to use the provider credentials it started with until the session ends.
+
+Speech and Vision check their required capabilities before activating. Each check uses synthetic input, and recent successful checks can be reused. Live requests use the selected provider throughout the session. For a configuration error, use **Open Settings** in the extension popup, verify and save the change, then start a new session. For rate limits, timeouts or an outage, retry the same session after the provider recovers.
+
+### Credential cleanup when uninstalling
+
+End active sessions and choose **Remove all saved AI credentials before uninstall** in Settings for this backend. This is backend-wide and disables environment fallback until an administrator resets the configuration. The browser extension can then be removed from Chrome.
+
+If the extension is already gone, stop the backend and use the offline command from a built checkout with the same absolute `AI_SETTINGS_PATH`.
+
+```sh
+pnpm --filter @shadow-mind/server purge-ai-credentials --confirm
+```
+
+In a private Compose deployment, stop the server service first and run the same built command in a one-off server container with the persistent directory attached.
+
+```sh
+docker compose -f compose.private.yaml stop server
+docker compose -f compose.private.yaml run --rm --no-deps server node apps/server/dist/settings/purge-ai-credentials.js --confirm
+```
+
+The offline command removes the named encrypted store and its recognized temporary files. Remove operator-managed endpoint credentials from `.env` and deployment secret files separately when retiring the backend. Treat backups that retain the encrypted store and its key as credential-bearing. Provider-side key revocation invalidates copies outside Shadow Mind.
+
+The Settings page uses provider names for identification. The packaged OpenAI, Gemini and Claude symbols come from [Simple Icons](https://simpleicons.org/) and identify their respective provider options. GroqCloud is identified by its official name.

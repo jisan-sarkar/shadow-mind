@@ -1,6 +1,6 @@
 import { createContext, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { LIMITS } from '@shadow-mind/shared';
+import { applyLiveDelta, LIMITS } from '@shadow-mind/shared';
 import type {
   CaptureState,
   LiveSnapshot,
@@ -42,6 +42,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const attempts = useRef(0);
   const revision = useRef(-1);
   const syncTarget = useRef(-1);
+  const syncingLive = useRef<RealtimeClient | null>(null);
+  const liveSyncTarget = useRef(-1);
   const syncing = useRef<RealtimeClient | null>(null);
 
   function patch(change: Partial<State>) {
@@ -60,6 +62,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     revision.current = -1;
     syncTarget.current = -1;
     syncing.current = null;
+    syncingLive.current = null;
+    liveSyncTarget.current = -1;
   }
   function finish(notice = '') {
     release();
@@ -137,6 +141,28 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }
   }
 
+  async function syncLive(socket: RealtimeClient) {
+    if (syncingLive.current === socket) return;
+    syncingLive.current = socket;
+    try {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const event = await socket.request({ type: 'live.sync' });
+        if (client.current !== socket) return;
+        if (event.type !== 'live.snapshot') throw new Error('Invalid live session');
+        applyLive(event.live);
+        if ((current.current.live?.revision ?? -1) >= liveSyncTarget.current) return;
+      }
+      throw new Error('Stale live session');
+    } catch {
+      lost(socket);
+    } finally {
+      if (syncingLive.current === socket) {
+        syncingLive.current = null;
+        liveSyncTarget.current = -1;
+      }
+    }
+  }
+
   function receive(socket: RealtimeClient, issued: ViewerSessionResponse, event: ServerEvent) {
     if (client.current !== socket || credential.current !== issued) return;
     if (event.type === 'session.ended') {
@@ -145,6 +171,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       finish(`Session access has ended. ${freshCode}`);
     } else if (event.type === 'live.snapshot') {
       applyLive(event.live);
+    } else if (event.type === 'live.delta') {
+      const live = current.current.live;
+      const updated = live && applyLiveDelta(live, event.delta);
+      if (updated) applyLive(updated);
+      else {
+        liveSyncTarget.current = Math.max(liveSyncTarget.current, event.delta.revision);
+        void syncLive(socket);
+      }
     } else if ('revision' in event && event.revision > revision.current) {
       if (syncing.current === socket || event.revision !== revision.current + 1) {
         syncTarget.current = Math.max(syncTarget.current, event.revision);

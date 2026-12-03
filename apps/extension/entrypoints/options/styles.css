@@ -1,0 +1,158 @@
+@import '@shadow-mind/shared/ui-tokens.css';
+
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font:
+    1rem/1.55 system-ui,
+    sans-serif;
+}
+main {
+  width: min(100% - 32px, 680px);
+  margin: 44px auto;
+}
+header,
+section {
+  border-bottom: 1px solid var(--border);
+  padding: 24px 0;
+}
+.brand,
+.provider-row,
+.key-field,
+.key-meta,
+.actions,
+.themes {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.brand {
+  padding-top: 0;
+}
+.brand p {
+  font-weight: 650;
+}
+h1,
+h2,
+p {
+  margin: 0;
+}
+h1 {
+  font-size: 1.85rem;
+  line-height: 1.2;
+}
+h2 {
+  font-size: 1.2rem;
+}
+section,
+form,
+.field,
+fieldset {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+fieldset label,
+form > label {
+  font-weight: 600;
+}
+legend {
+  padding: 0;
+  margin-bottom: 6px;
+}
+p,
+.key-meta {
+  color: var(--muted);
+}
+a {
+  color: var(--accent);
+}
+button,
+select,
+input {
+  font: inherit;
+}
+input:not([type='radio']),
+select,
+button {
+  min-height: 44px;
+  border: 1px solid var(--control-border);
+  background: var(--panel);
+  color: var(--ink);
+  border-radius: 8px;
+  padding: 8px 12px;
+  min-width: 0;
+}
+input:not([type='radio']),
+select {
+  width: 100%;
+}
+button {
+  cursor: pointer;
+  justify-self: start;
+}
+button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+.primary {
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 650;
+}
+.key-field > input {
+  flex: 1;
+}
+.key-meta {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  font-size: 0.875rem;
+}
+.provider-row img {
+  background: #fff;
+  border-radius: 4px;
+  padding: 2px;
+}
+.capabilities {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  font-size: 0.875rem;
+}
+.actions,
+.themes {
+  flex-wrap: wrap;
+}
+.themes label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+}
+.error {
+  color: var(--danger);
+}
+.cleanup {
+  padding-top: 4px;
+}
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+@media (max-width: 440px) {
+  main {
+    margin-top: 24px;
+  }
+  section {
+    padding: 18px 0;
+  }
+}

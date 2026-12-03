@@ -1,9 +1,11 @@
+import type { PipelineProviders } from '../providers/types.js';
 import { LIMITS, sessionSnapshotSchema } from '@shadow-mind/shared';
 import type { CaptureState, Role, SessionSnapshot } from '@shadow-mind/shared';
 import { AppError } from '../lib/errors.js';
 
 export type SessionRecord = {
   snapshot: SessionSnapshot;
+  providers?: PipelineProviders;
   captureDigest: string | null;
   viewerDigest: string | null;
   pairing: { digest: string; expiresAt: number } | null;
@@ -98,6 +100,10 @@ export class SessionStore {
       return undefined;
     }
     return record;
+  }
+
+  providers(id: string, now: number) {
+    return this.#current(id, now)?.providers;
   }
 
   captureState(id: string, now: number): CaptureState | null {

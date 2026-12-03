@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
 
 // MVP defaults. The server enforces these limits, not just the clients.
 export const LIMITS = {
@@ -6,6 +6,7 @@ export const LIMITS = {
   pairingTtlMs: 5 * 60_000,
   sessionTtlMs: 2 * 60 * 60_000,
   authTimeoutMs: 5_000,
+  aiActivationTimeoutMs: 22_000,
   heartbeatIntervalMs: 20_000,
   heartbeatTimeoutMs: 60_000,
   reconnectWindowMs: 60_000,

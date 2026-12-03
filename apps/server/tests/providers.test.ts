@@ -80,6 +80,29 @@ describe('compatible provider HTTP adapters', () => {
     ).resolves.toEqual(['Synthetic ', 'feedback']);
   });
 
+  it('reports usage counters and preserves an incomplete live stream as a failure', async () => {
+    const settings = await start((_request, response) => {
+      response.writeHead(200, { 'content-type': 'text/event-stream' });
+      response.end(
+        [
+          'data: {"choices":[{"delta":{"content":"Partial guidance."},"finish_reason":"length"}]}',
+          'data: {"choices":[],"usage":{"prompt_tokens":21,"completion_tokens":40}}',
+          'data: [DONE]',
+        ].join('\n\n') + '\n\n',
+      );
+    });
+    const metrics = { onRequest: vi.fn(), onUsage: vi.fn() };
+    const provider = new CompatibleLanguageProvider(settings, metrics);
+    const stream = provider.stream(
+      { ...input, requireComplete: true },
+      new AbortController().signal,
+    );
+    await expect(stream.next()).resolves.toEqual({ value: 'Partial guidance.', done: false });
+    await expect(stream.next()).rejects.toMatchObject({ code: 'PROVIDER_UNAVAILABLE' });
+    expect(metrics.onRequest).toHaveBeenCalledOnce();
+    expect(metrics.onUsage).toHaveBeenCalledWith({ prompt_tokens: 21, completion_tokens: 40 });
+  });
+
   it('rejects similar but unsupported media types', async () => {
     const settings = await start((_request, response) => {
       response.writeHead(200, { 'content-type': 'application/text/event-stream' });

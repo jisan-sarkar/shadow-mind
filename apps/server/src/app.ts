@@ -1,3 +1,5 @@
+import { AiConfiguration } from './settings/ai-settings.js';
+import { registerSettingsRoutes } from './settings/settings-routes.js';
 import { randomUUID } from 'node:crypto';
 import Fastify, { LogController } from 'fastify';
 import { loadConfig } from './config.js';
@@ -7,7 +9,8 @@ import { createLoggerOptions } from './lib/logger.js';
 import { RealtimeGateway } from './realtime/gateway.js';
 import { CompatibleLanguageProvider } from './providers/llm.js';
 import { CompatibleSpeechProvider } from './providers/stt.js';
-import { languageFallback, speechFallback } from './providers/fallback.js';
+import { protectCapabilities } from './providers/capability-check.js';
+import { languageFallback } from './providers/fallback.js';
 import type { PipelineProviders } from './inputs/input-pipeline.js';
 import { registerHealth } from './routes/health.js';
 import { registerSessionRoutes } from './sessions/session.routes.js';
@@ -25,7 +28,14 @@ const HTTP_BODY_LIMIT = 16 * 1024;
 
 function configuredProviders(config: ServerConfig): PipelineProviders {
   const ai = config.ai;
-  if (!ai) return { language: null, speech: null, media: false, vision: false };
+  if (!ai)
+    return {
+      language: null,
+      speech: null,
+      media: false,
+      vision: false,
+      configurationIssue: config.aiPolicy.enabled ? 'missing-configuration' : 'disabled-capability',
+    };
   const { baseUrl, apiKey, timeoutMs } = ai;
   const settings = { baseUrl, apiKey, timeoutMs };
   const language = new CompatibleLanguageProvider({ ...settings, model: ai.llmModel });
@@ -34,26 +44,29 @@ function configuredProviders(config: ServerConfig): PipelineProviders {
       ? new CompatibleSpeechProvider({ ...settings, model: ai.sttModel })
       : null;
   const fallback = ai.fallback;
-  return {
-    language: fallback?.llmModel
-      ? languageFallback(
-          language,
-          new CompatibleLanguageProvider({ ...fallback, timeoutMs, model: fallback.llmModel }),
-          timeoutMs,
-        )
-      : language,
-    speech:
-      speech && fallback?.sttModel
-        ? speechFallback(
-            speech,
-            new CompatibleSpeechProvider({ ...fallback, timeoutMs, model: fallback.sttModel }),
-            timeoutMs,
-          )
-        : speech,
+  const text = fallback?.llmModel
+    ? languageFallback(
+        language,
+        new CompatibleLanguageProvider({ ...fallback, timeoutMs, model: fallback.llmModel }),
+        timeoutMs,
+      )
+    : language;
+  const image = ai.vision
+    ? ai.visionModel === ai.llmModel
+      ? language
+      : new CompatibleLanguageProvider({ ...settings, model: ai.visionModel })
+    : null;
+  return protectCapabilities({
+    language: image
+      ? { stream: (input, signal) => (input.image ? image : text).stream(input, signal) }
+      : text,
+    liveLanguage: language,
+    speech,
+    image,
     media: ai.media,
     vision: ai.vision,
     live: ai.live,
-  };
+  });
 }
 
 export function buildApp(
@@ -81,16 +94,20 @@ export function buildApp(
 
   registerErrorHandlers(app);
   app.decorate('sessions', sessions);
+  const ai = new AiConfiguration(config, providers, undefined, configuredProviders);
+  sessions.configureProviders(() => ai.current);
   const emptyMetrics = () => ({
     jobs: 0,
     failures: 0,
     answersStarted: 0,
     firstTextMsTotal: 0,
     workMsTotal: 0,
+    stt: { calls: 0, failures: 0, workMs: 0 },
+    vision: { calls: 0, failures: 0, workMs: 0 },
   });
   let metrics = emptyMetrics();
   const reportMetrics = () => {
-    if (!metrics.jobs) return;
+    if (!metrics.jobs && !metrics.stt.calls && !metrics.vision.calls) return;
     const { jobs, failures, answersStarted, firstTextMsTotal, workMsTotal } = metrics;
     app.log.info(
       {
@@ -98,8 +115,10 @@ export function buildApp(
         jobs,
         failures,
         answersStarted,
-        meanWorkMs: Math.round(workMsTotal / jobs),
-        meanFirstTextAfterTranscriptMs: answersStarted
+        meanWorkMs: jobs ? Math.round(workMsTotal / jobs) : null,
+        stt: metrics.stt,
+        vision: metrics.vision,
+        meanFirstTextAfterInputMs: answersStarted
           ? Math.round(firstTextMsTotal / answersStarted)
           : null,
       },
@@ -112,6 +131,13 @@ export function buildApp(
     config.wsAllowedOrigins,
     providers,
     (measurement) => {
+      if (measurement.stage) {
+        const stage = metrics[measurement.stage];
+        stage.calls++;
+        stage.failures += Number(measurement.failed);
+        stage.workMs += Math.round(measurement.workMs);
+        return;
+      }
       metrics.jobs++;
       metrics.failures += Number(measurement.failed);
       metrics.workMsTotal += measurement.workMs;
@@ -124,6 +150,7 @@ export function buildApp(
   realtime.register(app);
   app.register(async (scope) => {
     registerHealth(scope);
+    registerSettingsRoutes(scope, config, ai, sessions);
     registerSessionRoutes(
       scope,
       sessions,

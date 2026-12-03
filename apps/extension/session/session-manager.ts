@@ -1,7 +1,8 @@
-import { LIMITS } from '@shadow-mind/shared';
+import { LIMITS, needsProviderSettings, providerIssueMessage } from '@shadow-mind/shared';
 import type { CaptureSource, ServerEvent } from '@shadow-mind/shared';
 import { createSession } from '../lib/api';
 import { RealtimeClient } from '../lib/websocket';
+import { RealtimeRequestError } from '../lib/realtime-error';
 import { CaptureManager } from '../capture/capture-manager';
 import { captureFrame } from '../capture/frame-capture';
 import { normalizeCaption } from '../captions/caption-adapter';
@@ -15,6 +16,8 @@ const audioBackpressureNotice =
   'The server skipped an audio segment because transcription was busy.';
 
 function captureFailure(error: unknown): string {
+  if (error instanceof RealtimeRequestError && error.providerIssue)
+    return providerIssueMessage[error.providerIssue];
   switch (error instanceof Error ? error.message : '') {
     case 'RATE_LIMITED':
       return 'Capture stopped because a request limit was reached.';
@@ -43,6 +46,10 @@ export class SessionManager {
   #ending = false;
   #publishedActivity = 0;
   #intentId: string | null = null;
+  #speechActivation: string | undefined;
+  #imageMeeting: MeetingDocument | null = null;
+  #visionActivation: string | null = null;
+  #visionOperation = false;
   #captionTimer: ReturnType<typeof setTimeout> | undefined;
   #captionController: AbortController | null = null;
   #reconnectTimer: ReturnType<typeof setTimeout> | undefined;
@@ -57,7 +64,7 @@ export class SessionManager {
     this.#state = initialStatus(mediaEnabled);
   }
   get status(): SessionStatus {
-    const status = { ...this.#state };
+    const status = { ...this.#state, visionGrant: this.#visionActivation ?? undefined };
     if (
       status.phase !== 'ready' ||
       (status.pairingExpiresAt !== null && Date.now() >= status.pairingExpiresAt)
@@ -75,6 +82,7 @@ export class SessionManager {
   #stopLocal(): void {
     this.#epoch++;
     this.#intentId = null;
+    this.#speechActivation = undefined;
     this.#operation?.abort();
     this.#operation = null;
     this.#audio.stop();
@@ -127,6 +135,7 @@ export class SessionManager {
           const reply = await this.#client.request({
             type: 'input.caption',
             automatic: true,
+            ...(this.#speechActivation && { activation: this.#speechActivation }),
             ...update,
           });
           if (reply.type !== 'ack') throw new Error('Caption rejected');
@@ -174,6 +183,8 @@ export class SessionManager {
     this.#reconnectAttempts = 0;
     this.#client.close();
     this.#token = null;
+    this.#visionActivation = null;
+    this.#imageMeeting = null;
     this.#meeting = null;
     if (this.#expiry !== undefined) clearTimeout(this.#expiry);
     this.#expiry = undefined;
@@ -182,10 +193,14 @@ export class SessionManager {
   }
   #lost(): void {
     this.#stopLocal();
+    this.#visionActivation = null;
+    this.#imageMeeting = null;
     if (this.#ending) return;
     const lost = 'Connection lost. Capture stopped.';
     this.#patch({
       phase: this.#token ? 'disconnected' : 'idle',
+      vision: 'off',
+      profileAttached: false,
       viewerMode: undefined,
       notice: this.#state.cleanupPending
         ? 'Capture stopped. Waiting to confirm server cleanup.'
@@ -215,12 +230,22 @@ export class SessionManager {
     }, delay);
   }
   #receive(event: ServerEvent): void {
+    if (event.type === 'live.capabilities') {
+      const vision = this.#visionActivation ? event.capabilities.vision : 'off';
+      if (this.#state.vision !== vision) this.#patch({ vision });
+      return;
+    }
     if (event.type === 'live.status') {
       if (this.#state.liveArmed !== event.armed) this.#patch({ liveArmed: event.armed });
       return;
     }
     if (event.type === 'pairing.status') {
-      if (!event.mode && this.#state.viewerMode) this.#stopLocal();
+      if (!event.mode && this.#state.viewerMode) {
+        this.#stopLocal();
+        this.#visionActivation = null;
+        this.#imageMeeting = null;
+        this.#patch({ vision: 'off', profileAttached: false });
+      }
       this.#patch({
         viewerPaired: event.paired,
         viewerMode: event.mode,
@@ -236,6 +261,14 @@ export class SessionManager {
     }
     if (event.type === 'session.ended') {
       this.#reset(event.reason === 'expired' ? 'Session expired.' : 'Session ended.');
+      return;
+    }
+    if (event.type === 'error' && !event.requestId && event.error.providerIssue) {
+      const { providerIssue } = event.error;
+      const notice = providerIssueMessage[providerIssue];
+      this.#patch({ notice, providerIssue });
+      if (event.source === 'remote_audio' && needsProviderSettings(providerIssue))
+        void this.#pause(notice);
       return;
     }
     if (
@@ -349,8 +382,17 @@ export class SessionManager {
       // Older servers reject the optional subscription. The code still expires locally.
     }
   }
-  async #pause(notice?: string): Promise<void> {
+  async #pause(notice?: string, sourceChange?: true, speechOnly = true): Promise<void> {
     this.#stopLocal();
+    if (!speechOnly) {
+      this.#visionActivation = null;
+      this.#imageMeeting = null;
+      this.#patch({ vision: 'off', profileAttached: false });
+    }
+    if (!sourceChange && this.#state.viewerMode === 'live') {
+      this.#meeting = null;
+      this.#patch({ tabId: null });
+    }
     const epoch = this.#epoch;
     if (notice) this.#patch({ notice });
     if (this.#state.phase === 'connecting') {
@@ -359,7 +401,12 @@ export class SessionManager {
     }
     if (this.#client.ready) {
       try {
-        const reply = await this.#client.request({ type: 'capture.state', state: 'paused' });
+        const reply = await this.#client.request({
+          type: 'capture.state',
+          state: 'paused',
+          ...(sourceChange && { sourceChange }),
+          ...(speechOnly && this.#state.viewerMode === 'live' && { speechOnly: true }),
+        });
         if (reply.type !== 'ack') throw new Error('Pause rejected');
       } catch {
         if (epoch === this.#epoch) {
@@ -399,7 +446,12 @@ export class SessionManager {
     });
   }
   async #renew(): Promise<void> {
-    if (this.#state.phase !== 'ready' || !this.#client.ready || this.#state.capture === 'active')
+    if (
+      this.#state.phase !== 'ready' ||
+      !this.#client.ready ||
+      this.#state.capture === 'active' ||
+      this.#visionActivation
+    )
       throw new Error('Pause capture before reconnecting the companion');
     const epoch = this.#epoch;
     const reply = await this.#client.request({ type: 'pairing.renew' });
@@ -432,14 +484,17 @@ export class SessionManager {
         this.#checkCaptureEpoch(epoch);
         this.#patch({ liveArmed: true });
       }
+      const activation = mode === 'live' ? intentId : undefined;
       const reply = await this.#client.request({
         type: 'capture.state',
         state: 'active',
         source,
         authorizedUse: true,
+        ...(activation && { activation }),
       });
       if (reply.type !== 'ack') throw new Error('Activation rejected');
       this.#checkCaptureEpoch(epoch);
+      this.#speechActivation = activation;
       this.#patch({
         capture: 'active',
         source,
@@ -447,11 +502,17 @@ export class SessionManager {
         activityAt: undefined,
         audioLevels: [],
         notice: '',
+        providerIssue: undefined,
       });
       if ((await this.#indicator) === false) throw new Error('Capture indicator unavailable');
       this.#checkCaptureEpoch(epoch);
     } catch (error) {
-      if (epoch === this.#epoch) await this.#pause(captureFailure(error));
+      if (epoch === this.#epoch) {
+        if (error instanceof RealtimeRequestError && error.providerIssue)
+          this.#patch({ providerIssue: error.providerIssue });
+        await this.#pause(captureFailure(error));
+      }
+      if (error instanceof RealtimeRequestError && error.providerIssue) throw error;
       throw new Error('Activation cancelled');
     }
     return epoch;
@@ -495,12 +556,127 @@ export class SessionManager {
   }
   async execute(command: WorkerCommand): Promise<SessionStatus> {
     if (command.type === 'status') return this.status;
+    if (
+      command.type === 'vision' ||
+      command.type === 'submit-image' ||
+      command.type === 'profile'
+    ) {
+      if (
+        !this.mediaEnabled ||
+        this.#state.viewerMode !== 'live' ||
+        this.#state.phase !== 'ready' ||
+        !this.#client.ready ||
+        this.#ending
+      )
+        throw new Error('Connect the companion first');
+      if (command.type === 'profile') {
+        if (
+          command.text !== null &&
+          (typeof command.text !== 'string' || !command.text.trim() || command.text.length > 4000)
+        )
+          throw new Error('Profile text is invalid');
+        const token = this.#token;
+        await this.#client.request({ type: 'profile.set', text: command.text });
+        if (this.#token === token && this.#state.viewerMode === 'live')
+          this.#patch({ profileAttached: command.text !== null });
+      } else if (command.type === 'vision') {
+        if (this.#visionOperation) throw new Error('Vision is busy');
+        if (command.enabled === Boolean(this.#visionActivation)) return this.status;
+        this.#visionOperation = true;
+        const activation = command.enabled ? crypto.randomUUID() : null;
+        this.#visionActivation = activation;
+        try {
+          await this.#client.request({ type: 'vision.set', activation });
+          if (activation && this.#visionActivation === activation)
+            this.#patch({ notice: '', providerIssue: undefined });
+          if (!activation) {
+            this.#imageMeeting = null;
+            this.#patch({ vision: 'off' });
+          }
+        } catch (error) {
+          if (this.#visionActivation === activation) this.#visionActivation = null;
+          this.#imageMeeting = null;
+          this.#patch({ vision: 'off' });
+          const rejected =
+            error instanceof Error &&
+            [
+              'PROVIDER_UNAVAILABLE',
+              'INVALID_STATE',
+              'RATE_LIMITED',
+              'FORBIDDEN',
+              'BACKPRESSURE',
+            ].includes(error.message);
+          if (!command.enabled || !rejected) {
+            // A lost acknowledgement leaves the server grant unconfirmed.
+            this.#client.close();
+            this.#lost();
+          }
+          if (error instanceof RealtimeRequestError && error.providerIssue) {
+            this.#patch({
+              providerIssue: error.providerIssue,
+              notice: providerIssueMessage[error.providerIssue],
+            });
+            throw error;
+          }
+          throw new Error(
+            error instanceof Error && error.message === 'BACKPRESSURE'
+              ? 'Vision is busy. Wait briefly and try again.'
+              : 'Vision could not start. Check the session connection and try again.',
+          );
+        } finally {
+          this.#visionOperation = false;
+        }
+      } else {
+        if (
+          !this.#visionActivation ||
+          this.#visionActivation !== command.activation ||
+          this.#state.vision !== 'ready' ||
+          !this.confirmMeeting ||
+          !(await this.confirmMeeting(command.meeting)) ||
+          this.#visionActivation !== command.activation ||
+          this.#ending
+        )
+          throw new Error('Enable Vision first');
+        this.#imageMeeting = command.meeting;
+        try {
+          await this.#client.request({
+            type: 'vision.share',
+            activation: this.#visionActivation,
+            authorizedUse: true,
+            frame: command.frame,
+          });
+        } catch (error) {
+          if (error instanceof RealtimeRequestError && error.providerIssue) throw error;
+          const code = error instanceof Error ? error.message : '';
+          throw new Error(
+            code === 'BACKPRESSURE' || code === 'RATE_LIMITED'
+              ? 'Vision is busy. Wait briefly and share the image again.'
+              : 'Vision could not accept the screenshot. Check the tab and try again.',
+          );
+        }
+      }
+      return this.status;
+    }
     if (command.type === 'tab-gone') {
-      if (this.#state.tabId === command.tabId) await this.#end();
+      const stopping: Promise<unknown>[] = [];
+      if (this.#imageMeeting?.tabId === command.tabId && this.#visionActivation) {
+        this.#imageMeeting = null;
+        stopping.push(this.execute({ type: 'vision', enabled: false }));
+      }
+      if (this.#state.tabId === command.tabId) {
+        if (this.#state.viewerMode === 'live')
+          stopping.push(this.#pause('Speech stopped because the tab changed.'));
+        else stopping.push(this.#end());
+      }
+      await Promise.all(stopping);
       return this.status;
     }
     if (command.type === 'pause') {
-      await this.#pause();
+      await this.#pause(
+        undefined,
+        command.sourceChange,
+        Boolean(command.speechOnly || command.sourceChange),
+      );
       return this.status;
     }
     if (command.type === 'end') {
@@ -557,7 +733,14 @@ export class SessionManager {
               command.streamId,
               async (chunk) => {
                 if (chunk.sequence === 0) await this.#checkMediaDocument(epoch);
-                await this.#submit({ type: 'input.audio', chunk }, epoch);
+                await this.#submit(
+                  {
+                    type: 'input.audio',
+                    chunk,
+                    ...(this.#speechActivation && { activation: this.#speechActivation }),
+                  },
+                  epoch,
+                );
               },
               (error) => {
                 if (epoch === this.#epoch) void this.#pause(captureFailure(error));

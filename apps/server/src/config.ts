@@ -1,3 +1,4 @@
+import { isAbsolute } from 'node:path';
 import { z } from 'zod';
 
 const integerEnv = (min: number, max: number) =>
@@ -38,11 +39,21 @@ const envSchema = z.object({
   AI_BASE_URL: z.string().max(2048).optional(),
   AI_API_KEY: z.string().max(4096).optional(),
   AI_LLM_MODEL: z.string().trim().min(1).max(128).optional(),
+  AI_VISION_MODEL: z.string().trim().min(1).max(128).optional(),
   AI_STT_MODEL: z.string().trim().min(1).max(128).optional(),
   AI_FALLBACK_BASE_URL: z.string().max(2048).optional(),
   AI_FALLBACK_API_KEY: z.string().max(4096).optional(),
   AI_FALLBACK_LLM_MODEL: z.string().trim().min(1).max(128).optional(),
   AI_FALLBACK_STT_MODEL: z.string().trim().min(1).max(128).optional(),
+  AI_SETTINGS_PATH: z.string().min(1).optional(),
+  AI_SETTINGS_KEY: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{43}$/)
+    .optional(),
+  AI_ADMIN_TOKEN: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{43,128}$/)
+    .optional(),
   AI_TIMEOUT_MS: integerEnv(1000, 60000).default(30000),
 });
 
@@ -102,6 +113,7 @@ export function loadConfig(environment: NodeJS.ProcessEnv = process.env) {
     apiKey: string;
     llmModel: string;
     sttModel: string | null;
+    visionModel: string;
     media: boolean;
     vision: boolean;
     live: boolean;
@@ -113,7 +125,21 @@ export function loadConfig(environment: NodeJS.ProcessEnv = process.env) {
       sttModel: string | null;
     } | null;
   } | null = null;
-  if (enabled) {
+  const managed = env.AI_SETTINGS_PATH
+    ? { path: env.AI_SETTINGS_PATH, key: env.AI_SETTINGS_KEY, admin: env.AI_ADMIN_TOKEN }
+    : null;
+  if (
+    managed &&
+    (!isAbsolute(managed.path) ||
+      !managed.key ||
+      Buffer.from(managed.key, 'base64url').length !== 32 ||
+      !managed.admin ||
+      managed.admin === managed.key)
+  )
+    throw new Error(
+      'Invalid server configuration: AI_SETTINGS_PATH, AI_SETTINGS_KEY, AI_ADMIN_TOKEN',
+    );
+  const loadEnvironmentProvider = () => {
     const baseUrl = providerUrl(env.AI_BASE_URL, env.AI_API_KEY, 'AI_BASE_URL or AI_API_KEY');
     if (!env.AI_LLM_MODEL) throw new Error('Invalid server configuration: AI_LLM_MODEL');
     const fallback =
@@ -129,20 +155,46 @@ export function loadConfig(environment: NodeJS.ProcessEnv = process.env) {
             sttModel: env.AI_FALLBACK_STT_MODEL ?? null,
           }
         : null;
-    ai = {
+    return {
       baseUrl,
       apiKey: env.AI_API_KEY ?? '',
       llmModel: env.AI_LLM_MODEL,
       sttModel: env.AI_STT_MODEL ?? null,
+      visionModel: env.AI_VISION_MODEL ?? env.AI_LLM_MODEL,
       media,
       vision,
       live,
       timeoutMs: env.AI_TIMEOUT_MS,
       fallback,
     };
+  };
+  if (enabled && !managed) ai = loadEnvironmentProvider();
+  else if (enabled && env.AI_BASE_URL && env.AI_LLM_MODEL) {
+    try {
+      ai = loadEnvironmentProvider();
+    } catch {
+      // Unusable fallback credentials must not prevent a managed configuration from loading.
+    }
+  }
+  const environmentKeys: { baseUrl: string; apiKey: string }[] = [];
+  if (managed) {
+    for (const [url, apiKey] of [
+      [env.AI_BASE_URL, env.AI_API_KEY],
+      [env.AI_FALLBACK_BASE_URL, env.AI_FALLBACK_API_KEY],
+    ]) {
+      if (!url || !apiKey) continue;
+      try {
+        environmentKeys.push({ baseUrl: providerUrl(url, apiKey, 'AI_BASE_URL'), apiKey });
+      } catch {
+        // Managed adapters only inherit usable credentials for an exact provider endpoint.
+      }
+    }
   }
   return {
     ai,
+    managed,
+    environmentKeys,
+    aiPolicy: { enabled, media, vision, live, timeoutMs: env.AI_TIMEOUT_MS },
     wsAllowedOrigins: [...new Set(origins)],
     host: env.HOST,
     port: env.PORT,

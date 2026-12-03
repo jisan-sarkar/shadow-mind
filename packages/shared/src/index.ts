@@ -6,3 +6,5 @@ export * from './protocol.js';
 export * from './practice.js';
 export * from './coaching.js';
 export * from './live.js';
+export * from './ai-settings.js';
+export * from './provider-issues.js';

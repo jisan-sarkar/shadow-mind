@@ -1,3 +1,7 @@
+import { providerError, providerFailure } from '../providers/provider-failure.js';
+import { normalizeError } from '../lib/errors.js';
+import type { ProviderCapability } from '../providers/types.js';
+import type { PipelineProviders } from '../providers/types.js';
 import { randomUUID } from 'node:crypto';
 import { LIMITS, PROTOCOL_VERSION, practiceTracks } from '@shadow-mind/shared';
 import type { CaptureSource, ClientEvent, Transcript } from '@shadow-mind/shared';
@@ -7,7 +11,6 @@ import { practiceContext } from '../assistant/context.js';
 import { assistanceIntent } from '../assistant/intent.js';
 import { PRACTICE_PROMPT } from '../assistant/prompts.js';
 import { AppError } from '../lib/errors.js';
-import type { LanguageProvider, SpeechProvider } from '../providers/types.js';
 import type { SessionService } from '../sessions/session.service.js';
 import { Coaching } from '../coaching/coaching.js';
 import { RecentIds } from './deduplication.js';
@@ -31,13 +34,7 @@ type InputEvent = Extract<
       | 'assistant.cancel';
   }
 >;
-export type PipelineProviders = {
-  language: LanguageProvider | null;
-  speech: SpeechProvider | null;
-  media: boolean;
-  vision: boolean;
-  live?: boolean;
-};
+export type { PipelineProviders } from '../providers/types.js';
 type State = {
   audio: AudioSegment;
   finalized: RecentIds;
@@ -66,23 +63,33 @@ export class InputPipeline {
   #globalQuotaStart = 0;
   #globalQuotaCount = 0;
   #closed = false;
+  readonly #providers: (id: string) => PipelineProviders;
   constructor(
     private readonly sessions: SessionService,
-    private readonly providers: PipelineProviders,
+    providers: PipelineProviders,
     private readonly publish: Publish,
     publishLive: (id: string, snapshot: LiveSnapshot) => void = () => {},
-    measureLive?: (measurement: LiveMeasurement) => void,
+    private readonly measureLive?: (measurement: LiveMeasurement) => void,
   ) {
-    this.#assistant = new Assistant(sessions, providers.language, publish);
+    this.#providers = (id) => sessions.providers(id) ?? providers;
+    this.#assistant = new Assistant(sessions, (id) => this.#providers(id).language, publish);
     this.live = new LiveAnswers(
-      providers.live && providers.media ? providers.language : null,
+      (id) => {
+        const bundle = this.#providers(id);
+        return bundle.live && bundle.media ? (bundle.liveLanguage ?? bundle.language) : null;
+      },
       publishLive,
       (id) => sessions.captureStateById(id) !== null,
       measureLive,
+      (id) => {
+        const bundle = this.#providers(id);
+        return bundle.vision ? (bundle.image ?? bundle.language) : null;
+      },
+      (id, capability) => this.#providers(id).invalidateCapability?.(capability),
     );
     this.coaching = new Coaching(
       (id, input, finish) => {
-        if (!this.providers.language) throw new AppError('PROVIDER_UNAVAILABLE');
+        if (!this.#providers(id).language) throw new AppError('PROVIDER_UNAVAILABLE');
         this.#quota(this.#state(id));
         return this.#assistant.structured(id, input, finish);
       },
@@ -143,13 +150,28 @@ export class InputPipeline {
     }
   }
 
-  checkCaptureSource(source: CaptureSource): void {
+  checkCaptureSource(id: string, source: CaptureSource): void {
+    const bundle = this.#providers(id);
+    if (!bundle.language && !bundle.media)
+      throw providerError(bundle.configurationIssue ?? 'missing-configuration');
     if (
-      !this.providers.media ||
-      (source === 'tab_audio' && !this.providers.speech) ||
-      (source === 'frame' && !this.providers.vision)
+      !bundle.media ||
+      (source === 'tab_audio' && !bundle.speech) ||
+      (source === 'frame' && !bundle.vision)
     )
-      throw new AppError('PROVIDER_UNAVAILABLE');
+      throw providerError('disabled-capability');
+  }
+
+  validateProvider(
+    id: string,
+    capability: ProviderCapability,
+    live: boolean,
+  ): Promise<void> | undefined {
+    const bundle = this.#providers(id);
+    if (capability !== 'audio' && !(bundle.liveLanguage ?? bundle.language))
+      throw providerError(bundle.configurationIssue ?? 'missing-configuration');
+    if (!bundle.media || (live && !bundle.live)) throw providerError('disabled-capability');
+    return bundle.validateCapability?.(capability);
   }
 
   handle(id: string, event: InputEvent): void {
@@ -167,11 +189,11 @@ export class InputPipeline {
         !(event.type === 'input.caption' && this.live.snapshot(id).armed)
       )
         throw new AppError('INVALID_STATE');
-      if (!this.providers.media) throw new AppError('PROVIDER_UNAVAILABLE');
+      if (!this.#providers(id).media) throw new AppError('PROVIDER_UNAVAILABLE');
     }
     switch (event.type) {
       case 'practice.debrief': {
-        if (!this.providers.language) throw new AppError('PROVIDER_UNAVAILABLE');
+        if (!this.#providers(id).language) throw new AppError('PROVIDER_UNAVAILABLE');
         const track = practiceTracks[event.track];
         this.#quota(state);
         this.#assistant.start(id, 'Mock interview debrief', 'manual', async () => ({
@@ -189,7 +211,7 @@ export class InputPipeline {
         return;
       }
       case 'input.manual': {
-        if (!this.providers.language || assistanceIntent(event) !== 'practice')
+        if (!this.#providers(id).language || assistanceIntent(event) !== 'practice')
           throw new AppError('PROVIDER_UNAVAILABLE');
         const snapshot = this.sessions.snapshotById(id);
         if (!snapshot) throw new AppError('UNAUTHENTICATED');
@@ -201,7 +223,7 @@ export class InputPipeline {
         return;
       }
       case 'input.frame': {
-        if (!this.providers.vision || !this.providers.language)
+        if (!this.#providers(id).vision || !this.#providers(id).language)
           throw new AppError('PROVIDER_UNAVAILABLE');
         this.#quota(state);
         this.#assistant.start(
@@ -266,7 +288,7 @@ export class InputPipeline {
         return;
       }
       case 'input.audio': {
-        if (!this.providers.speech) throw new AppError('PROVIDER_UNAVAILABLE');
+        if (!this.#providers(id).speech) throw new AppError('PROVIDER_UNAVAILABLE');
         const wav = state.audio.push(event.chunk);
         if (!wav) return;
         const capturedAt = Date.now();
@@ -354,17 +376,17 @@ export class InputPipeline {
     epoch: number,
     capturedAt: number,
   ): Promise<void> {
+    let started: number | undefined;
+    let failed = false;
+    const speech = this.#providers(id).speech;
     try {
-      if (
-        controller.signal.aborted ||
-        !this.providers.speech ||
-        this.sessions.captureStateById(id) !== 'active'
-      )
+      if (controller.signal.aborted || !speech || this.sessions.captureStateById(id) !== 'active')
         return;
       // The current caption events do not identify which audio samples they cover.
       if (this.live.snapshot(id).armed && this.#liveSpeechLimit.take(id) !== null)
         throw new AppError('RATE_LIMITED');
-      const text = (await this.providers.speech.transcribe(wav, controller.signal)).trim();
+      started = performance.now();
+      const text = (await speech.transcribe(wav, controller.signal)).trim();
       if (
         controller.signal.aborted ||
         state.audioEpoch !== epoch ||
@@ -400,26 +422,29 @@ export class InputPipeline {
         );
       }
     } catch (error) {
+      failed = !controller.signal.aborted;
       // Provider failures expose only the stable code; no transcripts or provider details.
       if (
         !controller.signal.aborted &&
         this.#states.get(id) === state &&
         this.sessions.captureStateById(id) !== null
       ) {
+        this.#providers(id).invalidateCapability?.('audio');
         this.publish(id, {
           version: PROTOCOL_VERSION,
           type: 'error',
           source: 'remote_audio',
-          error: {
-            code:
-              error instanceof AppError && error.code === 'RATE_LIMITED'
-                ? 'RATE_LIMITED'
-                : 'PROVIDER_UNAVAILABLE',
-            retryable: true,
-          },
+          error: normalizeError(providerError(providerFailure(error))).body.error,
         });
       }
     } finally {
+      if (started !== undefined && !controller.signal.aborted)
+        this.measureLive?.({
+          stage: 'stt',
+          workMs: performance.now() - started,
+          firstTextMs: null,
+          failed,
+        });
       wav.fill(0);
       if (state.speech === controller) state.speech = null;
       this.#speechRunning--;
@@ -445,16 +470,22 @@ export class InputPipeline {
   }
   pause(id: string, disconnected = false): void {
     this.live.pause(id, disconnected);
+    this.stopSpeech(id);
+    if (disconnected) this.#assistant.abort(id, true);
+  }
+  stopSpeech(id: string, keepRecent = false): void {
+    this.live.setSpeech(id, 'off', keepRecent);
     const state = this.#states.get(id);
     if (state) {
       state.audioEpoch++;
       state.audio.clear();
       state.speech?.abort();
       this.#discardQueuedSpeech(id);
-      state.visibleCaptions = [];
-      state.recentAudio = [];
+      if (!keepRecent) {
+        state.visibleCaptions = [];
+        state.recentAudio = [];
+      }
     }
-    if (disconnected) this.#assistant.abort(id, true);
   }
   end(id: string): void {
     this.pause(id);
