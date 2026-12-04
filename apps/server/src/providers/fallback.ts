@@ -1,5 +1,5 @@
 import { AppError } from '../lib/errors.js';
-import { ProviderRequestRejected } from './types.js';
+import { inputImages, ProviderRequestRejected } from './types.js';
 import type { LanguageProvider, SpeechProvider } from './types.js';
 
 function retryable(error: unknown): boolean {
@@ -21,7 +21,7 @@ export function languageFallback(
 ): LanguageProvider {
   return {
     async *stream(input, signal) {
-      if (input.image) {
+      if (inputImages(input).length) {
         yield* primary.stream(input, signal);
         return;
       }
@@ -60,17 +60,17 @@ export function speechFallback(
   timeoutMs: number,
 ): SpeechProvider {
   return {
-    async transcribe(wav, signal) {
+    async transcribe(wav, signal, language) {
       const { overall, first } = deadlines(signal, timeoutMs);
       try {
-        const text = await primary.transcribe(wav, first);
+        const text = await primary.transcribe(wav, first, language);
         first.throwIfAborted();
         return text;
       } catch (error) {
         overall.throwIfAborted();
         if (error instanceof ProviderRequestRejected) throw error;
         if (!first.aborted && !retryable(error)) throw error;
-        const text = await secondary.transcribe(wav, overall);
+        const text = await secondary.transcribe(wav, overall, language);
         overall.throwIfAborted();
         return text;
       }

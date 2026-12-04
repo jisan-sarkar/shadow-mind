@@ -79,6 +79,28 @@ describe('session lifecycle', () => {
 });
 
 describe('session REST routes', () => {
+  it('issues one viewer credential when pairing requests arrive together', async () => {
+    const app = buildApp(testConfig);
+    try {
+      const session = app.sessions.create();
+      const pair = () =>
+        app.inject({
+          method: 'POST',
+          url: API_PATHS.pair,
+          payload: { version: PROTOCOL_VERSION, pairingCode: session.pairingCode },
+        });
+      const results = await Promise.all([pair(), pair()]);
+      expect(results.map(({ statusCode }) => statusCode).sort()).toEqual([200, 404]);
+      const accepted = results.find(({ statusCode }) => statusCode === 200);
+      const viewer = pairSessionResponseSchema.parse(accepted?.json());
+      expect(app.sessions.authenticate(viewer.token)).toEqual({
+        sessionId: session.sessionId,
+        role: 'viewer',
+      });
+    } finally {
+      await app.close();
+    }
+  });
   it('enforces the new numeric pairing attempt budget before redemption', async () => {
     const app = buildApp(testConfig);
     try {

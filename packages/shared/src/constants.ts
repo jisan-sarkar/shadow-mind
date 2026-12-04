@@ -26,7 +26,9 @@ export const LIMITS = {
 export const API_PATHS = {
   health: '/health',
   sessions: '/api/sessions',
+  endSession: '/api/sessions/end',
   pair: '/api/sessions/pair',
+  handoff: '/api/sessions/handoff',
   practiceSessions: '/api/practice/sessions',
   websocket: '/ws',
 } as const;

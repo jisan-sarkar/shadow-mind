@@ -1,4 +1,11 @@
+import { providerIdentity } from './history/usage.js';
+import { join } from 'node:path';
+import { Archive } from './history/archive.js';
+import { registerHistoryRoutes } from './history/routes.js';
+import { routeLanguage } from './history/routing.js';
 import { AiConfiguration } from './settings/ai-settings.js';
+import { KnowledgeLibrary } from './knowledge/library.js';
+import { registerKnowledgeRoutes } from './knowledge/routes.js';
 import { registerSettingsRoutes } from './settings/settings-routes.js';
 import { randomUUID } from 'node:crypto';
 import Fastify, { LogController } from 'fastify';
@@ -10,7 +17,7 @@ import { RealtimeGateway } from './realtime/gateway.js';
 import { CompatibleLanguageProvider } from './providers/llm.js';
 import { CompatibleSpeechProvider } from './providers/stt.js';
 import { protectCapabilities } from './providers/capability-check.js';
-import { languageFallback } from './providers/fallback.js';
+import { languageFallback, speechFallback } from './providers/fallback.js';
 import type { PipelineProviders } from './inputs/input-pipeline.js';
 import { registerHealth } from './routes/health.js';
 import { registerSessionRoutes } from './sessions/session.routes.js';
@@ -51,6 +58,28 @@ function configuredProviders(config: ServerConfig): PipelineProviders {
         timeoutMs,
       )
     : language;
+  const routed = routeLanguage(
+    text,
+    ai.routing
+      ? {
+          provider: new CompatibleLanguageProvider({ ...settings, model: ai.routing.model }),
+          maxInputCharacters: ai.routing.maxInputCharacters,
+          capabilities: { text: true, streaming: true },
+        }
+      : undefined,
+    timeoutMs,
+    ai.routing
+      ? { provider: providerIdentity(baseUrl), primary: ai.llmModel, alternative: ai.routing.model }
+      : undefined,
+  );
+  const transcription =
+    speech && fallback?.sttModel
+      ? speechFallback(
+          speech,
+          new CompatibleSpeechProvider({ ...fallback, timeoutMs, model: fallback.sttModel }),
+          timeoutMs,
+        )
+      : speech;
   const image = ai.vision
     ? ai.visionModel === ai.llmModel
       ? language
@@ -58,10 +87,13 @@ function configuredProviders(config: ServerConfig): PipelineProviders {
     : null;
   return protectCapabilities({
     language: image
-      ? { stream: (input, signal) => (input.image ? image : text).stream(input, signal) }
-      : text,
-    liveLanguage: language,
-    speech,
+      ? {
+          stream: (input, signal) =>
+            (input.image || input.images?.length ? image : routed).stream(input, signal),
+        }
+      : routed,
+    liveLanguage: routed,
+    speech: transcription,
     image,
     media: ai.media,
     vision: ai.vision,
@@ -95,6 +127,11 @@ export function buildApp(
   registerErrorHandlers(app);
   app.decorate('sessions', sessions);
   const ai = new AiConfiguration(config, providers, undefined, configuredProviders);
+  const knowledge = new KnowledgeLibrary(config.knowledgeDirectory);
+  const archive = new Archive(join(config.knowledgeDirectory, 'history'), () =>
+    app.log.warn({ event: 'history.storage_unavailable' }, 'History storage operation failed'),
+  );
+
   sessions.configureProviders(() => ai.current);
   const emptyMetrics = () => ({
     jobs: 0,
@@ -146,16 +183,35 @@ export function buildApp(
         metrics.firstTextMsTotal += Math.max(0, measurement.firstTextMs);
       }
     },
+    knowledge,
+    archive,
   );
   realtime.register(app);
   app.register(async (scope) => {
     registerHealth(scope);
-    registerSettingsRoutes(scope, config, ai, sessions);
+    registerSettingsRoutes(scope, config, ai, sessions, (token) => {
+      archive.authorized(token, 'ai');
+    });
+    registerKnowledgeRoutes(
+      scope,
+      config.wsAllowedOrigins,
+      knowledge,
+      (token) => archive.authorized(token, 'context').credential,
+    );
+    registerHistoryRoutes(
+      scope,
+      config.wsAllowedOrigins,
+      archive,
+      () => ai.current.liveLanguage ?? ai.current.language,
+      knowledge,
+      () => ai.current.speech,
+    );
     registerSessionRoutes(
       scope,
       sessions,
       config.wsAllowedOrigins,
       (id) => realtime.viewerPaired(id),
+      (token) => realtime.endSession(token),
       pairLimit,
     );
   });
@@ -172,6 +228,8 @@ export function buildApp(
     if (sweepTimer !== undefined) clearInterval(sweepTimer);
     if (metricsTimer !== undefined) clearInterval(metricsTimer);
     reportMetrics();
+    archive.close();
+    await knowledge.close();
     sessions.close();
   });
   return app;

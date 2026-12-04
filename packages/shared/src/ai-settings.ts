@@ -16,11 +16,27 @@ export const aiCapabilitiesSchema = z.strictObject({
 });
 
 const revision = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
+export const aiModelSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(128)
+  .regex(/^[A-Za-z0-9._:/@-]+$/);
+export const aiEndpointSchema = z.string().max(2048).url();
+
 export const aiSettingsSchema = z.strictObject({
   revision,
   source: z.enum(['saved', 'environment', 'none']),
   primary: aiProviderSchema.nullable(),
   speech: speechProviderSchema.nullable(),
+  model: z.string().max(128).nullable().optional(),
+  endpoint: aiEndpointSchema.optional(),
+  custom: z
+    .strictObject({
+      endpoint: aiEndpointSchema,
+      credential: z.enum(['saved', 'missing']),
+    })
+    .optional(),
   credentials: z.record(aiProviderSchema, z.enum(['saved', 'environment', 'removed', 'missing'])),
   capabilities: aiCapabilitiesSchema,
 });
@@ -34,14 +50,17 @@ const key = z
   .regex(/^[\x21-\x7e]+$/);
 export const aiSettingsCommandSchema = z.discriminatedUnion('action', [
   z.strictObject({
-    action: z.literal('save'),
+    action: z.enum(['save', 'test']),
     revision,
     primary: aiProviderSchema,
     speech: speechProviderSchema.nullable(),
+    model: aiModelSchema.optional(),
+    endpoint: aiEndpointSchema.optional(),
     key: key.optional(),
     speechKey: key.optional(),
   }),
   z.strictObject({ action: z.literal('remove'), revision, provider: aiProviderSchema }),
+  z.strictObject({ action: z.literal('remove-custom'), revision }),
   z.strictObject({ action: z.literal('reset'), revision }),
   z.strictObject({ action: z.literal('purge'), revision }),
 ]);

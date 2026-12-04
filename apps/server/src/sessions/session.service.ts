@@ -101,6 +101,29 @@ export class SessionService {
     };
   }
 
+  issueHandoff(id: string): string {
+    const code = createToken();
+    const digest = tokenDigest(code);
+    if (digest === null || !this.#store.issueHandoff(id, digest, this.#now()))
+      throw new AppError('INVALID_STATE');
+    return code;
+  }
+
+  redeemHandoff(code: string): PairSessionResponse {
+    this.#ensureOpen();
+    const digest = tokenDigest(code);
+    if (!digest) throw new AppError('PAIRING_UNAVAILABLE');
+    const token = this.#uniqueToken();
+    const snapshot = this.#store.consumeHandoff(digest, token.digest, this.#now());
+    if (!snapshot) throw new AppError('PAIRING_UNAVAILABLE');
+    return {
+      sessionId: snapshot.sessionId,
+      role: 'viewer',
+      token: token.raw,
+      expiresAt: snapshot.expiresAt,
+    };
+  }
+
   renewPairing(id: string): Pick<CreateSessionResponse, 'pairingCode' | 'pairingExpiresAt'> {
     const now = this.#now();
     this.#store.sweep(now);

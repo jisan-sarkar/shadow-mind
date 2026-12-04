@@ -4,6 +4,8 @@ import {
   createPairingRequestSchema,
   createSessionRequestSchema,
   pairSessionRequestSchema,
+  handoffRequestSchema,
+  tokenSchema,
 } from '@shadow-mind/shared';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { AppError } from '../lib/errors.js';
@@ -75,6 +77,7 @@ export function registerSessionRoutes(
   sessions: SessionService,
   origins: readonly string[],
   viewerPaired: (sessionId: string) => void,
+  endSession: (token: string) => void,
   pairLimit = new RequestLimiter(5, 30),
 ): void {
   const createGuard = () => guard(new RequestLimiter(10, 60), origins);
@@ -86,6 +89,18 @@ export function registerSessionRoutes(
     return reply.code(201).send(sessions.create());
   });
 
+  app.post(
+    API_PATHS.endSession,
+    { onRequest: guard(new RequestLimiter(30, 180), origins) },
+    async (request, reply) => {
+      const token = tokenSchema.safeParse(request.headers.authorization?.slice(7));
+      if (!request.headers.authorization?.startsWith('Bearer ') || !token.success)
+        throw new AppError('UNAUTHENTICATED');
+      endSession(token.data);
+      return reply.code(204).send();
+    },
+  );
+
   app.post(API_PATHS.practiceSessions, { onRequest: createGuard() }, async (request, reply) => {
     const origin = request.headers.origin;
     if (!origin || !/^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/.test(origin))
@@ -94,6 +109,15 @@ export function registerSessionRoutes(
     const parsed = createSessionRequestSchema.safeParse(request.body);
     if (!parsed.success) throw new AppError('INVALID_MESSAGE');
     return reply.code(201).send(sessions.createPractice(parsed.data.authorizedUse));
+  });
+
+  app.post(API_PATHS.handoff, { onRequest: guard(pairLimit, origins) }, async (request, reply) => {
+    checkVersion(request.body);
+    const parsed = handoffRequestSchema.safeParse(request.body);
+    if (!parsed.success) throw new AppError('PAIRING_UNAVAILABLE');
+    const paired = sessions.redeemHandoff(parsed.data.code);
+    viewerPaired(paired.sessionId);
+    return reply.send(paired);
   });
 
   app.post(API_PATHS.pair, { onRequest: guard(pairLimit, origins) }, async (request, reply) => {

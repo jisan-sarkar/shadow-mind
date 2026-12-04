@@ -1,15 +1,24 @@
+import sharp from 'sharp';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { API_PATHS, LIMITS, PROTOCOL_VERSION, serverEventSchema } from '@shadow-mind/shared';
+import {
+  API_PATHS,
+  LIMITS,
+  PROTOCOL_VERSION,
+  defaultAnswerPreferences,
+  serverEventSchema,
+} from '@shadow-mind/shared';
 import type { ClientEvent, ServerEvent } from '@shadow-mind/shared';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import WebSocket from 'ws';
 import { buildApp } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
+import type { GenerationInput } from '../src/providers/types.js';
 import type { PipelineProviders } from '../src/inputs/input-pipeline.js';
 import { SessionService } from '../src/sessions/session.service.js';
 import { MockLanguageProvider } from './mocks/llm.js';
+import { RuntimeClient } from './runtime-client.js';
 
 const origin = 'http://localhost:5173';
 const version = PROTOCOL_VERSION;
@@ -106,6 +115,203 @@ describe('realtime gateway', () => {
   it('rejects non-allowlisted origins before upgrade', async () => {
     await start();
     await expect(connect('https://untrusted.example')).rejects.toThrow(/403/);
+  });
+
+  it('clears attached context when an idle live viewer leaves and reconnects', async () => {
+    const generated = vi.fn();
+    const server = await start({
+      language: {
+        async *stream(input) {
+          const data = JSON.parse(input.text);
+          if (input.json)
+            yield JSON.stringify({ kind: 'answer', question: data.transcript, confidence: 1 });
+          else {
+            generated(data);
+            yield 'Synthetic answer.';
+          }
+        },
+      },
+      speech: null,
+      media: true,
+      vision: false,
+      live: true,
+    });
+    async function open(token: string) {
+      const client = await RuntimeClient.open(address, origin);
+      sockets.push(client.socket);
+      expect(await client.request({ type: 'auth', token })).toMatchObject({ type: 'auth.ok' });
+      return client;
+    }
+    const session = server.sessions.create();
+    const viewer = server.sessions.pair(session.pairingCode);
+    const capture = await open(session.token);
+    const original = await open(viewer.token);
+    expect(await original.request({ type: 'live.sync' })).toMatchObject({ type: 'live.snapshot' });
+    expect(await capture.request({ type: 'pairing.watch' })).toMatchObject({ mode: 'live' });
+    expect(
+      await capture.request({ type: 'profile.set', text: 'Synthetic cache profile.' }),
+    ).toMatchObject({ type: 'ack' });
+    const left = capture.waitFor((event) => event.type === 'pairing.status' && !event.mode);
+    original.socket.terminate();
+    await left;
+    expect(server.sessions.snapshot(session.token).captureState).toBe('idle');
+
+    const replacement = await open(viewer.token);
+    expect(await replacement.request({ type: 'live.sync' })).toMatchObject({
+      type: 'live.snapshot',
+    });
+    expect(await capture.request({ type: 'live.enable', authorizedUse: true })).toMatchObject({
+      type: 'ack',
+    });
+    const activation = randomUUID();
+    expect(
+      await capture.request({
+        type: 'capture.state',
+        state: 'active',
+        source: 'captions',
+        authorizedUse: true,
+        activation,
+      }),
+    ).toMatchObject({ type: 'ack' });
+    expect(
+      await capture.request({
+        type: 'input.caption',
+        utteranceId: randomUUID(),
+        text: 'What is a cache?',
+        final: true,
+        automatic: true,
+        activation,
+      }),
+    ).toMatchObject({ type: 'ack' });
+    await vi.waitFor(() => expect(generated).toHaveBeenCalledOnce());
+    expect(generated.mock.calls[0]?.[0]).not.toHaveProperty('authorizedProfile');
+  });
+
+  it('switches an overlay-only session to the companion and revokes stale input authorization', async () => {
+    const server = await start({
+      language: new MockLanguageProvider(),
+      speech: { transcribe: async () => 'Synthetic speech.' },
+      live: true,
+      media: true,
+      vision: true,
+    });
+    const created = server.sessions.create();
+    const capture = await RuntimeClient.open(address, origin);
+    sockets.push(capture.socket);
+    await capture.request({ type: 'auth', token: created.token });
+    await capture.request({ type: 'live.controls', action: { type: 'view', view: 'overlay' } });
+    const ready = capture.waitFor(
+      (event) => event.type === 'live.controls' && event.controls.view === 'overlay',
+    );
+    expect(await capture.request({ type: 'live.overlay', ready: true })).toMatchObject({
+      type: 'live.snapshot',
+      live: { cards: [] },
+    });
+    await ready;
+    const overlayGrant = capture.waitFor(
+      (event) => event.type === 'live.controls' && event.controls.audio === 'authorization',
+    );
+    await capture.request({ type: 'live.controls', action: { type: 'audio', enabled: true } });
+    const approval = await overlayGrant;
+    if (approval.type !== 'live.controls') throw new Error('Missing input approval');
+    const authorizationRevision = approval.controls.revision;
+    const activation = randomUUID();
+    await capture.request({ type: 'live.enable', authorizedUse: true });
+    expect(
+      await capture.request({
+        type: 'capture.state',
+        state: 'active',
+        source: 'tab_audio',
+        withCaptions: true,
+        authorizedUse: true,
+        authorizationRevision,
+        activation,
+      }),
+    ).toMatchObject({ type: 'ack' });
+    expect(
+      await capture.request({ type: 'live.input-ready', input: 'audio', activation }),
+    ).toMatchObject({ type: 'ack' });
+    expect(
+      await capture.request({
+        type: 'input.caption',
+        utteranceId: randomUUID(),
+        text: 'What is a cache?',
+        automatic: true,
+        final: true,
+        activation,
+      }),
+    ).toMatchObject({ type: 'ack' });
+    expect(
+      await capture.request({
+        type: 'input.audio',
+        activation,
+        chunk: { format: 'pcm_s16le', sampleRate: 16000, channels: 1, sequence: 0, data: 'AAA=' },
+      }),
+    ).toMatchObject({ type: 'ack' });
+    expect(await capture.request({ type: 'live.overlay', ready: false })).toMatchObject({
+      type: 'ack',
+    });
+    expect(await capture.request({ type: 'session.sync' })).toMatchObject({
+      type: 'session.snapshot',
+      snapshot: { captureState: 'active' },
+    });
+    expect(
+      await capture.request({
+        type: 'input.caption',
+        utteranceId: randomUUID(),
+        text: 'What happens when the overlay closes?',
+        automatic: true,
+        final: true,
+        activation,
+      }),
+    ).toMatchObject({ type: 'ack' });
+    await capture.request({ type: 'live.controls', action: { type: 'view', view: 'companion' } });
+    const handoff = await capture.request({ type: 'live.handoff' });
+    if (handoff.type !== 'live.handoff') throw new Error('Missing handoff code');
+    const redeem = () =>
+      server.inject({
+        method: 'POST',
+        url: API_PATHS.handoff,
+        headers: { 'content-type': 'application/json', origin },
+        payload: { version, code: handoff.code },
+      });
+    const viewer = await redeem();
+    expect(viewer.statusCode).toBe(200);
+    expect((await redeem()).statusCode).toBe(404);
+    const companion = await RuntimeClient.open(address, origin);
+    sockets.push(companion.socket);
+    expect(await companion.request({ type: 'auth', token: viewer.json().token })).toMatchObject({
+      type: 'auth.ok',
+      controls: { view: 'overlay', requestedView: 'companion', audio: 'active' },
+    });
+    const switched = capture.waitFor(
+      (event) => event.type === 'live.controls' && event.controls.view === 'companion',
+    );
+    expect(await companion.request({ type: 'live.sync' })).toMatchObject({ type: 'live.snapshot' });
+    await switched;
+    expect(server.sessions.snapshot(created.token).captureState).toBe('active');
+    await companion.request({ type: 'live.controls', action: { type: 'audio', enabled: false } });
+    await companion.request({ type: 'live.controls', action: { type: 'audio', enabled: true } });
+    expect(
+      await capture.request({
+        type: 'capture.state',
+        state: 'active',
+        source: 'tab_audio',
+        authorizedUse: true,
+        authorizationRevision,
+        activation: randomUUID(),
+      }),
+    ).toMatchObject({ type: 'error', error: { code: 'INVALID_STATE' } });
+    expect(
+      await capture.request({
+        type: 'input.caption',
+        utteranceId: randomUUID(),
+        text: 'Stale caption.',
+        automatic: true,
+        final: true,
+        activation,
+      }),
+    ).toMatchObject({ type: 'error', error: { code: 'INVALID_STATE' } });
   });
 
   it('keeps a coached round out of paired and legacy snapshots and restores it after reconnect', async () => {
@@ -668,6 +874,298 @@ describe('realtime gateway', () => {
       snapshot: { revision: 4, answers: [{ text: 'Synthetic feedback.', status: 'completed' }] },
     });
     expect(language.calls).toHaveLength(1);
+  });
+
+  it('streams authorized image batches without enabling video and deduplicates request IDs', async () => {
+    const calls: GenerationInput[] = [];
+    const server = await start({
+      language: {
+        async *stream(input) {
+          calls.push(structuredClone(input));
+          yield 'Synthetic ';
+          yield 'analysis.';
+        },
+      },
+      speech: null,
+      media: true,
+      vision: true,
+      live: true,
+    });
+    const created = server.sessions.create();
+    const capture = await RuntimeClient.open(address, origin);
+    sockets.push(capture.socket);
+    await capture.request({ type: 'auth', token: created.token });
+    await capture.request({ type: 'live.sync' });
+    const frames = await Promise.all(
+      ['red', 'blue'].map(async (background) => ({
+        mimeType: 'image/png' as const,
+        data: (
+          await sharp({ create: { width: 48, height: 48, channels: 3, background } })
+            .png()
+            .toBuffer()
+        ).toString('base64'),
+      })),
+    );
+    const selection = 'const x = 1;\n    return x;';
+    const payload = {
+      ...request(),
+      type: 'input.analyze',
+      authorizedUse: true,
+      input: { kind: 'screenshots', images: frames, instruction: 'Compare the two screenshots.' },
+    };
+    const sameRequest = () => {
+      const ack = capture.waitFor(
+        (event) => 'requestId' in event && event.requestId === payload.requestId,
+      );
+      capture.socket.send(JSON.stringify(payload));
+      return ack;
+    };
+    const accepted = await sameRequest();
+    expect(accepted).toMatchObject({ type: 'ack', analysisId: expect.any(String) });
+    expect(await sameRequest()).toEqual(accepted);
+    const viewer = server.sessions.pair(created.pairingCode);
+    const companion = await RuntimeClient.open(address, origin);
+    sockets.push(companion.socket);
+    await companion.request({ type: 'auth', token: viewer.token });
+    await expect(companion.request({ type: 'live.sync' })).resolves.toMatchObject({
+      type: 'live.snapshot',
+      live: {
+        capabilities: { speech: 'off', vision: 'off' },
+        cards: [
+          {
+            status: 'completed',
+            attachmentCount: 2,
+            source: 'screenshots',
+            text: 'Synthetic analysis.',
+          },
+        ],
+      },
+    });
+    expect(calls).toHaveLength(1);
+    expect(JSON.parse(calls[0]!.text)).toMatchObject({
+      instruction: 'Compare the two screenshots.',
+    });
+    const images = calls[0]!.images!;
+    expect(images).toHaveLength(2);
+    const pixels = await Promise.all(
+      images.map(async ({ data }) => [
+        ...(await sharp(Buffer.from(data, 'base64')).raw().toBuffer()).subarray(0, 3),
+      ]),
+    );
+    expect(pixels[0]![0]).toBeGreaterThan(pixels[0]![2]!);
+    expect(pixels[1]![2]).toBeGreaterThan(pixels[1]![0]!);
+    const text = {
+      type: 'input.analyze',
+      authorizedUse: true,
+      input: { kind: 'selection', text: selection },
+    } as const;
+    await expect(companion.request(text)).resolves.toMatchObject({
+      type: 'error',
+      error: { code: 'FORBIDDEN' },
+    });
+    await expect(capture.request(text)).resolves.toMatchObject({ type: 'ack' });
+    expect(JSON.parse(calls[1]!.text)).toMatchObject({ selection });
+    await expect(
+      capture.request({ type: 'live.controls', action: { type: 'pause' } }),
+    ).resolves.toMatchObject({ type: 'ack' });
+    await expect(capture.request(text)).resolves.toMatchObject({
+      type: 'error',
+      error: { code: 'INVALID_STATE' },
+    });
+  });
+
+  it('rejects vision requests on a text-only session before provider use', async () => {
+    const server = await start({
+      language: new MockLanguageProvider(),
+      speech: null,
+      media: true,
+      vision: false,
+      live: true,
+    });
+    const capture = await RuntimeClient.open(address, origin);
+    sockets.push(capture.socket);
+    await capture.request({ type: 'auth', token: server.sessions.create().token });
+    expect(
+      await capture.request({
+        type: 'input.analyze',
+        authorizedUse: true,
+        input: { kind: 'screenshots', images: [{ mimeType: 'image/jpeg', data: 'YmFk' }] },
+      }),
+    ).toMatchObject({ type: 'error', error: { providerIssue: 'disabled-capability' } });
+  });
+
+  it('shares mixed Ask AI requests, retains variants, and transcribes only the requesting socket', async () => {
+    const calls: GenerationInput[] = [];
+    const transcribe = vi.fn(async (wav: Uint8Array) => {
+      expect(Buffer.from(wav.slice(0, 4)).toString()).toBe('RIFF');
+      return 'Synthetic voice question?';
+    });
+    const server = await start({
+      language: {
+        async *stream(input) {
+          calls.push(structuredClone(input));
+          yield 'Synthetic answer.';
+        },
+      },
+      speech: { transcribe },
+      media: true,
+      vision: true,
+      live: true,
+    });
+    const created = server.sessions.create();
+    const capture = await RuntimeClient.open(address, origin);
+    const viewer = await RuntimeClient.open(address, origin);
+    sockets.push(capture.socket, viewer.socket);
+    await capture.request({ type: 'auth', token: created.token });
+    await capture.request({ type: 'live.sync' });
+    await viewer.request({ type: 'auth', token: server.sessions.pair(created.pairingCode).token });
+    await viewer.request({ type: 'live.sync' });
+
+    await expect(
+      viewer.request({
+        type: 'live.controls',
+        action: {
+          type: 'answer-preferences',
+          preferences: {
+            ...defaultAnswerPreferences,
+            mode: 'on-demand',
+            tone: 'technical',
+            language: 'French',
+          },
+        },
+      }),
+    ).resolves.toMatchObject({ type: 'ack' });
+
+    await expect(
+      viewer.request({
+        type: 'ask.action',
+        action: {
+          type: 'generate',
+          authorizedUse: true,
+        },
+      }),
+    ).resolves.toMatchObject({ type: 'error', error: { code: 'NO_ANSWER_CONTEXT' } });
+    const image = await sharp({
+      create: {
+        width: 32,
+        height: 32,
+        channels: 3,
+        background: 'red',
+      },
+    })
+      .png()
+      .toBuffer();
+    const reply = await viewer.request({
+      type: 'ask.action',
+      action: {
+        type: 'submit',
+        authorizedUse: true,
+        input: {
+          text: 'Explain the combined fixture.',
+          selection: 'const hi = 1;\n  export { hi };',
+          images: [{ mimeType: 'image/png', data: image.toString('base64') }],
+          documents: [
+            { name: 'notes.md', data: Buffer.from('Synthetic document').toString('base64') },
+          ],
+        },
+      },
+    });
+    if (reply.type !== 'ack' || !reply.analysisId) throw new Error(JSON.stringify(reply));
+    await expect
+      .poll(() => capture.request({ type: 'live.sync' }))
+      .toMatchObject({
+        type: 'live.snapshot',
+        live: {
+          cards: [
+            { id: reply.analysisId, status: 'completed', documentCount: 1, attachmentCount: 1 },
+          ],
+        },
+      });
+    expect(calls[0]?.image?.mimeType).toBe('image/jpeg');
+    expect(JSON.parse(calls[0]!.text)).toMatchObject({
+      selectedText: 'const hi = 1;\n  export { hi };',
+      documents: [{ name: 'notes.md', text: 'Synthetic document' }],
+      preferences: { tone: 'technical', language: 'French' },
+    });
+
+    await expect(
+      capture.request({
+        type: 'ask.action',
+        action: {
+          type: 'refine',
+          operation: 'regenerate',
+          answerId: reply.analysisId,
+          authorizedUse: true,
+        },
+      }),
+    ).resolves.toMatchObject({ type: 'ack' });
+    await expect
+      .poll(() => viewer.request({ type: 'live.sync' }))
+      .toMatchObject({
+        type: 'live.snapshot',
+        live: {
+          cards: [
+            {
+              parentId: reply.analysisId,
+              status: 'completed',
+              documentCount: 1,
+              attachmentCount: 1,
+            },
+            { id: reply.analysisId, status: 'completed' },
+          ],
+        },
+      });
+    const pcm = Buffer.alloc(3200, 1).toString('base64');
+    await expect(
+      viewer.request({
+        type: 'ask.action',
+        action: {
+          type: 'voice',
+          authorizedUse: true,
+          pcm,
+        },
+      }),
+    ).resolves.toMatchObject({ type: 'ask.transcript', text: 'Synthetic voice question?' });
+    expect(transcribe).toHaveBeenCalledTimes(1);
+    expect(calls).toHaveLength(2);
+
+    await capture.request({ type: 'live.controls', action: { type: 'pause' } });
+    await expect(
+      viewer.request({
+        type: 'ask.action',
+        action: {
+          type: 'voice',
+          authorizedUse: true,
+          pcm,
+        },
+      }),
+    ).resolves.toMatchObject({ type: 'error', error: { code: 'INVALID_STATE' } });
+    expect(transcribe).toHaveBeenCalledTimes(1);
+  });
+
+  it('can end a session over HTTP and notifies each connected role', async () => {
+    const { server, created, viewer, captureClient, viewerClient } = await pair();
+    const end = (token: string, origin?: string) =>
+      server.inject({
+        method: 'POST',
+        url: '/api/sessions/end',
+        headers: {
+          authorization: `Bearer ${token}`,
+          ...(origin && { origin }),
+        },
+        payload: {},
+      });
+    expect((await end(created.token, 'https://unapproved.test')).statusCode).toBe(403);
+    expect((await end('invalid')).statusCode).toBe(401);
+    expect((await end(created.token)).statusCode).toBe(204);
+    const ended = { type: 'session.ended', reason: 'requested' };
+    expect(await viewerClient.next()).toMatchObject(ended);
+    expect(await captureClient.next()).toMatchObject(ended);
+    expect((await end(viewer.token)).statusCode).toBe(401);
+
+    const unconnected = server.sessions.create();
+    expect((await end(unconnected.token)).statusCode).toBe(204);
+    expect(() => server.sessions.authenticate(unconnected.token)).toThrow('UNAUTHENTICATED');
   });
 
   it('ends both roles and invalidates their credentials', async () => {

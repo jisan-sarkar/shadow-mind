@@ -1,4 +1,11 @@
-import { API_PATHS, LIMITS, PROTOCOL_VERSION, decodeServerEvent } from '@shadow-mind/shared';
+import {
+  API_PATHS,
+  LIMITS,
+  PROTOCOL_VERSION,
+  decodeServerEvent,
+  askFailure,
+  providerIssueMessage,
+} from '@shadow-mind/shared';
 import type { ClientEvent, ServerEvent } from '@shadow-mind/shared';
 
 type Strip<T> = T extends ClientEvent ? Omit<T, 'version' | 'requestId'> : never;
@@ -6,7 +13,14 @@ export type ViewerCommand = Strip<
   Extract<
     ClientEvent,
     {
-      type: 'ping' | 'session.sync' | 'session.end' | 'live.sync';
+      type:
+        | 'ping'
+        | 'session.sync'
+        | 'session.end'
+        | 'live.sync'
+        | 'live.controls'
+        | 'profile.set'
+        | 'ask.action';
     }
   >
 >;
@@ -59,7 +73,14 @@ export class RealtimeClient {
         if (!pending) return; // Expired or unsolicited direct reply.
         this.#pending.delete(event.requestId);
         clearTimeout(pending.timer);
-        if (event.type === 'error') pending.reject(new Error(event.error.code));
+        if (event.type === 'error')
+          pending.reject(
+            new Error(
+              event.error.providerIssue
+                ? providerIssueMessage[event.error.providerIssue]
+                : event.error.code,
+            ),
+          );
         else if (event.type === pending.expected) pending.resolve(event);
         else {
           pending.reject(new Error('Unexpected server reply'));
@@ -129,9 +150,11 @@ export class RealtimeClient {
         ? 'pong'
         : command.type === 'session.sync'
           ? 'session.snapshot'
-          : command.type === 'live.sync'
-            ? 'live.snapshot'
-            : 'ack',
+          : command.type === 'ask.action' && command.action.type === 'voice'
+            ? 'ask.transcript'
+            : command.type === 'live.sync'
+              ? 'live.snapshot'
+              : 'ack',
     );
   }
   #request(command: Command, expected: ServerEvent['type']): Promise<ServerEvent> {
@@ -147,12 +170,15 @@ export class RealtimeClient {
     const requestId = crypto.randomUUID();
     const message = JSON.stringify({ ...command, version: PROTOCOL_VERSION, requestId });
     if (new TextEncoder().encode(message).length > LIMITS.maxWireBytes)
-      return Promise.reject(new Error('Message too large'));
+      return Promise.reject(new Error(askFailure('PAYLOAD_TOO_LARGE')));
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.#pending.delete(requestId);
-        reject(new Error('Request timed out'));
-      }, LIMITS.authTimeoutMs);
+      const timer = setTimeout(
+        () => {
+          this.#pending.delete(requestId);
+          reject(new Error('Request timed out'));
+        },
+        command.type === 'ask.action' ? 32_000 : LIMITS.authTimeoutMs,
+      );
       this.#pending.set(requestId, { expected, resolve, reject, timer });
       try {
         socket.send(message);

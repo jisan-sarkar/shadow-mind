@@ -85,6 +85,6 @@ export async function endViewer(page: Page): Promise<void> {
   page.once('dialog', (dialog) => {
     void dialog.accept();
   });
-  await page.getByRole('button', { name: 'Disconnect' }).click();
+  await page.getByRole('button', { name: 'End Session' }).click();
   await expect(page.getByRole('heading', { name: 'Connect to your session' })).toBeVisible();
 }

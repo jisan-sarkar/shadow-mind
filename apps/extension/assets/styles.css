@@ -9,7 +9,7 @@
 }
 body {
   /* Chrome sizes toolbar popups from their content. A viewport cap here can lock in its initial narrow width. */
-  width: 400px;
+  width: 420px;
   margin: 0;
   background: var(--bg);
   color: var(--ink);
@@ -38,6 +38,7 @@ h1,
 h2,
 p {
   margin: 0;
+  overflow-wrap: anywhere;
 }
 h1 {
   display: flex;
@@ -50,6 +51,7 @@ h2 {
   line-height: 1.3;
 }
 .mark {
+  flex: none;
   display: inline-block;
   width: 12px;
   height: 12px;
@@ -75,6 +77,7 @@ textarea {
   font: inherit;
 }
 button {
+  min-width: 0;
   min-height: 44px;
   padding: 9px 14px;
   border: 1px solid var(--border);
@@ -82,6 +85,7 @@ button {
   color: var(--ink);
   background: var(--control);
   cursor: pointer;
+  overflow-wrap: anywhere;
 }
 textarea {
   width: 100%;
@@ -94,7 +98,11 @@ textarea {
   background: var(--control);
 }
 button:hover:not(:disabled) {
-  filter: brightness(1.15);
+  border-color: var(--control-border);
+}
+button:active:not(:disabled),
+button.primary:hover:not(:disabled) {
+  filter: brightness(0.92);
 }
 button:disabled {
   opacity: 0.52;
@@ -210,6 +218,10 @@ time {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
+header .actions {
+  display: flex;
+  flex: none;
+}
 .consent {
   display: flex;
   gap: 9px;
@@ -217,6 +229,7 @@ time {
   line-height: 1.45;
 }
 .consent input {
+  flex: none;
   margin: 4px 0;
   accent-color: var(--positive);
 }
@@ -250,8 +263,20 @@ time {
 }
 .pairing-footer {
   display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   justify-content: space-between;
   align-items: center;
+}
+.pairing-view,
+.pairing-view .pairing-code {
+  gap: 8px;
+}
+.popup:has(.pairing-view) {
+  padding-block: 12px;
+}
+.popup:has(.pairing-view) header {
+  margin-bottom: 9px;
 }
 .sr-only {
   position: absolute;
@@ -266,10 +291,284 @@ time {
   display: block;
   width: 100%;
   max-height: 220px;
+  max-height: clamp(96px, 42dvh, 220px);
   object-fit: contain;
 }
 
 .configure-ai {
   align-self: flex-start;
   margin-bottom: 10px;
+}
+
+/* A tab has a settled viewport. Chrome's toolbar popup measures its intrinsic width first. */
+@media (width < 420px) {
+  [data-popup-tab] body {
+    width: 100%;
+  }
+  [data-popup-tab] .popup {
+    padding: 14px;
+  }
+  [data-popup-tab] .actions {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.session-views,
+.input-control {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+}
+.session-views > button,
+.input-control > button {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.session-views > button[aria-pressed='true'] {
+  border-color: currentColor;
+  font-weight: 650;
+}
+button kbd {
+  margin-inline-start: 0.4rem;
+  font-size: 0.82em;
+  white-space: nowrap;
+}
+
+.popup-brand {
+  min-width: 0;
+}
+.popup-status {
+  margin: 3px 0 0 29px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.live-popup {
+  gap: var(--space-2);
+}
+.live-popup button {
+  min-height: 36px;
+  padding: 5px var(--space-2);
+}
+.live-popup .master-control {
+  min-height: 43px;
+}
+.media-toggles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+.media-toggles button svg {
+  display: inline-block;
+  vertical-align: -3px;
+  margin-inline-end: 4px;
+}
+.media-toggles button[aria-pressed='true'] {
+  border-color: var(--accent);
+}
+.recent-answers {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-width: 0;
+  height: 225px;
+  border-block: 1px solid var(--border);
+}
+.recent-answers h2 {
+  font-size: 14px;
+}
+.recent-answers > .row {
+  min-height: 38px;
+}
+.recent-scroll {
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0 5px 8px;
+  outline-offset: -2px;
+}
+.recent-scroll ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.recent-answer {
+  padding-block: 9px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.recent-answer + .recent-answer {
+  border-top: 1px solid var(--border);
+}
+.recent-answer h3 {
+  margin: 0;
+  font-size: 0.9rem;
+}
+.answer-meta {
+  color: var(--muted);
+  font-size: 0.72rem;
+}
+.markdown {
+  margin-top: 5px;
+  font-size: var(--answer-size);
+  overflow-wrap: anywhere;
+}
+.markdown pre {
+  max-width: 100%;
+  overflow: auto;
+  padding: 8px;
+  background: var(--soft);
+  border-radius: var(--control-radius);
+  font-size: 0.82em;
+}
+.markdown a {
+  color: var(--accent);
+}
+.markdown table {
+  display: block;
+  max-width: 100%;
+  overflow: auto;
+  border-collapse: collapse;
+}
+.markdown td,
+.markdown th {
+  border: 1px solid var(--border);
+  padding: 4px;
+  min-width: 4rem;
+}
+.markdown blockquote {
+  margin-inline: 0;
+  border-inline-start: 2px solid var(--border);
+  padding-inline-start: 10px;
+}
+
+[data-popup-tab] .recent-answers {
+  height: clamp(112px, calc(100dvh - 300px), 280px);
+}
+
+.analysis-tools {
+  text-align: start;
+  min-width: 0;
+}
+.analysis-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.analysis-actions svg {
+  vertical-align: -3px;
+  margin-inline-end: 2px;
+}
+.analysis-actions kbd {
+  color: var(--muted);
+}
+.analysis-consent,
+.attachment-tray {
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--control-radius);
+  font-size: 13px;
+}
+.attachment-tray h2 {
+  font-size: 14px;
+}
+.attachment-list {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  gap: 6px;
+}
+.attachment-list button {
+  width: 100%;
+}
+.attachment-list img {
+  width: 100%;
+  display: block;
+  aspect-ratio: 16 / 10;
+  object-fit: contain;
+}
+
+.ask-popup-launch {
+  min-height: 34px;
+  padding: 5px 10px;
+}
+.popup .ask-compact {
+  text-align: start;
+  padding-inline: 0;
+}
+.popup .ask-compact .ask-bar button {
+  min-height: 34px;
+}
+.popup .ask-mode select {
+  max-width: 10rem;
+}
+
+.popup .conversation-transcript {
+  height: 225px;
+  text-align: start;
+}
+.popup .conversation-switch {
+  padding-inline: 0;
+}
+
+.knowledge-picker {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+}
+
+.knowledge-picker select {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.popup {
+  padding: 14px;
+  max-height: 598px;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+.popup header {
+  margin-block-end: 12px;
+}
+.popup-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding-block-start: 8px;
+  border-block-start: 1px solid var(--border);
+}
+.popup-footer small {
+  color: var(--muted);
+}
+.popup .popup-footer button {
+  min-height: 32px;
+}
+.popup .live-popup > .conversation-feed {
+  min-width: 0;
+}
+.popup .recent-answers,
+.popup .conversation-transcript {
+  height: 165px;
+}
+.popup .ask-popup-launch {
+  text-align: start;
+  color: var(--muted);
+  border-color: var(--control-border);
+  background: var(--panel);
+}
+.popup .primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+  filter: none;
+}
+.popup .primary:active:not(:disabled) {
+  background: var(--accent-active);
+}
+@media (max-height: 480px) {
+  [data-popup-tab] .popup {
+    max-height: none;
+  }
 }

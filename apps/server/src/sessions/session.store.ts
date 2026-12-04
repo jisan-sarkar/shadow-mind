@@ -9,6 +9,7 @@ export type SessionRecord = {
   captureDigest: string | null;
   viewerDigest: string | null;
   pairing: { digest: string; expiresAt: number } | null;
+  handoff?: { digest: string; expiresAt: number };
   ownerAuthDeadline: number | null;
 };
 
@@ -75,7 +76,7 @@ export class SessionStore {
     if (captureDigest !== null)
       this.#credentials.set(captureDigest, { sessionId: id, role: 'capture' });
     if (viewerDigest !== null)
-      this.#credentials.set(viewerDigest, { sessionId: id, role: 'viewer' });
+      this.#credentials.set(viewerDigest, { sessionId: record.snapshot.sessionId, role: 'viewer' });
     if (pairing !== null) this.#pairing.set(pairing.digest, id);
   }
 
@@ -157,11 +158,38 @@ export class SessionStore {
       record.pairing = null;
       return null;
     }
+    return this.#attachViewer(record, viewerDigest);
+  }
+
+  issueHandoff(id: string, digest: string, now: number): boolean {
+    const record = this.#current(id, now);
+    if (!record?.captureDigest) return false;
+    if (record.viewerDigest) {
+      this.#credentials.delete(record.viewerDigest);
+      record.viewerDigest = null;
+    }
+    record.handoff = { digest, expiresAt: now + 30_000 };
+    return true;
+  }
+
+  consumeHandoff(digest: string, viewerDigest: string, now: number): SessionSnapshot | null {
+    for (const [id, entry] of this.#sessions) {
+      if (entry.handoff?.digest !== digest) continue;
+      const record = this.#current(id, now);
+      if (!record?.handoff || record.handoff.expiresAt <= now || record.viewerDigest !== null)
+        return null;
+      return this.#attachViewer(record, viewerDigest);
+    }
+    return null;
+  }
+
+  #attachViewer(record: SessionRecord, viewerDigest: string): SessionSnapshot {
     if (this.hasCredential(viewerDigest)) throw new AppError('INTERNAL_ERROR');
-    this.#retirePairing(record.pairing);
+    if (record.pairing) this.#retirePairing(record.pairing);
     record.pairing = null;
+    delete record.handoff;
     record.viewerDigest = viewerDigest;
-    this.#credentials.set(viewerDigest, { sessionId: id, role: 'viewer' });
+    this.#credentials.set(viewerDigest, { sessionId: record.snapshot.sessionId, role: 'viewer' });
     return structuredClone(record.snapshot);
   }
 
@@ -171,6 +199,7 @@ export class SessionStore {
     if (record.viewerDigest !== null) this.#credentials.delete(record.viewerDigest);
     if (record.pairing !== null) this.#retirePairing(record.pairing);
     record.viewerDigest = null;
+    delete record.handoff;
     record.pairing = pairing;
     this.#pairing.set(pairing.digest, id);
     return true;

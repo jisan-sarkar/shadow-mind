@@ -22,7 +22,10 @@ const unavailable: PipelineProviders = Object.freeze({
 });
 
 export class SettingsError extends Error {
-  constructor(readonly reason: 'missing-key' | 'conflict' | 'busy' | 'storage' | 'disabled') {
+  constructor(
+    readonly reason:
+      'missing-key' | 'conflict' | 'busy' | 'storage' | 'disabled' | 'endpoint-not-allowed',
+  ) {
     super(reason);
   }
 }
@@ -60,13 +63,14 @@ export class AiConfiguration {
   capabilities() {
     const { language, speech, vision, media, live } = this.#current;
     return {
-      configuration: this.#broken
-        ? ('unavailable' as const)
-        : !this.config.aiPolicy.enabled && !language
-          ? ('disabled' as const)
-          : language
-            ? ('configured' as const)
-            : ('missing' as const),
+      configuration:
+        this.#broken || this.#current.configurationIssue === 'configuration-unavailable'
+          ? ('unavailable' as const)
+          : !this.config.aiPolicy.enabled && !language
+            ? ('disabled' as const)
+            : language
+              ? ('configured' as const)
+              : ('missing' as const),
       settingsEnabled: Boolean(this.#store),
       language: Boolean(language),
       captions: Boolean(language && media && live),
@@ -90,7 +94,7 @@ export class AiConfiguration {
   }
 
   #speech(state: Secrets, primary: AiProvider | undefined): SpeechProviderId | null {
-    if (!primary) return null;
+    if (!primary || state.endpoint) return null;
     if (primary !== 'claude') return primary;
     if (state.speech !== undefined) return state.speech;
     if (!state.purged && this.config.ai?.fallback?.sttModel) {
@@ -102,6 +106,10 @@ export class AiConfiguration {
 
   #primary(state: Secrets) {
     return state.primary ?? (state.purged ? undefined : this.#environmentPrimary());
+  }
+
+  #customKey(state: Secrets, endpoint: string) {
+    return state.custom?.endpoint === endpoint ? state.custom.key : undefined;
   }
 
   snapshot(): AiSettings {
@@ -116,6 +124,18 @@ export class AiConfiguration {
           : 'none',
       primary: primary ?? null,
       speech: this.#speech(state, primary),
+      model: state.primary
+        ? (state.model ?? providerCatalog.defaultModel(state.primary))
+        : state.purged
+          ? null
+          : (this.config.ai?.llmModel ?? null),
+      ...(state.endpoint && { endpoint: state.endpoint }),
+      ...(this.config.customEndpoint && {
+        custom: {
+          endpoint: this.config.customEndpoint,
+          credential: this.#customKey(state, this.config.customEndpoint) ? 'saved' : 'missing',
+        },
+      }),
       credentials: Object.fromEntries(
         aiProviders.map((provider) => [
           provider,
@@ -149,7 +169,11 @@ export class AiConfiguration {
       return this.environment;
     }
     if (!primary) return unavailable;
-    const key = this.#key(state, primary);
+    if (state.endpoint && state.endpoint !== this.config.customEndpoint) {
+      if (check) throw new SettingsError('endpoint-not-allowed');
+      return { ...unavailable, configurationIssue: 'configuration-unavailable' };
+    }
+    const key = state.endpoint ? this.#customKey(state, state.endpoint) : this.#key(state, primary);
     if (!key) {
       if (check) throw new SettingsError('missing-key');
       return unavailable;
@@ -160,7 +184,13 @@ export class AiConfiguration {
     const speech = this.#speech(state, primary);
     const speechKey = speech && this.#key(state, speech);
     if (check && speech && speech !== primary && !speechKey) throw new SettingsError('missing-key');
-    const language = providerCatalog.language(primary, key, policy.timeoutMs);
+    const language = providerCatalog.language(
+      primary,
+      key,
+      policy.timeoutMs,
+      state.model,
+      state.endpoint,
+    );
     return Object.freeze({
       language,
       image: policy.vision ? language : null,
@@ -184,18 +214,35 @@ export class AiConfiguration {
       let next = structuredClone(this.#state);
       switch (command.action) {
         case 'save':
+        case 'test': {
           if (command.primary !== 'claude' && (command.speech || command.speechKey))
             throw new AppError('INVALID_MESSAGE');
           if (command.speechKey && !command.speech) throw new AppError('INVALID_MESSAGE');
           next.primary = command.primary;
           if (command.primary === 'claude') next.speech = command.speech;
-          if (command.key !== undefined) next.credentials[command.primary] = command.key;
+          delete next.model;
+          delete next.endpoint;
+          if (command.model) next.model = command.model;
+          if (command.endpoint) {
+            if (command.primary !== 'openai' || command.endpoint !== this.config.customEndpoint)
+              throw new SettingsError('endpoint-not-allowed');
+            if (!command.model) throw new AppError('INVALID_MESSAGE');
+            next.endpoint = command.endpoint;
+            if (command.key !== undefined)
+              next.custom = { endpoint: command.endpoint, key: command.key };
+          } else if (command.key !== undefined) next.credentials[command.primary] = command.key;
           if (command.speech && command.speechKey)
             next.credentials[command.speech] = command.speechKey;
           await this.verify(this.#resolve(next, command.primary, true), signal);
+          signal.throwIfAborted();
+          if (command.action === 'test') return this.snapshot();
           break;
+        }
         case 'remove':
           next.credentials[command.provider] = null;
+          break;
+        case 'remove-custom':
+          delete next.custom;
           break;
         case 'reset':
           next = { revision: next.revision, credentials: {} };

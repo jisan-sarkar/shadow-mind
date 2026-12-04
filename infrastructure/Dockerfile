@@ -12,8 +12,26 @@ RUN pnpm --filter @shadow-mind/shared build
 FROM build AS server-build
 RUN pnpm --filter @shadow-mind/server build
 
-FROM server-build AS server
+FROM node:24-bookworm-slim AS server-dependencies
+WORKDIR /app
+RUN corepack enable
+COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
+COPY apps/server/package.json ./apps/server/
+COPY apps/web/package.json ./apps/web/
+COPY apps/extension/package.json ./apps/extension/
+COPY packages/shared/package.json ./packages/shared/
+COPY packages/ui/package.json ./packages/ui/
+RUN pnpm --filter @shadow-mind/server... install --prod --frozen-lockfile
+
+FROM node:24-bookworm-slim AS server
+WORKDIR /app
 ENV NODE_ENV=production HOST=0.0.0.0 PORT=3000
+COPY --from=server-dependencies /app/node_modules ./node_modules
+COPY --from=server-dependencies /app/apps/server ./apps/server
+COPY --from=server-dependencies /app/packages/shared ./packages/shared
+COPY --from=server-build /app/apps/server/dist ./apps/server/dist
+COPY --from=server-build /app/packages/shared/dist ./packages/shared/dist
+RUN install -d -m 700 -o node -g node /home/node/.shadow-mind/knowledge
 EXPOSE 3000
 USER node
 CMD ["node", "apps/server/dist/index.js"]

@@ -1,3 +1,4 @@
+import type { Meter } from '../history/usage.js';
 import { randomUUID } from 'node:crypto';
 import { LIMITS, PROTOCOL_VERSION } from '@shadow-mind/shared';
 import type { ServerEvent, SessionSnapshot } from '@shadow-mind/shared';
@@ -22,6 +23,7 @@ export class Assistant {
     private readonly sessions: SessionService,
     private readonly provider: ProviderSource<LanguageProvider>,
     private readonly publish: Publish,
+    private readonly meter?: Meter,
   ) {}
 
   start(
@@ -60,7 +62,9 @@ export class Assistant {
           signal.throwIfAborted();
           if (this.sessions.captureStateById(id) === null) return;
           let text = '';
-          for await (const chunk of provider.stream(input, signal)) {
+          for await (const chunk of (
+            this.meter?.language(id, 'practice', provider) ?? provider
+          ).stream(input, signal)) {
             signal.throwIfAborted();
             text += chunk;
             if (text.length > LIMITS.maxAnswerChars) throw new AppError('PROVIDER_UNAVAILABLE');
@@ -137,7 +141,10 @@ export class Assistant {
       const provider = forSession(this.provider, id);
       if (!provider) throw new AppError('PROVIDER_UNAVAILABLE');
       let length = 0;
-      for await (const chunk of provider.stream(input, job.controller.signal)) {
+      for await (const chunk of (this.meter?.language(id, 'practice', provider) ?? provider).stream(
+        input,
+        job.controller.signal,
+      )) {
         job.controller.signal.throwIfAborted();
         for (const delta of boundedDeltas(chunk, LIMITS.maxAnswerChars - length)) {
           if (

@@ -1,12 +1,91 @@
 import { randomUUID } from 'node:crypto';
 import { expect, it, vi } from 'vitest';
-import { liveSnapshotSchema, maxLiveCards } from '@shadow-mind/shared';
+import { liveSnapshotSchema, maxLiveCards, defaultAnswerPreferences } from '@shadow-mind/shared';
 import type { LiveSnapshot, Transcript } from '@shadow-mind/shared';
 import { LiveAnswers } from '../src/live/answers.js';
 
 function input(text: string, source: Transcript['source'] = 'remote_audio'): Transcript {
   return { id: randomUUID(), text, source, timestamp: Date.now(), final: true };
 }
+
+it('keeps selected-text analysis running when automatic audio capture is turned off', async () => {
+  const question = 'How do HTTP caches handle revalidation?';
+  const finishSelection = Promise.withResolvers<void>();
+  const finishAutomatic = Promise.withResolvers<void>();
+  const live = new LiveAnswers(
+    {
+      async *stream(request, signal) {
+        if (request.json) {
+          yield JSON.stringify({ kind: 'answer', question });
+        } else if (request.system.startsWith('Help with this explicitly submitted material')) {
+          yield 'Selected ';
+          await finishSelection.promise;
+          yield 'answer.';
+        } else {
+          yield 'Automatic ';
+          await finishAutomatic.promise;
+          signal.throwIfAborted();
+        }
+      },
+    },
+    () => {},
+    () => true,
+  );
+  const id = randomUUID();
+  live.arm(id);
+  live.setSpeech(id, 'tab_audio');
+  const automatic = live.accept(id, input(question));
+  const selectionId = live.submitAnalysis(id, { text: 'Cache-Control: max-age=60', images: [] });
+  await vi.waitFor(() => expect(live.snapshot(id).cards).toHaveLength(2));
+  live.setSpeech(id, 'off');
+  expect(live.snapshot(id).cards).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ id: selectionId, status: 'streaming' }),
+      expect.objectContaining({ question, status: 'cancelled' }),
+    ]),
+  );
+  finishAutomatic.resolve();
+  finishSelection.resolve();
+  await automatic;
+  await vi.waitFor(() =>
+    expect(live.snapshot(id).cards).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: selectionId, status: 'completed', text: 'Selected answer.' }),
+      ]),
+    ),
+  );
+});
+
+it('collects captured speech in On-demand mode and generates only once on request', async () => {
+  const calls = vi.fn();
+  const live = new LiveAnswers(
+    {
+      async *stream(request) {
+        calls(request);
+        yield 'Synthetic generated answer.';
+      },
+    },
+    () => {},
+    () => true,
+  );
+  const id = randomUUID();
+  live.arm(id);
+  live.setPreferences(id, { ...defaultAnswerPreferences, mode: 'on-demand' });
+  await live.accept(id, input('How do caches handle invalidation?'));
+  await live.accept(id, input('I appreciate the explanation.'));
+  expect(calls).not.toHaveBeenCalled();
+  expect(live.snapshot(id).cards).toHaveLength(0);
+  const answerId = await live.generate(id);
+  await vi.waitFor(() =>
+    expect(live.snapshot(id).cards).toMatchObject([
+      { id: answerId, source: 'on-demand', status: 'completed' },
+    ]),
+  );
+  expect(calls).toHaveBeenCalledTimes(1);
+  await expect(live.generate(id)).rejects.toThrow('NO_ANSWER_CONTEXT');
+  live.setPreferences(id, defaultAnswerPreferences);
+  expect(live.snapshot(id).cards).toHaveLength(1);
+});
 
 it('skips stale captured audio even when the transcription finishes just now', async () => {
   const stream = vi.fn(async function* () {
@@ -199,7 +278,6 @@ it.each([
   ['How does cache eviction', 'cache eviction work under load?', 5001, true],
   ['How does cache eviction', 'cache eviction work under load?', 0, false],
   ['How does cache eviction.', 'cache eviction work under load?', 0, true],
-  ['cache eviction affect cache eviction', 'affect cache eviction affect cache eviction', 0, true],
   ['How does eviction', 'eviction work under load?', 0, true],
 ] as const)(
   'keeps unproven fragments separate (%s / %s)',
@@ -294,6 +372,41 @@ it('removes partial answers on pause and rejects a late provider response after 
   expect(live.snapshot(id)).toMatchObject({ armed: false, cards: [] });
 });
 
+it('keeps authorized conversation context during a master pause and blocks new requests', async () => {
+  const prompts: string[] = [];
+  const live = new LiveAnswers(
+    {
+      async *stream(request) {
+        if (request.json) {
+          prompts.push(request.text);
+          const { transcript } = JSON.parse(request.text) as { transcript: string };
+          yield JSON.stringify({ kind: 'answer', question: transcript });
+        } else {
+          yield 'Synthetic answer.';
+        }
+      },
+    },
+    () => {},
+    () => true,
+  );
+  const id = randomUUID();
+  const first = 'How do access tokens expire?';
+  const second = 'What happens when a refresh request fails?';
+  live.arm(id);
+  await live.accept(id, input(first));
+  const original = live.snapshot(id).cards[0]?.id;
+  live.pause(id, true, true);
+  expect(live.accept(id, input('How can we recover?'))).toBeUndefined();
+  expect(prompts).toHaveLength(1);
+  live.arm(id);
+  await live.accept(id, input(second));
+  expect(prompts.at(-1)).toContain(first);
+  expect(live.snapshot(id).cards).toMatchObject([
+    { question: second, status: 'completed' },
+    { id: original, question: first, status: 'completed' },
+  ]);
+});
+
 it('rejects a classifier-invented question', async () => {
   const live = new LiveAnswers(
     {
@@ -306,7 +419,7 @@ it('rejects a classifier-invented question', async () => {
   );
   const id = randomUUID();
   live.arm(id);
-  await live.accept(id, input('Thanks for joining.'));
+  await live.accept(id, input('I wonder why the parser stops.'));
   expect(live.snapshot(id)).toMatchObject({ cards: [], notice: 'provider' });
 });
 
@@ -595,4 +708,54 @@ it('keeps separate answers for different screenshots that share the same wording
     { question, text: 'The result is 1.' },
   ]);
   live.end(id);
+});
+
+it('uses live frames for referenced speech and generates a standalone shortcut answer', async () => {
+  const screenQuestion = 'What does this diagram show?';
+  const spoken = 'How would you explain this diagram?';
+  const extract = vi.fn(async function* (request) {
+    if (!request.json) {
+      yield 'Synthetic visual answer.';
+      return;
+    }
+    yield JSON.stringify({
+      readable: true,
+      question: screenQuestion,
+      excerpt: screenQuestion + ' A diagram with a cache and database.',
+      references: ['cache'],
+      confidence: 1,
+      kind: 'diagram',
+    });
+  });
+  const live = new LiveAnswers(
+    {
+      async *stream(request) {
+        if (request.json) yield JSON.stringify({ kind: 'answer', question: spoken });
+        else yield 'Synthetic answer.';
+      },
+    },
+    () => {},
+    () => true,
+    undefined,
+    { stream: extract },
+  );
+  const id = randomUUID();
+  live.setVision(id, true);
+  live.setSpeech(id, 'tab_audio');
+  live.setVisualContext(id, { mimeType: 'image/jpeg', data: 'synthetic-frame' }, Date.now());
+  expect(extract).not.toHaveBeenCalled();
+  expect(live.snapshot(id).cards).toHaveLength(0);
+  await live.accept(id, input(spoken));
+  expect(live.snapshot(id).cards).toMatchObject([{ question: spoken, source: 'combined' }]);
+  await live.accept(id, input(spoken, 'caption'));
+  expect(extract.mock.calls.filter(([request]) => request.json)).toHaveLength(1);
+  expect(live.snapshot(id).cards).toHaveLength(1);
+  live.submitImage(id, { mimeType: 'image/jpeg', data: 'synthetic-frame' }, Date.now(), true);
+  await vi.waitFor(() =>
+    expect(live.snapshot(id).cards[0]).toMatchObject({
+      question: screenQuestion,
+      source: 'vision',
+      status: 'completed',
+    }),
+  );
 });

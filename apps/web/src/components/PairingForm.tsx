@@ -38,7 +38,9 @@ export function PairingForm({
         value={code}
         readOnly={busy}
         aria-invalid={invalid || undefined}
-        aria-describedby={invalid ? 'pair-validation' : 'pair-help'}
+        aria-describedby={['pair-help', invalid && 'pair-validation', notice && 'pair-notice']
+          .filter(Boolean)
+          .join(' ')}
         onChange={(event) => {
           setCode(event.target.value.replace(/\s/g, '').slice(0, LIMITS.pairingCodeLength + 1));
           setEdited(true);
@@ -53,7 +55,7 @@ export function PairingForm({
         </p>
       )}
       {notice && (
-        <p className="error" role="alert">
+        <p id="pair-notice" className="error" role="alert">
           {notice}
         </p>
       )}

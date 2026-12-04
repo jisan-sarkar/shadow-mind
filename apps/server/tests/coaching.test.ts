@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Coaching } from '../src/coaching/coaching.js';
-import { parseAssessment, parseRetry } from '../src/coaching/scoring.js';
+import { coachingOutputSchemas, parseAssessment, parseRetry } from '../src/coaching/scoring.js';
+import type { GenerationInput } from '../src/providers/types.js';
 
 const responses = [
   { step: 0, question: 'What changed?', text: 'After a fictional trial, we used fewer boxes.' },
@@ -30,6 +31,39 @@ describe('coaching evidence', () => {
   it('validates retry evidence against the revised answer alone', () => {
     expect(() => parseRetry(grade, { ...responses[1]!, step: 0 })).toThrow();
     expect(parseRetry(noEvidence, responses[0]!)).toEqual(noEvidence);
+  });
+
+  it('supplies a grade schema to adapters that require structured output for retry', () => {
+    let finish: ((result: { text: string }) => void) | undefined;
+    const generate = vi.fn(
+      (_id: string, _input: GenerationInput, callback: NonNullable<typeof finish>) => {
+        finish = callback;
+        return crypto.randomUUID();
+      },
+    );
+    const coaching = new Coaching(
+      generate,
+      () => {},
+      () => {},
+    );
+    coaching.handle('round', { kind: 'start', track: 'behavioral' });
+    for (const step of [0, 1, 2, 3, 4] as const) {
+      coaching.handle('round', { kind: 'answer', step, text: 'A synthetic answer.' });
+      if (step === 0 || step === 2)
+        coaching.handle('round', { kind: 'followup', step, dimension: 0 });
+    }
+    coaching.handle('round', { kind: 'assess-ai' });
+    finish?.({ text: JSON.stringify({ grades: [noEvidence, noEvidence, noEvidence] }) });
+    coaching.handle('round', { kind: 'retry-ai', text: 'A revised synthetic answer.' });
+    expect(generate.mock.lastCall?.[1]).toMatchObject({
+      json: true,
+      outputSchema: coachingOutputSchemas.grade,
+    });
+    finish?.({ text: JSON.stringify(noEvidence) });
+    expect(coaching.handle('round', { kind: 'sync' })).toMatchObject({
+      next: { kind: 'complete' },
+      retry: noEvidence,
+    });
   });
 
   it('rejects malformed model output and ignores late results from ended rounds', () => {

@@ -4,6 +4,10 @@ Pairing, credential revocation and viewer storage behavior have been exercised w
 
 Only process media for disclosed, authorized sessions with appropriate participant consent. Respect browser and platform capture restrictions and assessment rules. Provide visible start, pause and stop controls, release capture resources at termination, and avoid retaining raw recordings or sensitive transcript logs by default.
 
+For current practice and meeting-review features, see the [release guide](release.md#practice-playback-and-meeting-review). Practice voice clips are sent only on request. The app retains the reviewed answer if the user submits it and opts into history. Meeting reviews send sampled retained excerpts and can be deleted along with transcripts. Local answer voices use the browser’s installed speech engine.
+
+The following practice notes apply to archived pilot interfaces.
+
 AI providers and media collection are disabled by default. Quick Practice drafts stay in browser memory until the participant explicitly requests a debrief. The server sends those answers with the matching questions and rubric. Session end and expiry clear local drafts and server feedback. A reload discards browser drafts and credentials immediately, and the server clears an authenticated standalone session after its reconnect window expires. Cancellation cannot recall data already sent to a provider. Check retention for the pilot account before enabling live feedback and keep the pilot on loopback.
 
 In a coached interview, submitted answers stay in the server's temporary round state. An explicit AI follow-up sends the current answer, an AI scorecard sends the reviewed round, and an AI retry sends the revised answer. Ending or expiring the round clears the submitted answers and written feedback. Reload clears browser state immediately and the server clears the round when the reconnect window expires.

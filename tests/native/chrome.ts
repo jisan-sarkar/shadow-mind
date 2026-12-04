@@ -10,6 +10,7 @@ import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chromium, expect } from '@playwright/test';
 import type { BrowserContext, CDPSession, Page } from '@playwright/test';
+import type { SessionStatus } from '../../apps/extension/session/session-state.ts';
 import { buildApp } from '../../apps/server/dist/app.js';
 import { loadConfig } from '../../apps/server/dist/config.js';
 import { SessionService } from '../../apps/server/dist/sessions/session.service.js';
@@ -24,6 +25,7 @@ const serverPort = Number(process.env.SHADOW_MIND_TEST_SERVER_PORT ?? 3000);
 const viewerOrigin = `http://127.0.0.1:${process.env.SHADOW_MIND_TEST_VIEWER_PORT ?? '5173'}`;
 const base = `http://127.0.0.1:${serverPort}`;
 const extension = resolve('apps/extension/.output/native/chrome-mv3-test');
+const shots = process.env.SHADOW_MIND_UI_SHOTS;
 const sustainedSeconds = Number(process.env.SHADOW_MIND_NATIVE_SECONDS ?? 65);
 assert(Number.isInteger(sustainedSeconds) && sustainedSeconds >= 8 && sustainedSeconds <= 120);
 
@@ -69,7 +71,9 @@ const settingsAdmin = randomBytes(32).toString('base64url');
 const profileDirectory = await mkdtemp(resolve(tmpdir(), 'shadow-native-profile-'));
 const openBrowser = () =>
   chromium.launchPersistentContext(profileDirectory, {
-    channel: 'chromium',
+    ...(process.env.SHADOW_MIND_NATIVE_EXECUTABLE
+      ? { executablePath: process.env.SHADOW_MIND_NATIVE_EXECUTABLE }
+      : { channel: 'chromium' }),
     headless: !process.argv.includes('--headed'),
     // Keep real tab loopback samples, but end playback at the test browser's fake device.
     ignoreDefaultArgs: ['--mute-audio'],
@@ -82,6 +86,11 @@ const openBrowser = () =>
   });
 let context = await openBrowser();
 let app: ReturnType<typeof buildApp> | undefined;
+const stopBrowser = () => void context.close().catch(() => {});
+if (process.send) {
+  if (process.connected) process.once('disconnect', stopBrowser);
+  else await context.close();
+}
 
 function fixtureAudio(page: Page) {
   return page.locator('#speech-fixture').evaluate((audio: HTMLAudioElement) => ({
@@ -106,6 +115,59 @@ async function startFixtureAudio(page: Page) {
     .toBe(true);
 }
 
+type InspectionNode = {
+  nodeId: number;
+  nodeName: string;
+  nodeValue: string;
+  attributes?: string[];
+  children?: InspectionNode[];
+  shadowRoots?: InspectionNode[];
+};
+
+async function overlayButton(cdp: CDPSession, label: string) {
+  function find(node: InspectionNode): InspectionNode | undefined {
+    if (
+      node.nodeName === 'BUTTON' &&
+      (node.children?.some((child) => child.nodeValue === label) ||
+        node.attributes?.some(
+          (attribute, index) =>
+            attribute === 'aria-label' && node.attributes?.[index + 1] === label,
+        ))
+    )
+      return node;
+    for (const child of [...(node.children ?? []), ...(node.shadowRoots ?? [])]) {
+      const button = find(child);
+      if (button) return button;
+    }
+  }
+  const { root } = await cdp.send('DOM.getDocument', { depth: -1, pierce: true });
+  const button = find(root);
+  assert(button, `Overlay button "${label}" missing`);
+  const { model } = await cdp.send('DOM.getBoxModel', { nodeId: button.nodeId });
+  return {
+    x: (model.border[0]! + model.border[4]!) / 2,
+    y: (model.border[1]! + model.border[5]!) / 2,
+  };
+}
+
+function overlayBounds(meeting: Page) {
+  return meeting.evaluate(() => {
+    const panel = [...document.documentElement.children].find(
+      (child): child is HTMLElement =>
+        child instanceof HTMLElement && child.style.zIndex === '2147483646',
+    );
+    if (!panel || panel.style.display !== 'block') return null;
+    const { x, y, width, height, right, bottom } = panel.getBoundingClientRect();
+    return {
+      x,
+      y,
+      width,
+      height,
+      withinViewport: x >= 0 && y >= 0 && right <= innerWidth && bottom <= innerHeight,
+    };
+  });
+}
+
 async function stopFixtureAudio(page: Page) {
   await page.locator('#speech-fixture').evaluate((audio: HTMLAudioElement) => {
     audio.pause();
@@ -117,6 +179,13 @@ async function stopFixtureAudio(page: Page) {
 try {
   const firstWorker =
     context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker', { timeout: 5000 }));
+  const command = await firstWorker.evaluate(async () => {
+    const { chrome } = globalThis as unknown as {
+      chrome: { commands: { getAll: () => Promise<Array<{ name: string; shortcut: string }>> } };
+    };
+    return (await chrome.commands.getAll()).find(({ name }) => name === 'capture-and-answer');
+  });
+  assert(command, 'Capture and analyze command is registered');
   const extensionId = new URL(firstWorker.url()).hostname;
   const browser = await context.browser()!.newBrowserCDPSession();
   const fixtures = resolve('tests/fixtures');
@@ -126,7 +195,9 @@ try {
   const sessions = new SessionService({ now: () => Date.now() + timeOffset });
   let speechCalls = 0;
   let visionCalls = 0;
-  let rejectVision = false;
+  let visualFrame: string | undefined;
+  let visionIssue: 'invalid-key' | 'model-unavailable' | undefined;
+  const submitted: Array<{ images: number; text: string }> = [];
 
   app = buildApp(
     loadConfig({
@@ -135,13 +206,28 @@ try {
       AI_SETTINGS_PATH: resolve(settingsDirectory, 'secrets'),
       AI_SETTINGS_KEY: randomBytes(32).toString('base64url'),
       AI_ADMIN_TOKEN: settingsAdmin,
+      KNOWLEDGE_DIRECTORY: resolve(settingsDirectory, 'knowledge'),
       WS_ALLOWED_ORIGINS: `chrome-extension://${extensionId},${viewerOrigin}`,
     }),
     {
       language: {
         async *stream(input) {
-          if (input.system.startsWith('Extract the authorized screenshot')) {
+          if (input.system.startsWith('Answer the user’s request')) {
+            yield 'Synthetic Ask AI answer.';
+            if (
+              (JSON.parse(input.text) as { knowledgeEvidence?: unknown[] }).knowledgeEvidence
+                ?.length
+            )
+              yield ' OrchidCache retry guidance. [S1]';
+          } else if (input.system.startsWith('Help with this explicitly submitted material')) {
+            submitted.push({
+              images: input.images?.length ?? Number(Boolean(input.image)),
+              text: input.text,
+            });
+            yield 'Synthetic analysis.';
+          } else if (input.system.startsWith('Extract the authorized screenshot')) {
             assert(input.image);
+            visualFrame = input.image.data;
             const question =
               ++visionCalls === 1
                 ? 'What is pictured in the synthetic tab?'
@@ -153,7 +239,7 @@ try {
               references: ['synthetic tab'],
               confidence: 1,
             });
-          } else if (input.system.startsWith('Classify English transcript data')) {
+          } else if (input.system.startsWith('Classify transcript data')) {
             const { transcript } = JSON.parse(input.text) as { transcript: string };
             yield JSON.stringify(
               transcript.startsWith('What ')
@@ -173,7 +259,7 @@ try {
         },
       },
       async validateCapability(capability: string) {
-        if (capability === 'vision' && rejectVision) throw providerError('invalid-key');
+        if (capability === 'vision' && visionIssue) throw providerError(visionIssue);
       },
       media: true,
       vision: true,
@@ -261,7 +347,7 @@ try {
       return {
         sized: Boolean(panel && panel.width >= 398 && innerWidth >= 398 && innerHeight >= 268),
         contained: viewport.scrollWidth <= innerWidth + 1 && viewport.scrollHeight <= innerHeight + 1,
-        controls: [...document.querySelectorAll('main button, main a')].every(control => {
+        controls: [...document.querySelectorAll('main button, main a')].filter(control => control.getClientRects().length).every(control => {
           const bounds = control.getBoundingClientRect();
           return bounds.width > 0 && bounds.height > 0 && bounds.left >= 0 && bounds.top >= 0 &&
             bounds.right <= innerWidth + 1 && bounds.bottom <= innerHeight + 1;
@@ -269,7 +355,20 @@ try {
       };
     })()`),
       )
-      .toEqual({ sized: true, contained: true, controls: true });
+      .toEqual({ sized: true, contained: true, controls: true })
+      .catch(async (error: unknown) => {
+        console.error(
+          'Native popup viewport',
+          await popup(`({
+          width: innerWidth,
+          height: innerHeight,
+          scrollWidth: document.documentElement.scrollWidth,
+          scrollHeight: document.documentElement.scrollHeight,
+          tab: document.documentElement.hasAttribute('data-popup-tab'),
+        })`).catch(() => null),
+        );
+        throw error;
+      });
   }
   async function click(label: string) {
     const code = JSON.stringify(label);
@@ -321,10 +420,7 @@ try {
     await expect.poll(popupText).toContain('Everyone has consented');
     await expectPopupFits();
     await popup("document.querySelector('input[type=checkbox]').click()");
-    await click(action === 'Share Image' ? 'Preview screenshot' : 'Start capture');
-    if (action === 'Share Image') {
-      await click('Share screenshot');
-    }
+    await click('Start capture');
   }
   async function pairManual(code: string) {
     const paired = await fetch(`${base}/api/sessions/pair`, {
@@ -352,41 +448,176 @@ try {
     await expect(website.getByRole('region', { name: 'Live answers' })).toBeVisible();
   }
 
-  await expect.poll(popupText).toContain('Connect companion');
+  async function expectNoHorizontalOverflow(page: Page) {
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const { clientWidth, scrollWidth } = document.documentElement;
+          return scrollWidth - clientWidth;
+        }),
+      )
+      .toBeLessThanOrEqual(1);
+  }
+
+  await expect.poll(popupText).toContain('Ready to connect');
   await expectPopupFits();
   let settingsTab = context.waitForEvent('page');
   await click('Settings');
   const settings = await settingsTab;
   await settings.waitForURL(`chrome-extension://${extensionId}/options.html`);
   await expect(settings.getByRole('heading', { name: 'AI Configuration' })).toBeVisible();
+  const settingsNav = settings.getByRole('navigation', { name: 'Settings categories' });
+  await settingsNav.getByRole('link', { name: 'Keyboard shortcuts' }).click();
+  await expect(settingsNav.getByRole('link', { name: 'Keyboard shortcuts' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+  await expect(settings.getByRole('heading', { name: 'AI Configuration' })).toHaveCount(0);
+  const shortcutSettings = settings.getByRole('region', { name: 'Keyboard Shortcuts' });
+  await expect(shortcutSettings).toBeVisible();
+  const screenshotShortcut = shortcutSettings.locator('dl > div').filter({
+    has: settings.getByText('Analyze Screenshot', { exact: true }),
+  });
+  await expect(screenshotShortcut.locator('kbd')).toHaveText(command.shortcut || 'Unassigned');
+  await expect(shortcutSettings.getByText('Unassigned').first()).toBeVisible();
+  const shortcutPageOpening = context.waitForEvent('page');
+  await shortcutSettings.getByRole('button', { name: 'Manage Shortcuts' }).click();
+  const shortcutPage = await shortcutPageOpening;
+  await shortcutPage.waitForURL('chrome://extensions/shortcuts');
+  await shortcutPage.close();
+  if (shots) await shortcutSettings.screenshot({ path: resolve(shots, 'phase3-shortcuts.png') });
+
+  await settingsNav.getByRole('link', { name: 'AI configuration' }).click();
+  const desktopViewport = settings.viewportSize() ?? { width: 1280, height: 720 };
+  await settings.setViewportSize({ width: 320, height: 360 });
+  await expectNoHorizontalOverflow(settings);
+  await settings.getByLabel('Backend admin token').fill('a'.repeat(43));
+  await settings.getByRole('button', { name: 'Unlock settings' }).press('Enter');
+  await expect(settings.locator('form').getByRole('alert')).toContainText(
+    'rejected the admin token',
+  );
   await settings.getByLabel('Backend admin token').fill(settingsAdmin);
   await settings.getByRole('button', { name: 'Unlock settings' }).click();
   await expect(settings.getByLabel('AI provider')).toHaveValue('groq');
-  await settings.getByLabel('AI provider').selectOption('claude');
+  await expect(settings.getByLabel('AI provider')).toBeFocused();
+  for (const provider of ['openai', 'gemini', 'groq', 'claude']) {
+    await settings.getByLabel('AI provider').selectOption(provider);
+    await expectNoHorizontalOverflow(settings);
+  }
   await expect(settings.getByLabel('Speech recognition provider')).toBeVisible();
   await expect(settings.getByLabel('Speech recognition provider')).toHaveValue('');
-  const desktopViewport = settings.viewportSize() ?? { width: 1280, height: 720 };
+  await settings.getByLabel('Speech recognition provider').selectOption('gemini');
+  await expect(settings.getByLabel('Google Gemini API key', { exact: true })).toBeVisible();
+  for (const [width, height] of [
+    [320, 360],
+    [360, 740],
+    [568, 280],
+    [768, 900],
+    [1440, 900],
+  ] as const) {
+    await settings.setViewportSize({ width, height });
+    await expectNoHorizontalOverflow(settings);
+  }
+  await settings.getByText('Advanced provider settings', { exact: true }).click();
+  const companionAiTab = context.waitForEvent('page');
+  await settings
+    .getByRole('button', { name: 'Authorize AI configuration in Web Companion' })
+    .click();
+  const companionAi = await companionAiTab;
+  await companionAi.getByLabel('Backend admin token').fill(settingsAdmin);
+  await companionAi.getByRole('button', { name: 'Unlock settings' }).click();
+  await expect(companionAi.getByLabel('AI provider')).toBeVisible();
+  if (shots) await companionAi.screenshot({ path: resolve(shots, 'phase9-ai-settings.png') });
+  await companionAi.close();
+
   await settings.setViewportSize({ width: 360, height: 740 });
-  await expect
-    .poll(() =>
-      settings.evaluate(() => {
-        const { clientWidth, scrollWidth } = document.documentElement;
-        return scrollWidth <= clientWidth;
-      }),
-    )
-    .toBe(true);
+  await settingsNav.getByRole('link', { name: 'Appearance' }).click();
   await settings.getByRole('radio', { name: 'Light' }).click();
+  await settings.getByLabel('Answer font size').selectOption('large');
   await expect(settings.locator('html')).toHaveAttribute('data-theme', 'light');
+  await settingsNav.getByRole('link', { name: 'Capture' }).click();
+  await expect(settings.getByRole('heading', { name: 'Appearance' })).toHaveCount(0);
+  await settings.getByRole('combobox', { name: 'Screenshot quality' }).selectOption('detailed');
+  await expect(settings.getByText('Screenshot quality saved.')).toBeVisible();
+  await settings.getByText('Advanced capture', { exact: true }).click();
+  await settings.getByLabel('Video context sampling').selectOption('3000');
+  await expect(settings.getByText('Preferences saved.')).toBeVisible();
   await settings.reload();
+  await expect(settingsNav.getByRole('link', { name: 'Capture' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+  await expect(settings.getByRole('combobox', { name: 'Screenshot quality' })).toHaveValue(
+    'detailed',
+  );
+  await settings.getByText('Advanced capture', { exact: true }).click();
+  await expect(settings.getByLabel('Video context sampling')).toHaveValue('3000');
+  // Reset the cadence so this editor check leaves the timing of the capture scenarios predictable.
+  await settings.getByLabel('Video context sampling').selectOption('1800');
+  await expect(settings.getByText('Preferences saved.')).toBeVisible();
+  if (shots) {
+    await settings.setViewportSize(desktopViewport);
+    await settings.screenshot({ path: resolve(shots, 'settings-capture.png') });
+  }
+  await settingsNav.getByRole('link', { name: 'Appearance' }).click();
   await expect(settings.getByRole('radio', { name: 'Light' })).toBeChecked();
+  await settings.setViewportSize({ width: 320, height: 740 });
+  await expectNoHorizontalOverflow(settings);
   await settings.setViewportSize(desktopViewport);
+  await settingsNav.getByRole('link', { name: 'Context', exact: true }).click();
+  const companionContextTab = context.waitForEvent('page');
+  await settings.getByRole('button', { name: 'Open Context in companion' }).click();
+  const knowledge = await companionContextTab;
+  await knowledge.getByRole('button', { name: 'Documents', exact: true }).click();
+  await knowledge.getByLabel('Upload document').setInputFiles({
+    name: 'orchid.md',
+    mimeType: 'text/markdown',
+    buffer: Buffer.from(
+      '# Retry policy\nOrchidCache connection retries are limited to three attempts.',
+    ),
+  });
+  await expect(knowledge.getByRole('button', { name: 'Preview' })).toBeEnabled();
+  await knowledge.getByRole('button', { name: 'Preview' }).click();
+  await expect(knowledge.getByRole('region', { name: 'Document preview' })).toContainText(
+    'three attempts',
+  );
+  await knowledge.getByRole('button', { name: 'Profiles', exact: true }).click();
+  await knowledge.getByRole('button', { name: 'Create Profile' }).click();
+  await knowledge.getByLabel('Profile name').fill('Orchid practice');
+  await knowledge.getByText('Linked knowledge documents', { exact: true }).click();
+  await knowledge.getByRole('checkbox', { name: 'orchid.md · ready' }).check();
+  await knowledge.getByRole('button', { name: 'Save Profile' }).click();
+  await knowledge.getByLabel('Default profile').selectOption({ label: 'Orchid practice' });
+  await expect(knowledge.getByRole('button', { name: 'Edit Orchid practice' })).toBeVisible();
+  if (shots) await knowledge.screenshot({ path: resolve(shots, 'phase6-knowledge.png') });
+  await knowledge.close();
+  console.log(
+    'Native extension opened the existing Context library and unlocked companion AI configuration.',
+  );
+  await settingsNav.getByRole('link', { name: 'Data and privacy' }).click();
+  const archiveTab = context.waitForEvent('page');
+  await settings.getByRole('button', { name: 'Manage data and privacy' }).click();
+  const archiveSettings = await archiveTab;
+  await expect(archiveSettings).toHaveURL(/\/settings\?section=data$/);
+  await archiveSettings.getByLabel('Session history').selectOption('7');
+  await archiveSettings.getByLabel('Usage records').selectOption('7');
+  await archiveSettings.getByRole('button', { name: 'Save settings' }).click();
+  await expect(archiveSettings.getByText('Settings saved.')).toBeVisible();
+  await archiveSettings.close();
   await settings.close();
   popup = await openPopup();
   await expect.poll(() => popup('document.documentElement.dataset.theme')).toBe('light');
+  await expect
+    .poll(() =>
+      popup(
+        'document.querySelector(\'select[aria-label="Context profile"]\')?.selectedOptions[0]?.textContent',
+      ),
+    )
+    .toBe('Orchid practice');
   console.log(
     'Native Settings opens from the disconnected popup, authenticates, and persists appearance.',
   );
-  await click('Connect');
+  await click('Create Session');
   const code = await readCode();
   await popup("Object.defineProperty(navigator, 'clipboard', { value: undefined })");
   await click('Copy code');
@@ -445,26 +676,21 @@ try {
   await expect.poll(indicators).toEqual(stopped);
   await stopFixtureAudio(meeting);
   const callsAfterDisconnect = speechCalls;
-  const reconnected = await RuntimeClient.open(base, viewerOrigin);
-  assert.equal((await reconnected.request({ type: 'auth', token: viewer.token })).type, 'auth.ok');
-  await reconnected.request({ type: 'viewer.ready' });
-  await expect.poll(popupText).toContain('Paused');
+  await expect.poll(() => sessions.size).toBe(0);
+  assert.throws(() => sessions.authenticate(viewer.token), /UNAUTHENTICATED/);
   await expectPopupFits();
   await expect.poll(indicators).toEqual(stopped);
   await expectFixtureIdle(meeting);
   expect(speechCalls).toBe(callsAfterDisconnect);
-  timeOffset = viewer.expiresAt - Date.now() + 1000;
-  await expect.poll(popupText).toContain('Connect companion');
-  assert.throws(() => sessions.authenticate(viewer.token), /UNAUTHENTICATED/);
-  timeOffset = 0;
-  console.log('Native Chrome passed: copy fallback, pause, wake/reconnect, and expiration.');
+  await expect.poll(popupText).toContain('Create Session');
+  console.log('Native Chrome passed copying, pause, worker restart, and connection loss cleanup.');
 
   pcm = await readFile(resolve(fixtures, 'sample-interview-question.wav'));
   for (const { href: meetingUrl, hostname } of meetingFixtures) {
     await meeting.goto(meetingUrl);
     await expectFixtureIdle(meeting);
     popup = await openPopup();
-    await click('Connect');
+    await click('Create Session');
     const liveCode = await readCode();
     const website = await context.newPage();
     await website.goto(`${viewerOrigin}/live`);
@@ -487,16 +713,44 @@ try {
       }
     });
     const beforeCaptions = speechCalls;
-    await authorize('Speech off');
-    await expect.poll(indicators).toEqual({ badge: 'ON', active: 0 });
-    await expect.poll(popupText).toContain('Waiting for captions');
-    if (meetingUrl === fixture)
-      await expect.poll(popupText, { timeout: 10000 }).toContain('Use tab audio');
+    await authorize('Audio · Off');
+    await expect.poll(indicators).toEqual(capturing);
+    await expect.poll(popupText).toContain('Using tab audio and captions');
     await meeting.waitForTimeout(1250);
     await expect(website.getByRole('heading', { name: 'What is an old caption?' })).toHaveCount(0);
-    await meeting.locator('.live-transcription-subtitle__item:not([hidden])').evaluate((line) => {
-      line.textContent = 'What is a process?';
-    });
+    const captionLine = meeting.locator('.live-transcription-subtitle__item:not([hidden])');
+    if (meetingUrl === fixture) {
+      await website.getByRole('button', { name: 'Transcript', exact: true }).click();
+      await captionLine.evaluate((line) => {
+        line.textContent = 'What is a';
+      });
+      const transcript = website.getByRole('region', { name: 'Transcript entries' });
+      await expect(transcript).toContainText('Interim');
+      await captionLine.evaluate((line) => {
+        line.textContent = 'What is a process?';
+      });
+      await expect(transcript).toContainText('Question');
+      await expect(transcript.getByRole('listitem')).toHaveCount(1);
+      await website.getByRole('button', { name: 'Answers', exact: true }).click();
+      popup = await openPopup();
+      await click('Transcript');
+      await expect.poll(popupText).toContain('Meeting captions');
+      await expect.poll(popupText).toContain('What is a process?');
+      if (shots) {
+        const tray = await context.newPage();
+        await tray.goto(`chrome-extension://${extensionId}/popup.html`);
+        await tray.getByRole('button', { name: 'Transcript', exact: true }).click();
+        const transcript = tray.getByRole('region', { name: 'Transcript entries' });
+        await expect(transcript).toContainText('What is a process?');
+        await transcript.screenshot({ path: resolve(shots, 'phase5-popup-transcript.png') });
+        await tray.close();
+        popup = await openPopup();
+      } else await click('Answers');
+    } else {
+      await captionLine.evaluate((line) => {
+        line.textContent = 'What is a process?';
+      });
+    }
     await expect(website.getByRole('heading', { name: 'What is a process?' })).toBeVisible();
     await expect(
       website.getByText('Give a relevant example.', { exact: false }).first(),
@@ -505,101 +759,451 @@ try {
     assert.equal(speechCalls, beforeCaptions);
     await expectFixtureIdle(meeting);
     if (meetingUrl === fixture) {
-      rejectVision = true;
+      visionIssue = 'invalid-key';
       popup = await openPopup();
-      await click('Vision off');
-      await expect.poll(popupText).toContain('The provider rejected the API key.');
-      await expect.poll(indicators).toEqual({ badge: 'ON', active: 0 });
-      const resolutionPage = context.waitForEvent('page');
-      await click('Open Settings');
-      const providerSettings = await resolutionPage;
-      await providerSettings.waitForURL(`chrome-extension://${extensionId}/options.html`);
-      await providerSettings.close();
-      rejectVision = false;
-      await website.reload();
-      await expect(website.getByLabel('Pairing code')).toBeVisible();
+      await authorize('Video · Off');
+      await expect(website.getByRole('button', { name: 'Video · unavailable' })).toBeVisible();
+      await expect.poll(async () => (await indicators()).badge).toBe('ON');
+      const speechBeforeRejection = speechCalls;
+      await startFixtureAudio(meeting);
+      await expect.poll(() => speechCalls).toBeGreaterThan(speechBeforeRejection);
+      await stopFixtureAudio(meeting);
       popup = await openPopup();
-      await expect.poll(indicators).toEqual(stopped);
-      await click('Reconnect companion');
-      await pairWebsite(website, await readCode());
-      await expect(website.getByRole('heading', { name: 'What is a process?' })).toBeVisible();
+      visionIssue = undefined;
+
+      await authorize('Video · unavailable');
+      await expect(website.getByRole('button', { name: 'Video · On' })).toBeVisible();
       popup = await openPopup();
-      await expect.poll(popupText).toContain('Speech off');
-      await click('Vision off');
-      await authorize('Share Image');
+      await expect.poll(popupText).not.toContain('After saving a provider change');
+      const beforeScreenshot = visionCalls;
+      await meeting.waitForTimeout(2000);
+      assert.equal(
+        visionCalls,
+        beforeScreenshot,
+        'live context must not answer an unspoken question',
+      );
+      await click('Capture and answer');
       await expect(
         website.getByRole('heading', { name: 'What is pictured in the synthetic tab?' }),
       ).toBeVisible();
-      await expect.poll(indicators).toEqual(stopped);
-      await expectFixtureIdle(meeting);
-      await authorize('Speech off');
+      await expect.poll(indicators).toEqual(capturing);
+      await click('In-Tab Overlay');
+      await expect(
+        website.getByText('Live answers are displayed in the In-Tab Overlay.'),
+      ).toBeVisible();
+      await expect(
+        website.getByRole('heading', { name: 'What is pictured in the synthetic tab?' }),
+      ).toHaveCount(0);
+      await expect
+        .poll(() =>
+          meeting.evaluate(() =>
+            [...document.documentElement.children].some(
+              (child) =>
+                child instanceof HTMLElement &&
+                child.style.getPropertyValue('z-index') === '2147483646' &&
+                child.style.getPropertyValue('display') === 'block',
+            ),
+          ),
+        )
+        .toBe(true);
+      await expect.poll(indicators).toEqual(capturing);
+      await expect.poll(popupText).toContain('What is pictured in the synthetic tab?');
+      await meeting.bringToFront();
+      const overlay = await context.newCDPSession(meeting);
+      try {
+        const transcriptButton = await overlayButton(overlay, 'Transcript');
+        await meeting.mouse.click(transcriptButton.x, transcriptButton.y);
+        await expect
+          .poll(async () => {
+            const { root } = await overlay.send('DOM.getDocument', { depth: -1, pierce: true });
+            return JSON.stringify(root).includes('Unknown speaker');
+          })
+          .toBe(true);
+        if (shots)
+          await meeting.screenshot({ path: resolve(shots, 'phase5-overlay-transcript.png') });
+        const answersButton = await overlayButton(overlay, 'Answers');
+        await meeting.mouse.click(answersButton.x, answersButton.y);
+        console.log('Native transcript synchronized between popup, overlay and companion.');
+        const initial = await overlayBounds(meeting);
+        assert(initial);
+        const move = await overlayButton(overlay, 'Move');
+        await meeting.mouse.move(move.x, move.y);
+        await meeting.mouse.down();
+        await meeting.mouse.move(move.x - 100, move.y + 55, { steps: 8 });
+        await meeting.mouse.up();
+        await expect
+          .poll(() => overlayBounds(meeting))
+          .toMatchObject({
+            x: initial.x - 100,
+            y: initial.y + 55,
+            withinViewport: true,
+          });
+        const resize = await overlayButton(overlay, 'Resize');
+        await meeting.mouse.move(resize.x, resize.y);
+        await meeting.mouse.down();
+        await meeting.mouse.move(resize.x + 95, resize.y + 45, { steps: 8 });
+        await meeting.mouse.up();
+        await expect
+          .poll(() => overlayBounds(meeting))
+          .toMatchObject({
+            width: initial.width + 95,
+            height: initial.height + 45,
+            withinViewport: true,
+          });
+        const minimize = await overlayButton(overlay, 'Minimize');
+        await meeting.mouse.click(minimize.x, minimize.y);
+        await expect
+          .poll(async () => (await overlayBounds(meeting))?.height)
+          .toBeLessThan(initial.height);
+        await expect.poll(indicators).toEqual(capturing);
+        const expand = await overlayButton(overlay, 'Expand');
+        await meeting.mouse.click(expand.x, expand.y);
+        await meeting.setViewportSize({ width: 360, height: 480 });
+        await expect.poll(() => overlayBounds(meeting)).toMatchObject({ withinViewport: true });
+        await meeting.setViewportSize({ width: 1280, height: 720 });
+        if (shots) await meeting.screenshot({ path: resolve(shots, 'phase2-overlay.png') });
+
+        popup = await openPopup();
+        if (shots) {
+          const sessionShot = await context.newPage();
+          await sessionShot.goto(`chrome-extension://${extensionId}/popup.html`);
+          await expect(
+            sessionShot.getByText('What is pictured in the synthetic tab?'),
+          ).toBeVisible();
+          await sessionShot
+            .locator('main')
+            .screenshot({ path: resolve(shots, 'phase2-popup.png') });
+          await sessionShot.close();
+          popup = await openPopup();
+        }
+        await click('Pause session');
+        await expect(website.getByText('Paused', { exact: true })).toBeVisible();
+        await expect.poll(indicators).toEqual(stopped);
+        await expect.poll(popupText).toContain('What is pictured in the synthetic tab?');
+        await authorize('Resume session');
+        await expect(website.getByRole('button', { name: 'Audio · On' })).toBeVisible();
+        await expect(website.getByRole('button', { name: 'Video · On' })).toBeVisible();
+        await expect.poll(indicators).toEqual(capturing);
+        await website.getByRole('button', { name: 'Audio · On' }).click();
+        await expect(website.getByRole('button', { name: 'Audio · off' })).toBeVisible();
+        await expect(website.getByRole('button', { name: 'Video · On' })).toBeVisible();
+        // Chrome's tab registry can report the combined request as stopped when one
+        // track ends. Verify continued delivery of a changed frame from the other track.
+        await expect.poll(async () => (await indicators()).badge).toBe('ON');
+        const lastFrame = visualFrame;
+        const priorVision = visionCalls;
+        const priorSpeech = speechCalls;
+        await meeting.evaluate(() => {
+          const marker = document.createElement('p');
+          marker.id = 'native-video-marker';
+          marker.textContent = 'Synthetic video-only capture';
+          marker.style.cssText =
+            'position:absolute;top:180px;left:16px;width:550px;height:360px;color:white;' +
+            'background:repeating-linear-gradient(130deg,#003575 0px,#003575 40px,#fff 40px,#fff 80px);';
+          document.body.append(marker);
+        });
+        await startFixtureAudio(meeting);
+        popup = await openPopup();
+        await click('Capture and answer');
+        await expect.poll(() => visionCalls).toBeGreaterThan(priorVision);
+        assert.notEqual(visualFrame, lastFrame);
+        assert.equal(speechCalls, priorSpeech);
+        await stopFixtureAudio(meeting);
+        await meeting.locator('#native-video-marker').evaluate((marker) => marker.remove());
+        await authorize('Audio · Off');
+        await expect(website.getByRole('button', { name: 'Audio · On' })).toBeVisible();
+        await expect(website.getByRole('button', { name: 'Video · On' })).toBeVisible();
+        await meeting.bringToFront();
+        const close = await overlayButton(overlay, 'Close overlay');
+        await meeting.mouse.click(close.x, close.y);
+        await expect.poll(() => overlayBounds(meeting)).toBeNull();
+        await expect(
+          website.getByRole('heading', { name: 'What is pictured in the synthetic tab?' }),
+        ).toBeVisible();
+        await expect.poll(indicators).toEqual(capturing);
+        if (shots) await website.screenshot({ path: resolve(shots, 'phase2-companion.png') });
+        console.log(
+          'Native overlay moved, resized, minimized, and closed with synchronized capture and resume.',
+        );
+      } finally {
+        await overlay.detach();
+      }
+      await website.getByRole('button', { name: 'Video · On' }).click();
+      await expect(website.getByRole('button', { name: 'Video · off' })).toBeVisible();
+      await expect.poll(async () => (await indicators()).badge).toBe('ON');
     }
-    await click('Session actions');
-    await authorize('Use tab audio');
-    await expect.poll(indicators).toEqual(capturing);
     await startFixtureAudio(meeting);
     await expect(website.getByRole('heading', { name: 'What is a cache?' })).toBeVisible({
       timeout: 10000,
     });
     if (meetingUrl === fixture) {
-      const visualTab = await context.newPage();
-      await visualTab.goto(genericFixture);
-      await expectFixtureIdle(visualTab);
-      await visualTab.evaluate(() => {
-        const label = document.createElement('h1');
-        label.textContent = 'What changed in the synthetic tab?';
-        document.body.prepend(label);
-      });
-      popup = await openPopup(visualTab);
-      await expectPopupFits();
-      await authorize('Share Image');
-      await expect(
-        website.getByRole('heading', { name: 'What changed in the synthetic tab?' }),
-      ).toBeVisible();
-      await expect.poll(indicators).toEqual(capturing);
-      await visualTab.close();
-      popup = await openPopup();
-      await expect.poll(popupText).toContain('Vision off');
-      await expect.poll(indicators).toEqual(capturing);
-      website.once('dialog', (dialog) => void dialog.accept());
-      await website.getByRole('button', { name: 'Disconnect' }).click();
-      await expect.poll(indicators).toEqual(stopped);
       await stopFixtureAudio(meeting);
     } else {
       await meeting.goto(new URL('/profile', meetingUrl).href);
       await expect.poll(indicators).toEqual(stopped);
-      website.once('dialog', (dialog) => void dialog.accept());
-      await website.getByRole('button', { name: 'Disconnect' }).click();
     }
+    website.once('dialog', (dialog) => void dialog.accept());
+    await website.getByRole('button', { name: 'End Session' }).click();
     await expect.poll(indicators).toEqual(stopped);
     await expect.poll(() => sessions.size).toBe(0);
     await expect(website.getByLabel('Pairing code')).toBeVisible();
     await website.close();
-    console.log(
-      `Native Live Answers passed on ${hostname}: captions first, explicit audio switch, and cleanup.`,
-    );
+    console.log(`Native Live Answers passed on ${hostname}: synchronized inputs and cleanup.`);
   }
   await meeting.goto(genericFixture);
   await expectFixtureIdle(meeting);
   popup = await openPopup();
-  await click('Connect');
-  const genericCode = await readCode();
-  const genericViewer = await context.newPage();
-  await genericViewer.goto(viewerOrigin);
-  await pairWebsite(genericViewer, genericCode);
-  popup = await openPopup();
-  await authorize('Speech off');
+  await click('Create Session');
+  await readCode();
+  await click('In-Tab Overlay');
+  await expect.poll(popupText).toContain('Audio · Off');
+  await authorize('Audio · Off');
   await expect.poll(indicators).toEqual(capturing);
+  const speechBeforeOverlay = speechCalls;
   await startFixtureAudio(meeting);
+  await expect.poll(() => speechCalls).toBeGreaterThan(speechBeforeOverlay);
+  const companionOpened = context.waitForEvent('page');
+  await click('Web Companion');
+  const genericViewer = await companionOpened;
   await expect(genericViewer.getByRole('heading', { name: 'What is a cache?' })).toBeVisible();
+  await expect.poll(indicators).toEqual(capturing);
   genericViewer.once('dialog', (dialog) => void dialog.accept());
-  await genericViewer.getByRole('button', { name: 'Disconnect' }).click();
+  await genericViewer.getByRole('button', { name: 'End Session' }).click();
   await expect.poll(indicators).toEqual(stopped);
   await stopFixtureAudio(meeting);
   await expect.poll(() => sessions.size).toBe(0);
   await genericViewer.close();
   console.log(
     'Native audio-only fallback passed on an approved synthetic origin without a caption adapter.',
+  );
+
+  await meeting.goto(genericFixture);
+  popup = await openPopup();
+  await click('Create Session');
+  const analysisCode = await readCode();
+  const analysisViewer = await context.newPage();
+  await analysisViewer.goto(viewerOrigin);
+  await pairWebsite(analysisViewer, analysisCode);
+  await expect(
+    analysisViewer
+      .getByRole('region', { name: 'Session controls' })
+      .getByText('Context profile · Orchid practice'),
+  ).toBeVisible();
+  popup = await openPopup();
+  await click('Analyze screenshot');
+  await expect.poll(popupText).toContain('Send screenshots and selected text');
+  await popup("document.querySelector('input[type=checkbox]').click()");
+  await expect.poll(popupText).not.toContain('Send screenshots and selected text');
+  await expect.poll(indicators).toEqual(stopped);
+  visionIssue = 'invalid-key';
+  await click('Analyze screenshot');
+  await expect.poll(popupText).toContain('API key');
+  assert.equal(submitted.length, 0);
+  visionIssue = 'model-unavailable';
+  await click('Analyze screenshot');
+  await expect.poll(popupText).toContain('requires a vision-capable model');
+  assert.equal(submitted.length, 0);
+  visionIssue = undefined;
+  await click('Analyze screenshot');
+  await expect(
+    analysisViewer.getByRole('article', { name: 'Analyze the screenshot' }),
+  ).toContainText('Synthetic analysis.');
+  await expect.poll(popupText).toContain('Synthetic analysis.');
+  await expect.poll(indicators).toEqual(stopped);
+
+  await click('Add attachment');
+  await expect.poll(popupText).toContain('Attachments · 1/3');
+  await click('Add attachment');
+  await expect.poll(popupText).toContain('Attachments · 2/3');
+  await click('Preview screenshot 1');
+  await expect
+    .poll(() =>
+      popup<boolean>(`Boolean(document.querySelector('img[alt="Captured screenshot preview"]'))`),
+    )
+    .toBe(true);
+  await click('Close preview');
+  await click('Remove screenshot 2');
+  await expect.poll(popupText).toContain('Attachments · 1/3');
+  await click('Add attachment');
+  await expect.poll(popupText).toContain('Attachments · 2/3');
+  if (shots) {
+    const trayPage = await context.newPage();
+    await trayPage.goto(`chrome-extension://${extensionId}/popup.html`);
+    const tray = trayPage.getByRole('region', { name: 'Screenshot attachments' });
+    await expect(tray).toBeVisible();
+    await tray.screenshot({ path: resolve(shots, 'phase3-attachments.png') });
+    await trayPage.close();
+    popup = await openPopup();
+  }
+  await click('Send for analysis');
+  await expect(
+    analysisViewer.getByRole('article', { name: 'Analyze the screenshots' }),
+  ).toContainText('2 attachments');
+  await expect.poll(popupText).not.toContain('Attachments ·');
+  await meeting.bringToFront();
+  const chosen = 'const row = 1;\n    return row;';
+  await meeting.evaluate((value) => {
+    const pre = document.createElement('pre');
+    pre.textContent = value;
+    document.body.append(pre);
+    const range = document.createRange();
+    range.setStart(pre.firstChild!, 0);
+    range.setEnd(pre.firstChild!, value.length);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+  }, chosen);
+  popup = await openPopup();
+  await click('Analyze selected text');
+  await expect(analysisViewer.getByText('Selected Text', { exact: true })).toBeVisible();
+  const last = submitted.at(-1);
+  assert(last && (JSON.parse(last.text) as { selection: string }).selection === chosen);
+  assert.deepEqual(
+    submitted.map(({ images }) => images),
+    [1, 2, 0],
+  );
+  popup = await openPopup();
+  const askText = 'How do OrchidCache connection retries work?';
+  await click('Ask AI');
+  await popup(`(() => {
+    const composer = document.querySelector('.ask-composer');
+    composer.querySelector('input[type="checkbox"]').click();
+    const input = composer.querySelector('textarea');
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(input, ${JSON.stringify(askText)});
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
+  await click('Send');
+  await expect(analysisViewer.getByRole('article', { name: askText })).toContainText(
+    'Synthetic Ask AI answer.',
+  );
+  const grounded = analysisViewer.getByRole('article', { name: askText });
+  await expect(grounded.getByText('Context profile · Orchid practice')).toBeVisible();
+  await grounded.getByText('Sources (1)', { exact: true }).click();
+  await expect(grounded.getByText('S1 · orchid.md · Retry policy')).toBeVisible();
+  if (shots) await grounded.screenshot({ path: resolve(shots, 'phase6-grounded-answer.png') });
+  console.log('Native knowledge profile, document preview, and grounded source rendering passed.');
+  const beforeVoice = speechCalls;
+  await popup(`(() => {
+    const audio = new AudioContext();
+    const destination = audio.createMediaStreamDestination();
+    const oscillator = audio.createOscillator();
+    oscillator.connect(destination);
+    Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
+      configurable: true,
+      value: async () => {
+        await audio.resume();
+        oscillator.start();
+        return destination.stream;
+      },
+    });
+    window.releaseSyntheticQuestion = () => { oscillator.stop(); return audio.close(); };
+    return true;
+  })()`);
+  await click('Record question');
+  await expect.poll(popupText).toContain('Recording microphone');
+  await delay(500);
+  await click('Stop recording');
+  await expect
+    .poll(() => popup<string>("document.querySelector('.ask-composer textarea').value"))
+    .toBe('What is a cache?');
+  assert.equal(speechCalls, beforeVoice + 1);
+  await popup('window.releaseSyntheticQuestion(); true');
+  if (shots) {
+    const composerPage = await context.newPage();
+    await composerPage.goto(`chrome-extension://${extensionId}/popup.html`);
+    await composerPage.getByRole('button', { name: 'Ask AI', exact: true }).click();
+    const form = composerPage.getByRole('form', { name: 'Ask AI' });
+    await expect(form.getByRole('textbox', { name: 'Ask AI' })).toHaveValue('What is a cache?');
+    await form.screenshot({ path: resolve(shots, 'phase4-popup.png') });
+    await composerPage.close();
+  }
+
+  await expect(analysisViewer.getByRole('article', { name: 'What is a cache?' })).toHaveCount(0);
+
+  if (shots) await analysisViewer.screenshot({ path: resolve(shots, 'phase3-answer-feed.png') });
+  await analysisViewer.getByText('Session options', { exact: true }).click();
+  await analysisViewer.getByText('Appearance', { exact: true }).click();
+  await analysisViewer.getByRole('combobox', { name: /^Theme/ }).selectOption('dark');
+  await expect(analysisViewer.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await expect(analysisViewer.getByText('Multiple Images · 2 attachments')).toBeVisible();
+  if (shots)
+    await analysisViewer.screenshot({ path: resolve(shots, 'phase3-answer-feed-dark.png') });
+  popup = await openPopup();
+  await click('In-Tab Overlay');
+  await expect(
+    analysisViewer.getByText('Live answers are displayed in the In-Tab Overlay.'),
+  ).toBeVisible();
+  const analysisOverlay = await context.newCDPSession(meeting);
+  try {
+    await expect
+      .poll(async () => {
+        const { root } = await analysisOverlay.send('DOM.getDocument', { depth: -1, pierce: true });
+        return (
+          JSON.stringify(root).includes('Selected Text') &&
+          JSON.stringify(root).includes('Multiple Images')
+        );
+      })
+      .toBe(true);
+    const askNodes = await analysisOverlay.send('DOM.getDocument', { depth: -1, pierce: true });
+    function findComposer(node: InspectionNode): InspectionNode | undefined {
+      if (node.nodeName === 'DETAILS' && node.attributes?.includes('composer')) return node;
+      return [...(node.children ?? []), ...(node.shadowRoots ?? [])]
+        .map(findComposer)
+        .find(Boolean);
+    }
+    const composer = findComposer(askNodes.root);
+    assert(composer, 'Ask AI overlay composer missing');
+    const resolved = await analysisOverlay.send('DOM.resolveNode', { nodeId: composer.nodeId });
+    const result = await analysisOverlay.send('Runtime.callFunctionOn', {
+      objectId: resolved.object.objectId!,
+      functionDeclaration: `function () {
+        this.open = true;
+        const field = this.querySelector('textarea');
+        this.querySelector('input[type="checkbox"]').click();
+        field.value = 'Can you answer from the overlay?';
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+        const send = [...this.querySelectorAll('button')].find((button) => button.textContent === 'Send');
+        const enabled = !send.disabled;
+        if (enabled) send.click();
+        return enabled;
+      }`,
+      returnByValue: true,
+    });
+    assert.equal(result.result.value, true);
+    await expect
+      .poll(async () => {
+        const { root } = await analysisOverlay.send('DOM.getDocument', { depth: -1, pierce: true });
+        return JSON.stringify(root).includes('Can you answer from the overlay?');
+      })
+      .toBe(true);
+    if (shots) await meeting.screenshot({ path: resolve(shots, 'phase4-overlay.png') });
+  } finally {
+    await analysisOverlay.detach();
+  }
+  analysisViewer.once('dialog', (dialog) => void dialog.accept());
+  await analysisViewer.getByRole('button', { name: 'End Session' }).click();
+  await expect.poll(() => sessions.size).toBe(0);
+  await analysisViewer.close();
+  popup = await openPopup();
+  const historyTab = context.waitForEvent('page');
+  await click('Session history');
+  const history = await historyTab;
+  await history.getByRole('searchbox', { name: 'Search sessions' }).fill(askText);
+  const match = history.locator('li').filter({ hasText: askText });
+  await match.getByRole('link').click();
+  await expect(history.getByRole('heading', { name: askText, exact: true })).toBeVisible();
+  await expect.poll(indicators).toEqual(stopped);
+  if (shots)
+    await history.screenshot({ path: resolve(shots, 'phase7-native-session.png'), fullPage: true });
+  await history.close();
+  console.log(
+    'Native History retained a session, opened it with owner access, and kept capture stopped.',
+  );
+  console.log(
+    'Native Ask AI passed in popup and overlay with a reviewed synthetic microphone transcription.',
+  );
+  console.log(
+    'Native on-demand analysis passed with video off, including screenshot previews, queue removal, ordered batches, and selected code.',
   );
 
   const expiryPage = await context.newPage();
@@ -614,10 +1218,10 @@ try {
 
   await meeting.goto(genericFixture);
   popup = await openPopup();
-  await click('Connect');
+  await click('Create Session');
   await pairWebsite(expiryPage, await readCode());
   popup = await openPopup();
-  await authorize('Speech off');
+  await authorize('Audio · Off');
   await expect.poll(indicators).toEqual(capturing);
   await startFixtureAudio(meeting);
   await expect(expiryPage.getByRole('heading', { name: 'What is a cache?' })).toBeVisible();
@@ -658,10 +1262,19 @@ try {
     await beforeRestart
       .getByLabel('GroqCloud API key', { exact: true })
       .fill('synthetic-native-key');
-    await beforeRestart.getByRole('button', { name: 'Verify & Save' }).click();
+    await beforeRestart.getByLabel('AI model ID').fill('fixture-model');
+    await beforeRestart.getByRole('button', { name: 'Test Connection' }).click();
+    await expect(
+      beforeRestart.getByText('Connection test passed.', { exact: false }),
+    ).toBeVisible();
+    await expect(beforeRestart.getByLabel('GroqCloud API key', { exact: true })).toHaveValue(
+      'synthetic-native-key',
+    );
+    await beforeRestart.getByRole('button', { name: 'Save Settings' }).click();
     await expect(
       beforeRestart.getByText('Configuration verified and saved for new sessions.'),
     ).toBeVisible();
+    await expect(beforeRestart.getByRole('button', { name: 'Save Settings' })).toBeFocused();
     await context.close();
 
     context = await openBrowser();
@@ -672,11 +1285,27 @@ try {
     await reopenedMeeting.close();
     const afterRestart = await context.newPage();
     await afterRestart.goto(optionsUrl);
+    const restartedSettingsNav = afterRestart.getByRole('navigation', {
+      name: 'Settings categories',
+    });
+    await restartedSettingsNav.getByRole('link', { name: 'Appearance' }).click();
     await expect(afterRestart.getByRole('radio', { name: 'Light' })).toBeChecked();
+    await expect(afterRestart.getByLabel('Answer font size')).toHaveValue('large');
+    if (shots)
+      await afterRestart.screenshot({
+        path: resolve(shots, 'phase2-settings.png'),
+        fullPage: true,
+      });
+    await afterRestart.getByRole('button', { name: 'Reset appearance', exact: true }).click();
+    await expect(afterRestart.getByRole('radio', { name: 'System' })).toBeChecked();
+    await expect(afterRestart.getByLabel('Answer font size')).toHaveValue('medium');
+    await restartedSettingsNav.getByRole('link', { name: 'AI configuration' }).click();
     await afterRestart.getByLabel('Backend admin token').fill(settingsAdmin);
     await afterRestart.getByRole('button', { name: 'Unlock settings' }).click();
     await expect(afterRestart.getByText('Key saved on the backend')).toBeVisible();
+    await expect(afterRestart.getByLabel('AI model ID')).toHaveValue('fixture-model');
     await expect(afterRestart.getByLabel('GroqCloud API key', { exact: true })).toHaveValue('');
+    await afterRestart.getByText('Advanced provider settings', { exact: true }).click();
     afterRestart.once('dialog', (dialog) => void dialog.accept());
     await afterRestart
       .getByRole('button', { name: 'Remove all saved AI credentials before uninstall' })
@@ -693,9 +1322,122 @@ try {
   } finally {
     globalThis.fetch = originalFetch;
   }
+
+  // Drive the packaged UI at constrained sizes while the real popup tests exercise capture.
+  const compactPopup = await context.newPage();
+  const now = Date.now();
+  const pairedStatus: SessionStatus = {
+    phase: 'ready',
+    capture: 'paused',
+    pairingCode: null,
+    pairingExpiresAt: null,
+    expiresAt: now + 60_000,
+    viewerPaired: true,
+    viewerMode: 'live',
+    tabId: 1,
+    mediaEnabled: true,
+    vision: 'ready',
+    visionGrant: 'layout-fixture',
+    notice: '',
+  };
+  await compactPopup.addInitScript((status) => {
+    const sendMessage = chrome.runtime.sendMessage.bind(chrome.runtime);
+    chrome.runtime.sendMessage = ((message: { target?: string; command?: { type?: string } }) => {
+      if (message.target !== 'worker') return sendMessage(message);
+      const meeting = {
+        url: 'https://meet.google.com/abc-defg-hij',
+        tabId: 1,
+        documentId: 'fixture',
+      };
+      if (message.command?.type === 'preview-image')
+        return Promise.resolve({
+          ok: true,
+          status,
+          preview: { id: 'layout-fixture', url: '/logo.svg' },
+        });
+      return Promise.resolve({ ok: true, status, meeting, captionsAvailable: true });
+    }) as typeof chrome.runtime.sendMessage;
+  }, pairedStatus);
+  await compactPopup.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
+  await compactPopup.setViewportSize({ width: 320, height: 230 });
+  await compactPopup.goto(`chrome-extension://${extensionId}/popup.html`);
+  await expect(compactPopup.getByRole('group', { name: 'Answer view' })).toBeVisible();
+  for (const width of [320, 360]) {
+    await compactPopup.setViewportSize({ width, height: 230 });
+    await expectNoHorizontalOverflow(compactPopup);
+    await compactPopup
+      .getByRole('button', { name: 'End Session', exact: true })
+      .scrollIntoViewIfNeeded();
+    await expect(
+      compactPopup.getByRole('button', { name: 'End Session', exact: true }),
+    ).toBeInViewport();
+  }
+  const popupStates = [
+    {
+      status: {
+        phase: 'ready',
+        viewerMode: undefined,
+        viewerPaired: false,
+        pairingCode: '012345',
+        pairingExpiresAt: now + 60_000,
+      },
+      text: 'Your pairing code',
+    },
+    {
+      status: { phase: 'ready', viewerMode: undefined, viewerPaired: false },
+      text: 'Pairing code expired',
+    },
+    { status: { phase: 'connecting' }, text: 'Connecting…' },
+    { status: { phase: 'ending' }, text: 'Ending session…' },
+    {
+      status: { capture: 'active', inputSince: now, source: 'captions' },
+      text: 'Using visible captions',
+    },
+    {
+      status: { providerIssue: 'invalid-key', notice: 'The provider rejected the API key.' },
+      text: 'The provider rejected the API key.',
+    },
+  ] satisfies { status: Partial<SessionStatus>; text: string }[];
+  for (const { status, text } of [...popupStates, { status: {}, text: 'Web Companion' }]) {
+    await compactPopup.evaluate(
+      (state) => {
+        const updates = new BroadcastChannel('shadow-mind-session');
+        updates.postMessage(state);
+        updates.close();
+      },
+      { ...pairedStatus, ...status },
+    );
+    await expect(compactPopup.getByText(text, { exact: true }).first()).toBeVisible();
+    await expectNoHorizontalOverflow(compactPopup);
+  }
+  await compactPopup.getByRole('button', { name: 'Session actions' }).click();
+  await expect(compactPopup.getByLabel('Role and résumé context')).toBeVisible();
+  await expectNoHorizontalOverflow(compactPopup);
+  await compactPopup.getByRole('button', { name: 'Back to session' }).click();
+  await compactPopup.getByRole('button', { name: 'Capture and answer' }).click();
+  await expectNoHorizontalOverflow(compactPopup);
+  if (shots) {
+    await compactPopup.setViewportSize({ width: 420, height: 598 });
+    await compactPopup.evaluate(() => window.scrollTo(0, 0));
+    await compactPopup.screenshot({ path: resolve(shots, 'phase9-popup-420.png') });
+  }
+  await compactPopup.close();
+  console.log('Packaged popup reflowed at 320 and 360 CSS pixels.');
+  await app.close();
+  app = undefined;
+  const unavailablePopup = await context.newPage();
+  await unavailablePopup.goto(`chrome-extension://${extensionId}/popup.html`);
+  const create = unavailablePopup.getByRole('button', { name: 'Create Session' });
+  await create.click();
+  await expect(unavailablePopup.getByText('Could not connect.', { exact: false })).toBeVisible();
+  await expect(create).toBeEnabled();
+  await expect(unavailablePopup.getByRole('button', { name: 'Settings' })).toBeEnabled();
+  console.log('Packaged popup recovered from an unavailable backend.');
 } finally {
+  process.off('disconnect', stopBrowser);
   await context.close();
   await app?.close();
   await rm(settingsDirectory, { recursive: true, force: true });
   await rm(profileDirectory, { recursive: true, force: true });
+  if (process.connected) process.disconnect?.();
 }

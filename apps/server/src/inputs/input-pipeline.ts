@@ -1,9 +1,16 @@
+import type { Meter } from '../history/usage.js';
 import { providerError, providerFailure } from '../providers/provider-failure.js';
 import { normalizeError } from '../lib/errors.js';
 import type { ProviderCapability } from '../providers/types.js';
 import type { PipelineProviders } from '../providers/types.js';
 import { randomUUID } from 'node:crypto';
-import { LIMITS, PROTOCOL_VERSION, practiceTracks } from '@shadow-mind/shared';
+import {
+  LIMITS,
+  PROTOCOL_VERSION,
+  practiceTracks,
+  maxVoiceBytes,
+  maxAskText,
+} from '@shadow-mind/shared';
 import type { CaptureSource, ClientEvent, Transcript } from '@shadow-mind/shared';
 import { Assistant } from '../assistant/assistant.js';
 import type { Publish } from '../assistant/assistant.js';
@@ -14,7 +21,7 @@ import { AppError } from '../lib/errors.js';
 import type { SessionService } from '../sessions/session.service.js';
 import { Coaching } from '../coaching/coaching.js';
 import { RecentIds } from './deduplication.js';
-import { AudioSegment } from './transcription.js';
+import { AudioSegment, pcmToWav } from './transcription.js';
 import { validateFrame } from './visual-context.js';
 import { LiveAnswers } from '../live/answers.js';
 import { isCoveredBy, SOURCE_MATCH_WINDOW_MS } from '../live/transcript-fragments.js';
@@ -70,9 +77,10 @@ export class InputPipeline {
     private readonly publish: Publish,
     publishLive: (id: string, snapshot: LiveSnapshot) => void = () => {},
     private readonly measureLive?: (measurement: LiveMeasurement) => void,
+    private readonly meter?: Meter,
   ) {
     this.#providers = (id) => sessions.providers(id) ?? providers;
-    this.#assistant = new Assistant(sessions, (id) => this.#providers(id).language, publish);
+    this.#assistant = new Assistant(sessions, (id) => this.#providers(id).language, publish, meter);
     this.live = new LiveAnswers(
       (id) => {
         const bundle = this.#providers(id);
@@ -86,6 +94,8 @@ export class InputPipeline {
         return bundle.vision ? (bundle.image ?? bundle.language) : null;
       },
       (id, capability) => this.#providers(id).invalidateCapability?.(capability),
+      (id) => this.#providers(id).liveLanguage ?? this.#providers(id).language,
+      meter,
     );
     this.coaching = new Coaching(
       (id, input, finish) => {
@@ -174,6 +184,44 @@ export class InputPipeline {
     return bundle.validateCapability?.(capability);
   }
 
+  validateAskProvider(id: string, capability: 'language' | 'vision') {
+    const providers = this.#providers(id);
+    if (capability === 'vision' && !providers.vision) throw providerError('disabled-capability');
+    if (!providers.language && !providers.liveLanguage)
+      throw providerError(providers.configurationIssue ?? 'missing-configuration');
+    return providers.validateCapability?.(capability);
+  }
+
+  async transcribeQuestion(id: string, encoded: string, signal: AbortSignal) {
+    const provider = this.#providers(id).speech;
+    if (!provider) throw providerError('disabled-capability');
+    const pcm = Buffer.from(encoded, 'base64');
+    let wav: Buffer | undefined;
+    try {
+      if (pcm.length < 3200 || pcm.length > maxVoiceBytes || pcm.length % 2)
+        throw new AppError('INVALID_MESSAGE');
+      if (!pcm.some((byte) => byte !== 0)) throw new AppError('VOICE_EMPTY');
+      this.#quota(this.#state(id));
+      await this.validateProvider(id, 'audio', false);
+      signal.throwIfAborted();
+      wav = pcmToWav(pcm, maxVoiceBytes);
+      const text = (
+        await (this.meter
+          ? this.meter.speech(id, 'voice', provider, wav, signal, this.live.speechLanguage(id))
+          : provider.transcribe(wav, signal, this.live.speechLanguage(id)))
+      ).trim();
+      if (!text) throw new AppError('VOICE_EMPTY');
+      if (text.length > maxAskText) throw new AppError('PAYLOAD_TOO_LARGE');
+      return text;
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      throw providerError(providerFailure(error));
+    } finally {
+      pcm.fill(0);
+      wav?.fill(0);
+    }
+  }
+
   handle(id: string, event: InputEvent): void {
     if (this.#closed) throw new AppError('BACKPRESSURE');
     const captureState = this.sessions.captureStateById(id);
@@ -248,7 +296,9 @@ export class InputPipeline {
         const capturedAt = Date.now();
         if (state.finalized.has(event.utteranceId)) return;
         if (event.automatic) {
-          if (!event.final) return;
+          if (!event.final && !this.live.snapshot(id).armed) return;
+        }
+        if (event.automatic && event.final) {
           const duplicate = [...state.visibleCaptions, ...state.recentAudio].some(
             (entry) =>
               Math.abs(capturedAt - entry.time) <= SOURCE_MATCH_WINDOW_MS &&
@@ -262,6 +312,8 @@ export class InputPipeline {
           ].slice(-12);
           if (duplicate) {
             state.finalized.add(event.utteranceId);
+            const partial = state.utterances.get(event.utteranceId);
+            if (partial) this.live.discardPartial(id, partial);
             return;
           }
         }
@@ -284,6 +336,10 @@ export class InputPipeline {
           timestamp: existing?.timestamp ?? capturedAt,
         };
         if (event.final) state.finalized.add(event.utteranceId);
+        if (event.automatic && !event.final) {
+          this.live.rememberTranscript(id, transcript);
+          return;
+        }
         this.#transcript(id, transcript, event.automatic ? capturedAt : undefined);
         return;
       }
@@ -386,7 +442,19 @@ export class InputPipeline {
       if (this.live.snapshot(id).armed && this.#liveSpeechLimit.take(id) !== null)
         throw new AppError('RATE_LIMITED');
       started = performance.now();
-      const text = (await speech.transcribe(wav, controller.signal)).trim();
+      this.live.setTranscription(id, 'transcribing');
+      const text = (
+        await (this.meter
+          ? this.meter.speech(
+              id,
+              'transcription',
+              speech,
+              wav,
+              controller.signal,
+              this.live.speechLanguage(id),
+            )
+          : speech.transcribe(wav, controller.signal, this.live.speechLanguage(id)))
+      ).trim();
       if (
         controller.signal.aborted ||
         state.audioEpoch !== epoch ||
@@ -395,7 +463,6 @@ export class InputPipeline {
       )
         return;
       if (text && text.length <= LIMITS.maxTextChars) {
-        const now = Date.now();
         if (
           this.live.snapshot(id).armed &&
           state.visibleCaptions.some(
@@ -416,7 +483,7 @@ export class InputPipeline {
             source: 'remote_audio',
             text,
             final: true,
-            timestamp: now,
+            timestamp: capturedAt,
           },
           capturedAt,
         );
@@ -429,12 +496,17 @@ export class InputPipeline {
         this.#states.get(id) === state &&
         this.sessions.captureStateById(id) !== null
       ) {
+        this.live.setTranscription(id, 'unavailable');
         this.#providers(id).invalidateCapability?.('audio');
         this.publish(id, {
           version: PROTOCOL_VERSION,
           type: 'error',
           source: 'remote_audio',
-          error: normalizeError(providerError(providerFailure(error))).body.error,
+          error: normalizeError(
+            error instanceof AppError && error.code === 'USAGE_LIMIT'
+              ? error
+              : providerError(providerFailure(error)),
+          ).body.error,
         });
       }
     } finally {
@@ -446,7 +518,11 @@ export class InputPipeline {
           failed,
         });
       wav.fill(0);
-      if (state.speech === controller) state.speech = null;
+      if (state.speech === controller) {
+        state.speech = null;
+        if (!failed && !controller.signal.aborted && state.audioEpoch === epoch)
+          this.live.setTranscription(id, 'listening');
+      }
       this.#speechRunning--;
       this.#drainQueuedSpeech();
     }
@@ -465,11 +541,12 @@ export class InputPipeline {
         revision: updated.revision,
         transcript,
       });
+      this.live.rememberTranscript(id, transcript);
       void this.live.accept(id, transcript, capturedAt);
     }
   }
-  pause(id: string, disconnected = false): void {
-    this.live.pause(id, disconnected);
+  pause(id: string, disconnected = false, preserveContext = false): void {
+    this.live.pause(id, disconnected, preserveContext);
     this.stopSpeech(id);
     if (disconnected) this.#assistant.abort(id, true);
   }

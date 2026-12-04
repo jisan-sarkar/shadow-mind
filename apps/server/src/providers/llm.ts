@@ -1,3 +1,5 @@
+import { observeUsage, tracingUsage } from '../history/usage.js';
+import { inputImages } from './types.js';
 import { z } from 'zod';
 import { AppError } from '../lib/errors.js';
 import { ProviderOutputTruncated, ProviderTransport, readProviderText } from './types.js';
@@ -74,6 +76,7 @@ export async function* decodeCompletion(
       } catch {
         throw new AppError('PROVIDER_UNAVAILABLE');
       }
+      observeUsage(payload);
       const parsed = chunkSchema.safeParse(payload);
       if (!parsed.success) throw new AppError('PROVIDER_UNAVAILABLE');
       const choice = parsed.data.choices[0];
@@ -100,13 +103,14 @@ export class CompatibleLanguageProvider implements LanguageProvider {
     this.#transport = new ProviderTransport(settings);
   }
   async *stream(input: GenerationInput, signal: AbortSignal): AsyncGenerator<string> {
-    const content = input.image
+    const images = inputImages(input);
+    const content = images.length
       ? [
           { type: 'text', text: input.text },
-          {
+          ...images.map((image) => ({
             type: 'image_url',
-            image_url: { url: `data:${input.image.mimeType};base64,${input.image.data}` },
-          },
+            image_url: { url: `data:${image.mimeType};base64,${image.data}` },
+          })),
         ]
       : input.text;
     this.metrics?.onRequest();
@@ -115,6 +119,11 @@ export class CompatibleLanguageProvider implements LanguageProvider {
       JSON.stringify({
         model: this.settings.model,
         stream: !input.json,
+        ...(!input.json &&
+          tracingUsage() &&
+          new URL(this.settings.baseUrl).hostname === 'api.openai.com' && {
+            stream_options: { include_usage: true },
+          }),
         ...(input.json ? { response_format: { type: 'json_object' } } : {}),
         max_completion_tokens: input.maxOutputTokens ?? 1024,
         ...(!this.useTemperature || input.temperature === undefined
@@ -138,6 +147,7 @@ export class CompatibleLanguageProvider implements LanguageProvider {
       } catch {
         throw new AppError('PROVIDER_UNAVAILABLE');
       }
+      observeUsage(body);
       const usage = this.metrics && readUsage(body);
       if (usage) this.metrics?.onUsage(usage);
       const result = jsonCompletionSchema.safeParse(body);

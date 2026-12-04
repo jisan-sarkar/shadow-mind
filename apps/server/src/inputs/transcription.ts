@@ -4,8 +4,8 @@ import { AppError } from '../lib/errors.js';
 
 export const SEGMENT_BYTES = LIMITS.audioSampleRate * 2 * 4; // four seconds of mono PCM
 
-export function pcmToWav(pcm: Buffer): Buffer {
-  if (pcm.length === 0 || pcm.length > SEGMENT_BYTES || pcm.length % 2 !== 0)
+export function pcmToWav(pcm: Buffer, limit = SEGMENT_BYTES): Buffer {
+  if (pcm.length === 0 || pcm.length > limit || pcm.length % 2 !== 0)
     throw new AppError('INVALID_MESSAGE');
   const header = Buffer.alloc(44);
   header.write('RIFF', 0);
@@ -21,6 +21,16 @@ export function pcmToWav(pcm: Buffer): Buffer {
   header.write('data', 36);
   header.writeUInt32LE(pcm.length, 40);
   return Buffer.concat([header, pcm]);
+}
+
+export function hasSpeechLevel(pcm: Uint8Array): boolean {
+  let audible = 0;
+  const view = new DataView(pcm.buffer, pcm.byteOffset, pcm.byteLength);
+  // Inspect every fourth sample. Isolated spikes and silence do not merit transcription.
+  for (let offset = 0; offset + 1 < pcm.length; offset += 8) {
+    if (Math.abs(view.getInt16(offset, true)) >= 64 && ++audible >= 64) return true;
+  }
+  return false;
 }
 
 export class AudioSegment {
@@ -46,9 +56,8 @@ export class AudioSegment {
     if (this.#size < SEGMENT_BYTES) return null;
     let combined: Buffer | undefined;
     try {
-      // Digital silence can produce fabricated transcripts and still costs an inference call.
-      if (!this.#parts.some((part) => part.some((byte) => byte !== 0))) return null;
       combined = Buffer.concat(this.#parts);
+      if (!hasSpeechLevel(combined)) return null;
       return pcmToWav(combined);
     } finally {
       combined?.fill(0);

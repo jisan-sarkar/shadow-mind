@@ -22,6 +22,7 @@ const activations: string[] = [];
 const visualActivations: string[] = [];
 const firstText: number[] = [];
 const modes = new Map<string, number[]>();
+const latestCards = new Map<RuntimeClient, string>();
 const cpuStart = process.cpuUsage();
 let providerCalls = 0;
 let validationBackpressure = 0;
@@ -122,15 +123,17 @@ async function liveQuestion(index: number, batch: number, signal: AbortSignal) {
     )
     .then(() => firstText.push(performance.now() - started));
   void first.catch(() => {});
-  const completed = viewer.waitFor(
-    (event) =>
-      (event.type === 'live.delta' || event.type === 'live.snapshot') &&
-      (event.type === 'live.delta' ? event.delta : event.live).cards.some(
-        (card) =>
-          card.question === question && card.status === 'completed' && card.createdAt >= began,
-      ),
-    signal,
-  );
+  const completed = viewer
+    .waitFor(
+      (event) =>
+        (event.type === 'live.delta' || event.type === 'live.snapshot') &&
+        (event.type === 'live.delta' ? event.delta : event.live).cards.some(
+          (card) =>
+            card.question === question && card.status === 'completed' && card.createdAt >= began,
+        ),
+      signal,
+    )
+    .then((event) => ({ event, latency: performance.now() - started }));
   void completed.catch(() => {});
   if (mode !== 'speech') {
     const finishedFrame = viewer.waitFor(
@@ -177,22 +180,30 @@ async function liveQuestion(index: number, batch: number, signal: AbortSignal) {
     });
     assert.equal(response.type, 'ack');
   }
-  const result = await completed.catch(() => {
+  const { event: result, latency } = await completed.catch(() => {
     throw new Error(`Answer did not complete for ${mode} client ${index} in batch ${batch}`);
   });
   assert(result.type === 'live.snapshot' || result.type === 'live.delta');
   const snapshot = await viewer.request({ type: 'live.sync' });
   assert(snapshot.type === 'live.snapshot');
-  assert.equal(snapshot.live.cards.find((card) => card.question === question)?.source, mode);
+  const [latest, visual, previousCombinedBatch] = snapshot.live.cards;
+  assert(latest && latest.question === question && latest.status === 'completed');
+  assert.equal(latest.source, mode);
+  if (mode === 'combined') {
+    // The screenshot's visible question completes before this fixture submits the spoken one.
+    assert(visual && visual.question === visualQuestion && visual.source === 'vision');
+    assert.equal(visual.status, 'completed');
+  }
+  assert.equal((mode === 'combined' ? previousCombinedBatch : visual)?.id, latestCards.get(viewer));
+  latestCards.set(viewer, latest.id);
   assert.equal(
     snapshot.live.cards.filter((card) => card.question === question && card.createdAt >= began)
       .length,
     1,
   );
   await first;
-  const completion = performance.now() - started;
-  latencies.push(completion);
-  modes.set(mode, [...(modes.get(mode) ?? []), completion]);
+  latencies.push(latency);
+  modes.set(mode, [...(modes.get(mode) ?? []), latency]);
 }
 
 try {
@@ -257,7 +268,11 @@ try {
       );
   }
   await delay(Math.max(0, start + durationSeconds * 1000 - performance.now()));
-  assert.equal(peakJobs, 4);
+  assert.equal(
+    latencies.length + rejected,
+    viewers.length * Math.ceil((durationSeconds * 1000) / interval),
+  );
+  assert.equal(peakJobs, liveMode ? 3 : 4);
   assert.equal(running, 0);
   assert.equal(rejected, liveMode ? 0 : latencies.length);
   for (const viewer of viewers) {

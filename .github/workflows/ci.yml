@@ -10,6 +10,25 @@ permissions:
   contents: read
 
 jobs:
+  workspace-commands:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile --strict-peer-dependencies
+      - run: node --test scripts/workspace.test.mjs
+        env:
+          SHADOW_MIND_CHECK_DEV: '1'
+
   checks:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -24,7 +43,7 @@ jobs:
         run: |
           node --input-type=module -e '
             import { readFileSync } from "node:fs";
-            for (const path of ["package.json", "apps/extension/package.json", "apps/server/package.json", "apps/web/package.json", "packages/shared/package.json"]) {
+            for (const path of ["package.json", "apps/extension/package.json", "apps/server/package.json", "apps/web/package.json", "packages/shared/package.json", "packages/ui/package.json"]) {
               JSON.parse(readFileSync(path, "utf8"));
               console.log(`Validated ${path}`);
             }
@@ -36,6 +55,8 @@ jobs:
           pnpm install --frozen-lockfile --strict-peer-dependencies
       - name: Type check
         run: pnpm typecheck
+      - name: Check dependency advisories
+        run: pnpm audit --audit-level high
       - name: Build workspace
         run: pnpm build
       - name: Unit and component tests
@@ -46,7 +67,23 @@ jobs:
         run: pnpm format:check
       - name: Install Chromium for browser tests
         run: pnpm exec playwright install --with-deps chromium
+      - name: Verify the supervised Chromium launch
+        run: node --test scripts/workspace.test.mjs
+        env:
+          SHADOW_MIND_CHECK_DEV_BROWSER: '1'
       - name: Synthetic browser integration tests
         run: pnpm test:e2e
+      - name: Native Chromium extension integration tests
+        run: pnpm test:native
       - name: Smoke test the loopback Compose stack
-        run: bash tests/runtime/compose-smoke.sh
+        run: pnpm test:compose
+      - name: Prepare and verify the Chrome package
+        run: |
+          pnpm --filter @shadow-mind/extension zip
+          node scripts/check-extension-build.mjs
+      - name: Save the verified Chrome package
+        uses: actions/upload-artifact@v4
+        with:
+          name: shadow-mind-chrome
+          path: apps/extension/.output/*-chrome.zip
+          if-no-files-found: error

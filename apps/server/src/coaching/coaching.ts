@@ -180,6 +180,7 @@ export class Coaching {
           {
             maxOutputTokens: 384,
             json: true,
+            outputSchema: coachingOutputSchemas.grade,
             system:
               PRACTICE_PROMPT +
               ' Score only the given rubric dimension. Return only a JSON object with score (0 to 3), explanation (max 350 characters), and evidence (either {step: 0, excerpt} with a verbatim short excerpt from the revised answer, or null for zero when evidence is absent).',

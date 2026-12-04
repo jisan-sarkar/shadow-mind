@@ -1,35 +1,61 @@
 import { createContext, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { applyLiveDelta, LIMITS } from '@shadow-mind/shared';
+import {
+  applyLiveDelta,
+  LIMITS,
+  readAppearance,
+  askFailure,
+  answerPreferencesKey,
+  answerPreferencesSchema,
+} from '@shadow-mind/shared';
 import type {
+  AnswerPreferences,
+  AskAction,
   CaptureState,
   LiveSnapshot,
+  LiveControls,
+  LiveControlAction,
   ServerEvent,
   SessionSnapshot,
   ViewerSessionResponse,
 } from '@shadow-mind/shared';
-import { pairSession } from '../lib/api';
+import { endSession, pairSession } from '../lib/api';
+import { saveWebAppearance } from '../lib/storage';
 import { RealtimeClient } from '../lib/websocket';
 
 type State = {
   phase: 'unpaired' | 'connecting' | 'connected' | 'reconnecting';
   capture: CaptureState | null;
   live: LiveSnapshot | null;
+  controls: LiveControls | null;
   notice: string;
   ending: boolean;
+  updating: boolean;
 };
-const initial: State = { phase: 'unpaired', capture: null, live: null, notice: '', ending: false };
+const initial: State = {
+  phase: 'unpaired',
+  capture: null,
+  live: null,
+  controls: null,
+  notice: '',
+  ending: false,
+  updating: false,
+};
 export const SessionContext = createContext<
   | (State & {
       pair: (code: string) => Promise<void>;
       disconnect: () => Promise<void>;
+      setControl: (action: LiveControlAction) => Promise<void>;
+      setProfile: (text: string | null) => Promise<void>;
+      setPreferences: (preferences: AnswerPreferences) => Promise<void>;
+      ask: (action: AskAction) => Promise<{ analysisId?: string; text?: string }>;
     })
   | null
 >(null);
 
 const freshCode = 'Get a fresh pairing code from the extension.';
 const cleanupUnconfirmed =
-  'This viewer was closed. To confirm the session is cleared, choose End or Disconnect in the extension.';
+  'This viewer was closed. To confirm the session is cleared, choose End Session in the extension.';
 
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState(initial);
@@ -83,10 +109,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     if (client.current !== socket) return;
     socket.close();
     client.current = null;
-    if (current.current.ending) {
-      finish(cleanupUnconfirmed);
-      return;
-    }
+    if (current.current.ending) return;
     const issued = credential.current;
     if (current.current.phase === 'connecting') {
       finish(`Connection could not be established. ${freshCode}`);
@@ -97,7 +120,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       finish(`Connection lost. ${freshCode}`);
       return;
     }
-    patch({ phase: 'reconnecting', capture: null, notice: '' });
+    patch({ phase: 'reconnecting', capture: null, updating: false, notice: '' });
     attempts.current++;
     clearTimeout(retryTimer.current);
     retryTimer.current = setTimeout(() => {
@@ -169,6 +192,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       finish(event.reason === 'expired' ? 'Session expired.' : 'Session ended.');
     } else if (event.type === 'error' && event.error.code === 'UNAUTHENTICATED') {
       finish(`Session access has ended. ${freshCode}`);
+    } else if (event.type === 'live.controls') {
+      if (event.controls.revision > (current.current.controls?.revision ?? -1))
+        patch({ controls: event.controls });
     } else if (event.type === 'live.snapshot') {
       applyLive(event.live);
     } else if (event.type === 'live.delta') {
@@ -207,12 +233,27 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       const auth = await socket.connect(issued.token);
       if (client.current !== socket) return;
       readCapture(auth.snapshot, issued);
+      if (auth.controls) patch({ controls: auth.controls });
       const event = await socket.request({ type: 'live.sync' });
       if (client.current !== socket) return;
       if (event.type !== 'live.snapshot') throw new Error('Invalid live session');
       applyLive(event.live);
       attempts.current = 0;
       patch({ phase: 'connected', notice: '' });
+      if (!current.current.controls?.answerPreferences) {
+        try {
+          const preferences = answerPreferencesSchema.safeParse(
+            JSON.parse(localStorage.getItem(answerPreferencesKey) ?? 'null'),
+          );
+          if (preferences.success)
+            await socket.request({
+              type: 'live.controls',
+              action: { type: 'answer-preferences', preferences: preferences.data },
+            });
+        } catch {
+          /* Existing session defaults remain usable. */
+        }
+      }
     } catch (error) {
       if (client.current !== socket) return;
       if (error instanceof Error && error.message === 'UNAUTHENTICATED')
@@ -221,13 +262,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }
   }
 
-  async function pair(code: string) {
+  async function pair(code: string, handoff = false) {
     if (current.current.phase !== 'unpaired') return;
     const controller = new AbortController();
     pairing.current = controller;
     patch({ phase: 'connecting', notice: '' });
     try {
-      const issued = await pairSession(code, controller.signal);
+      const issued = await pairSession(code, controller.signal, handoff);
       if (pairing.current !== controller) return;
       credential.current = issued;
       expiry.current = setTimeout(
@@ -249,24 +290,128 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }
   }
 
+  useEffect(() => {
+    let attempt: ReturnType<typeof setTimeout> | undefined;
+    const openHandoff = () => {
+      clearTimeout(attempt);
+      attempt = setTimeout(() => {
+        const fragment = new URLSearchParams(location.hash.slice(1));
+        const code = fragment.get('handoff');
+        const appearance = fragment.get('appearance');
+        if (!code && !appearance) return;
+        fragment.delete('handoff');
+        fragment.delete('appearance');
+        history.replaceState(
+          history.state,
+          '',
+          location.pathname + location.search + (fragment.size ? '#' + fragment.toString() : ''),
+        );
+        if (appearance) {
+          const [theme, answerSize] = appearance.split(',');
+          try {
+            saveWebAppearance(readAppearance({ theme, answerSize }));
+          } catch {
+            /* Pairing still works when browser storage is unavailable. */
+          }
+        }
+        if (code) void pair(code, true);
+      }, 0);
+    };
+    openHandoff();
+    window.addEventListener('hashchange', openHandoff);
+    return () => {
+      clearTimeout(attempt);
+      window.removeEventListener('hashchange', openHandoff);
+    };
+  }, []);
+
+  async function updateSession(command: Parameters<RealtimeClient['request']>[0]) {
+    const socket = client.current;
+    if (
+      !socket?.ready ||
+      current.current.phase !== 'connected' ||
+      current.current.ending ||
+      current.current.updating
+    )
+      throw new Error('Session unavailable.');
+    patch({ updating: true });
+    try {
+      await socket.request(command);
+      if (client.current === socket) patch({ notice: '' });
+    } catch (error) {
+      if (client.current === socket) patch({ notice: 'Could not update the session. Try again.' });
+      throw error;
+    } finally {
+      if (client.current === socket) patch({ updating: false });
+    }
+  }
+
+  async function ask(action: AskAction) {
+    const socket = client.current;
+    if (!socket?.ready || current.current.ending)
+      throw new Error('Reconnect to your session first.');
+    try {
+      const reply = await socket.request({ type: 'ask.action', action });
+      if (reply.type === 'ask.transcript') return { text: reply.text };
+      if (reply.type === 'ack' && reply.analysisId) return { analysisId: reply.analysisId };
+      return {};
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      throw new Error(/^[A-Z_]+$/.test(message) ? askFailure(message) : message || askFailure(''));
+    }
+  }
+
+  async function setPreferences(preferences: AnswerPreferences) {
+    await updateSession({
+      type: 'live.controls',
+      action: { type: 'answer-preferences', preferences },
+    });
+    try {
+      localStorage.setItem(answerPreferencesKey, JSON.stringify(preferences));
+    } catch {
+      /* unavailable */
+    }
+  }
+
   async function disconnect() {
     if (current.current.ending) return;
     const socket = client.current;
     const issued = credential.current;
-    if (!socket?.ready) {
-      finish(cleanupUnconfirmed);
+    if (!issued) {
+      finish();
       return;
     }
+    clearTimeout(retryTimer.current);
     patch({ ending: true, notice: '' });
     try {
-      await socket.request({ type: 'session.end' });
+      if (socket?.ready) {
+        try {
+          await socket.request({ type: 'session.end' });
+          if (credential.current === issued) finish('Session ended.');
+          return;
+        } catch {
+          if (credential.current !== issued) return;
+        }
+      }
+      await endSession(issued.token);
       if (credential.current === issued) finish('Session ended.');
     } catch {
       if (credential.current === issued) finish(cleanupUnconfirmed);
     }
   }
+
   return (
-    <SessionContext.Provider value={{ ...state, pair, disconnect }}>
+    <SessionContext.Provider
+      value={{
+        ...state,
+        pair,
+        disconnect,
+        ask,
+        setPreferences,
+        setControl: (action) => updateSession({ type: 'live.controls', action }),
+        setProfile: (text) => updateSession({ type: 'profile.set', text }),
+      }}
+    >
       {children}
     </SessionContext.Provider>
   );

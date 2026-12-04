@@ -9,7 +9,7 @@ describe('capture gating', () => {
     expect(mayCapture({ ...ready, mediaEnabled: false }, 1000)).toBe(false);
   });
   it('requires an authenticated connection and a bound tab', () => {
-    expect(mayCapture({ ...ready, phase: 'disconnected' }, 1000)).toBe(false);
+    expect(mayCapture({ ...ready, phase: 'ending' }, 1000)).toBe(false);
     expect(mayCapture({ ...ready, tabId: null }, 1000)).toBe(false);
   });
   it('rejects expired sessions', () => {

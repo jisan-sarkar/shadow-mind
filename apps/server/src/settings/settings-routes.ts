@@ -18,6 +18,7 @@ export function registerSettingsRoutes(
   config: ServerConfig,
   ai: AiConfiguration,
   sessions: SessionService,
+  authorizeDashboard?: (token: string) => void,
 ) {
   const limiter = new RequestLimiter(40, 120);
   const changes = new RequestLimiter(8, 20);
@@ -25,10 +26,24 @@ export function registerSettingsRoutes(
   const origins = new Set(
     config.wsAllowedOrigins.filter((origin) => origin.startsWith('chrome-extension://')),
   );
+  const dashboardOrigins = new Set(
+    config.wsAllowedOrigins.filter((origin) => !origins.has(origin)),
+  );
 
   function originGuard(request: FastifyRequest, reply: FastifyReply) {
     const origin = request.headers.origin;
-    if (!origin || !origins.has(origin)) throw new AppError('FORBIDDEN');
+    if (!origin) throw new AppError('FORBIDDEN');
+    if (!origins.has(origin)) {
+      const token = request.headers['x-shadow-mind-dashboard'];
+      if (
+        !authorizeDashboard ||
+        !dashboardOrigins.has(origin) ||
+        typeof token !== 'string' ||
+        !/^[a-f0-9]{64}$/.test(token)
+      )
+        throw new AppError('FORBIDDEN');
+      authorizeDashboard(token);
+    }
     const wait = limiter.take(request.ip);
     if (wait) {
       reply.header('retry-after', String(wait));

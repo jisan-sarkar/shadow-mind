@@ -5,6 +5,7 @@ import { pcmToWav } from '../src/inputs/transcription.js';
 import { CompatibleLanguageProvider } from '../src/providers/llm.js';
 import { CompatibleSpeechProvider } from '../src/providers/stt.js';
 import { languageFallback, speechFallback } from '../src/providers/fallback.js';
+import { ClaudeProvider, GeminiProvider } from '../src/providers/native.js';
 
 describe('compatible provider HTTP adapters', () => {
   let server: ReturnType<typeof createServer> | undefined;
@@ -38,6 +39,87 @@ describe('compatible provider HTTP adapters', () => {
   }
 
   const input = { system: 'Synthetic instruction', text: 'Synthetic request' };
+
+  it.each(['openai', 'groq', 'gemini', 'claude'] as const)(
+    'encodes ordered images and streams a response through the %s adapter',
+    async (vendor) => {
+      const images = [
+        { mimeType: 'image/jpeg', data: 'Zmlyc3Q=' },
+        { mimeType: 'image/png', data: 'c2Vjb25k' },
+      ] as const;
+      const text = { type: 'text', text: input.text };
+      const bodies: unknown[] = [];
+      const settings = await start((request, response) => {
+        void readBody(request).then((body) => {
+          bodies.push(JSON.parse(body.toString()));
+          response.writeHead(200, { 'content-type': 'text/event-stream' });
+          if (vendor === 'gemini') {
+            response.end(
+              'data: {"candidates":[{"content":{"parts":[{"text":"Synthetic"}]},"finishReason":"STOP"}]}\n\n',
+            );
+          } else if (vendor === 'claude') {
+            response.end(
+              'data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"Synthetic"}}\n\ndata: {"type":"message_delta","delta":{"stop_reason":"end_turn"}}\n\ndata: {"type":"message_stop"}\n\n',
+            );
+          } else {
+            response.end(
+              'data: {"choices":[{"delta":{"content":"Synthetic"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
+            );
+          }
+        });
+      });
+      const provider =
+        vendor === 'gemini'
+          ? new GeminiProvider(settings)
+          : vendor === 'claude'
+            ? new ClaudeProvider(settings)
+            : new CompatibleLanguageProvider(settings, undefined, vendor === 'groq');
+      await expect(
+        Array.fromAsync(provider.stream({ ...input, images }, new AbortController().signal)),
+      ).resolves.toEqual(['Synthetic']);
+      if (vendor === 'gemini') {
+        expect(bodies[0]).toMatchObject({
+          contents: [
+            {
+              role: 'user',
+              parts: [{ text: input.text }, ...images.map((image) => ({ inlineData: image }))],
+            },
+          ],
+        });
+      } else if (vendor === 'claude') {
+        expect(bodies[0]).toMatchObject({
+          messages: [
+            {
+              role: 'user',
+              content: [
+                ...images.map(({ mimeType, data }) => ({
+                  type: 'image',
+                  source: { type: 'base64', media_type: mimeType, data },
+                })),
+                text,
+              ],
+            },
+          ],
+        });
+      } else {
+        expect(bodies[0]).toMatchObject({
+          messages: [
+            { role: 'system', content: input.system },
+            {
+              role: 'user',
+              content: [
+                text,
+                ...images.map(({ mimeType, data }) => ({
+                  type: 'image_url',
+                  image_url: { url: `data:${mimeType};base64,${data}` },
+                })),
+              ],
+            },
+          ],
+        });
+      }
+    },
+  );
 
   it.each([undefined, 64])('posts private streaming chat with output budget %s', async (budget) => {
     const settings = await start((request, response) => {
@@ -252,7 +334,10 @@ describe('compatible provider HTTP adapters', () => {
     await vi.waitFor(() => expect(closed).toHaveBeenCalledOnce());
   });
 
-  it('posts multipart WAV transcription and parses the JSON response', async () => {
+  it.each([
+    ['fixture-model', 'language'],
+    ['gpt-transcribe', 'languages[]'],
+  ])('posts multipart WAV transcription for %s', async (model, languageField) => {
     const wav = pcmToWav(Buffer.alloc(320));
     const settings = await start((request, response) => {
       void readBody(request).then((body) => {
@@ -260,7 +345,8 @@ describe('compatible provider HTTP adapters', () => {
           request.url !== '/v1/audio/transcriptions' ||
           request.method !== 'POST' ||
           !request.headers['content-type']?.startsWith('multipart/form-data; boundary=') ||
-          !body.includes('name="model"\r\n\r\nfixture-model') ||
+          !body.includes(`name="model"\r\n\r\n${model}`) ||
+          !body.includes(`name="${languageField}"\r\n\r\nbn`) ||
           !body.includes('name="response_format"\r\n\r\njson') ||
           !body.includes('filename="segment.wav"\r\nContent-Type: audio/wav') ||
           !body.includes(wav)
@@ -272,8 +358,8 @@ describe('compatible provider HTTP adapters', () => {
         response.end(JSON.stringify({ text: ' Synthetic transcript ' }));
       });
     });
-    const provider = new CompatibleSpeechProvider(settings);
-    await expect(provider.transcribe(wav, new AbortController().signal)).resolves.toBe(
+    const provider = new CompatibleSpeechProvider({ ...settings, model });
+    await expect(provider.transcribe(wav, new AbortController().signal, 'bn')).resolves.toBe(
       'Synthetic transcript',
     );
   });

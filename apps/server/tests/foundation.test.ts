@@ -1,4 +1,6 @@
 import { apiErrorResponseSchema, API_PATHS } from '@shadow-mind/shared';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../src/app.js';
@@ -11,6 +13,7 @@ describe('server configuration', () => {
     expect(loadConfig({})).toEqual({
       ai: null,
       managed: null,
+      customEndpoint: null,
       environmentKeys: [],
       aiPolicy: { enabled: false, media: false, live: false, vision: false, timeoutMs: 30000 },
       wsAllowedOrigins: [
@@ -24,6 +27,7 @@ describe('server configuration', () => {
       nodeEnv: 'development',
       logLevel: 'info',
       shutdownTimeoutMs: 10000,
+      knowledgeDirectory: join(homedir(), '.shadow-mind', 'knowledge'),
     });
   });
 

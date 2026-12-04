@@ -1,4 +1,6 @@
 import { isAbsolute } from 'node:path';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { z } from 'zod';
 
 const integerEnv = (min: number, max: number) =>
@@ -32,6 +34,7 @@ const envSchema = z.object({
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   WS_ALLOWED_ORIGINS: z.string().max(4096).optional(),
   SHUTDOWN_TIMEOUT_MS: integerEnv(1000, 30000).default(10000),
+  KNOWLEDGE_DIRECTORY: z.string().refine(isAbsolute).optional(),
   AI_ENABLED: z.enum(['true', 'false']).default('false'),
   AI_MEDIA_ENABLED: z.enum(['true', 'false']).default('false'),
   AI_VISION_ENABLED: z.enum(['true', 'false']).default('false'),
@@ -41,10 +44,13 @@ const envSchema = z.object({
   AI_LLM_MODEL: z.string().trim().min(1).max(128).optional(),
   AI_VISION_MODEL: z.string().trim().min(1).max(128).optional(),
   AI_STT_MODEL: z.string().trim().min(1).max(128).optional(),
+  AI_ROUTING_LIGHT_MODEL: z.string().trim().min(1).max(128).optional(),
+  AI_ROUTING_LIGHT_MAX_CHARS: integerEnv(2000, 150000).default(12000),
   AI_FALLBACK_BASE_URL: z.string().max(2048).optional(),
   AI_FALLBACK_API_KEY: z.string().max(4096).optional(),
   AI_FALLBACK_LLM_MODEL: z.string().trim().min(1).max(128).optional(),
   AI_FALLBACK_STT_MODEL: z.string().trim().min(1).max(128).optional(),
+  AI_MANAGED_CUSTOM_ENDPOINT: z.string().max(2048).optional(),
   AI_SETTINGS_PATH: z.string().min(1).optional(),
   AI_SETTINGS_KEY: z
     .string()
@@ -118,6 +124,7 @@ export function loadConfig(environment: NodeJS.ProcessEnv = process.env) {
     vision: boolean;
     live: boolean;
     timeoutMs: number;
+    routing?: { model: string; maxInputCharacters: number };
     fallback: {
       baseUrl: string;
       apiKey: string;
@@ -139,6 +146,10 @@ export function loadConfig(environment: NodeJS.ProcessEnv = process.env) {
     throw new Error(
       'Invalid server configuration: AI_SETTINGS_PATH, AI_SETTINGS_KEY, AI_ADMIN_TOKEN',
     );
+  const customEndpoint =
+    managed && env.AI_MANAGED_CUSTOM_ENDPOINT
+      ? providerUrl(env.AI_MANAGED_CUSTOM_ENDPOINT, 'managed', 'AI_MANAGED_CUSTOM_ENDPOINT')
+      : null;
   const loadEnvironmentProvider = () => {
     const baseUrl = providerUrl(env.AI_BASE_URL, env.AI_API_KEY, 'AI_BASE_URL or AI_API_KEY');
     if (!env.AI_LLM_MODEL) throw new Error('Invalid server configuration: AI_LLM_MODEL');
@@ -166,6 +177,12 @@ export function loadConfig(environment: NodeJS.ProcessEnv = process.env) {
       live,
       timeoutMs: env.AI_TIMEOUT_MS,
       fallback,
+      ...(env.AI_ROUTING_LIGHT_MODEL && {
+        routing: {
+          model: env.AI_ROUTING_LIGHT_MODEL,
+          maxInputCharacters: env.AI_ROUTING_LIGHT_MAX_CHARS,
+        },
+      }),
     };
   };
   if (enabled && !managed) ai = loadEnvironmentProvider();
@@ -193,6 +210,7 @@ export function loadConfig(environment: NodeJS.ProcessEnv = process.env) {
   return {
     ai,
     managed,
+    customEndpoint,
     environmentKeys,
     aiPolicy: { enabled, media, vision, live, timeoutMs: env.AI_TIMEOUT_MS },
     wsAllowedOrigins: [...new Set(origins)],
@@ -201,6 +219,7 @@ export function loadConfig(environment: NodeJS.ProcessEnv = process.env) {
     nodeEnv: env.NODE_ENV,
     logLevel: env.LOG_LEVEL,
     shutdownTimeoutMs: env.SHUTDOWN_TIMEOUT_MS,
+    knowledgeDirectory: env.KNOWLEDGE_DIRECTORY ?? join(homedir(), '.shadow-mind', 'knowledge'),
   };
 }
 

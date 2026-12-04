@@ -17,13 +17,23 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
-import { aiProviderSchema, speechProviderSchema } from '@shadow-mind/shared';
+import {
+  aiEndpointSchema,
+  aiModelSchema,
+  aiProviderSchema,
+  speechProviderSchema,
+} from '@shadow-mind/shared';
 import { z } from 'zod';
 
 const secretsSchema = z.strictObject({
   revision: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
   primary: aiProviderSchema.optional(),
   speech: speechProviderSchema.nullable().optional(),
+  model: aiModelSchema.optional(),
+  endpoint: aiEndpointSchema.optional(),
+  custom: z
+    .strictObject({ endpoint: aiEndpointSchema, key: z.string().min(1).max(4096) })
+    .optional(),
   credentials: z.partialRecord(aiProviderSchema, z.string().min(1).max(4096).nullable()),
   purged: z.literal(true).optional(),
 });

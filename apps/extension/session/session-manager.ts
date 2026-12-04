@@ -1,16 +1,30 @@
-import { LIMITS, needsProviderSettings, providerIssueMessage } from '@shadow-mind/shared';
-import type { CaptureSource, ServerEvent } from '@shadow-mind/shared';
-import { createSession } from '../lib/api';
+import { askActionSchema, askFailure, maxAskText, maxAttachments } from '@shadow-mind/shared';
+import type { AskAction } from '@shadow-mind/shared';
+import { analysisInputSchema } from '@shadow-mind/shared';
+import type { AnalysisInput } from '@shadow-mind/shared';
+import { ScreenshotQueue } from './screenshot-queue';
+import { applyLiveDelta, needsProviderSettings, providerIssueMessage } from '@shadow-mind/shared';
+import type { CaptureSource, LiveControls, LiveSnapshot, ServerEvent } from '@shadow-mind/shared';
+import { createSession, endSession } from '../lib/api';
 import { RealtimeClient } from '../lib/websocket';
 import { RealtimeRequestError } from '../lib/realtime-error';
 import { CaptureManager } from '../capture/capture-manager';
+import { LiveVideo } from '../capture/live-video';
+import type { FrameMask } from '../capture/live-video';
+import { meetingPlatform, openTabStream, stopStream } from '../capture/tab-capture';
 import { captureFrame } from '../capture/frame-capture';
 import { normalizeCaption } from '../captions/caption-adapter';
 import { CaptionUpdates } from '../captions/visible-captions';
 import type { CaptionLine } from '../captions/visible-captions';
 import { initialStatus, mayCapture } from './session-state';
 import type { SessionStatus } from './session-state';
-import type { MeetingDocument, WorkerCommand } from '../lib/messaging';
+import type {
+  KnowledgeSelection,
+  LiveInputs,
+  MeetingDocument,
+  OverlayRender,
+  WorkerCommand,
+} from '../lib/messaging';
 
 const audioBackpressureNotice =
   'The server skipped an audio segment because transcription was busy.';
@@ -35,6 +49,37 @@ export class SessionManager {
   #token: string | null = null;
   #meeting: MeetingDocument | null = null;
   #audio = new CaptureManager();
+  #video = new LiveVideo();
+  #liveMeeting: MeetingDocument | null = null;
+  #overlay: MeetingDocument | null = null;
+  #companionMode: SessionStatus['viewerMode'];
+  #feed: LiveSnapshot | null = null;
+  #queue = new ScreenshotQueue(() => this.#patch({ attachments: this.#queue.items }));
+  #analysisOperation: object | null = null;
+  #attachmentResult: {
+    cardId: string;
+    ids: string[];
+    selection?: string | undefined;
+    draft?: string | undefined;
+  } | null = null;
+  #rendering = false;
+  #renderPending = false;
+  #overlayStarting = false;
+  #companionOpening = false;
+  #feedRequest: Promise<void> | null = null;
+  #videoTimer: ReturnType<typeof setTimeout> | undefined;
+  #videoEpoch = 0;
+  #audioNative = false;
+  #pendingStream: MediaStream | undefined;
+  #videoNative = false;
+  #shortcutRequest: object | null = null;
+  #liveIntent: {
+    id: string;
+    input: 'audio' | 'vision';
+    controls: LiveControls;
+    inputs: LiveInputs;
+    previous: LiveInputs;
+  } | null = null;
   #client = new RealtimeClient(
     (event) => this.#receive(event),
     () => this.#lost(),
@@ -42,7 +87,7 @@ export class SessionManager {
   #operation: AbortController | null = null;
   #expiry: ReturnType<typeof setTimeout> | undefined;
   #epoch = 0;
-  #busy = false;
+  #busy: object | null = null;
   #ending = false;
   #publishedActivity = 0;
   #intentId: string | null = null;
@@ -52,19 +97,46 @@ export class SessionManager {
   #visionOperation = false;
   #captionTimer: ReturnType<typeof setTimeout> | undefined;
   #captionController: AbortController | null = null;
-  #reconnectTimer: ReturnType<typeof setTimeout> | undefined;
-  #reconnectAttempts = 0;
+  #validation: Promise<void> | null = null;
   #indicator: Promise<boolean | void> = Promise.resolve();
   constructor(
     private readonly mediaEnabled: boolean,
     private readonly changed: (status: SessionStatus) => void | Promise<boolean>,
     private readonly readCaption?: (meeting: MeetingDocument) => Promise<CaptionLine[]>,
     private readonly confirmMeeting?: (meeting: MeetingDocument) => Promise<boolean>,
+    private readonly platform?: {
+      render: (meeting: MeetingDocument, data: OverlayRender | null) => Promise<boolean>;
+      openCompanion: (code?: string) => Promise<boolean>;
+      mask: (meeting: MeetingDocument) => Promise<FrameMask | undefined>;
+    },
+    private readonly feedChanged?: (snapshot: LiveSnapshot | null) => void,
   ) {
     this.#state = initialStatus(mediaEnabled);
   }
+  get feed(): LiveSnapshot | null {
+    return this.#feed;
+  }
+  get preparedInputs(): LiveInputs | undefined {
+    return this.#liveIntent?.inputs;
+  }
   get status(): SessionStatus {
-    const status = { ...this.#state, visionGrant: this.#visionActivation ?? undefined };
+    const analysisPending = Boolean(
+      this.#analysisOperation ||
+      this.#feed?.cards.some(
+        ({ source, status }) =>
+          status === 'streaming' &&
+          (source === 'selection' ||
+            source === 'screenshot' ||
+            source === 'screenshots' ||
+            source === 'ask' ||
+            source === 'on-demand'),
+      ),
+    );
+    const status = {
+      ...this.#state,
+      analysisPending,
+      visionGrant: this.#visionActivation ?? undefined,
+    };
     if (
       status.phase !== 'ready' ||
       (status.pairingExpiresAt !== null && Date.now() >= status.pairingExpiresAt)
@@ -78,6 +150,17 @@ export class SessionManager {
   #patch(patch: Partial<SessionStatus>): void {
     this.#state = { ...this.#state, ...patch };
     this.#publish();
+    if (
+      'capture' in patch ||
+      'inputSince' in patch ||
+      'vision' in patch ||
+      'controls' in patch ||
+      'notice' in patch ||
+      'attachments' in patch ||
+      'askSelection' in patch ||
+      'takingScreenshot' in patch
+    )
+      this.#renderOverlay();
   }
   #stopLocal(): void {
     this.#epoch++;
@@ -86,6 +169,8 @@ export class SessionManager {
     this.#operation?.abort();
     this.#operation = null;
     this.#audio.stop();
+    this.#pendingStream?.getAudioTracks().forEach((track) => track.stop());
+    this.#audioNative = false;
     this.#stopCaptions();
     if (this.#state.capture !== 'idle' || this.#state.liveArmed)
       this.#patch({
@@ -122,7 +207,8 @@ export class SessionManager {
     let baseline: Map<number, string> | undefined;
     const fail = () => {
       if (!controller.signal.aborted) {
-        void this.#pause('Live captions stopped. Check the meeting tab before resuming.');
+        if (this.#state.source === 'tab_audio') this.#stopCaptions();
+        else void this.#pause('Live captions stopped. Check the meeting tab before resuming.');
       }
     };
     const send = async () => {
@@ -160,7 +246,7 @@ export class SessionManager {
           return [{ ...line, text: line.text.slice(original.length).trimStart() }];
         });
         for (const update of updates.update(freshLines, Date.now())) {
-          if (!update.final) continue;
+          if (!update.final && !this.#state.liveArmed) continue;
           if (!pending.has(update.utteranceId) && pending.size >= 32)
             throw new Error('Caption queue full');
           pending.set(update.utteranceId, update);
@@ -179,8 +265,19 @@ export class SessionManager {
   }
   #reset(notice = ''): void {
     this.#stopLocal();
-    this.#clearReconnect();
-    this.#reconnectAttempts = 0;
+    this.#stopVideo();
+    this.#removeOverlay();
+    this.#feed = null;
+    this.#analysisOperation = null;
+    this.#attachmentResult = null;
+    this.#queue.remove();
+    this.#feedRequest = null;
+    this.feedChanged?.(null);
+    this.#liveMeeting = null;
+    this.#companionMode = undefined;
+    this.#liveIntent = null;
+    this.#busy = null;
+    this.#validation = null;
     this.#client.close();
     this.#token = null;
     this.#visionActivation = null;
@@ -192,44 +289,46 @@ export class SessionManager {
     this.#publish();
   }
   #lost(): void {
-    this.#stopLocal();
-    this.#visionActivation = null;
-    this.#imageMeeting = null;
-    if (this.#ending) return;
-    const lost = 'Connection lost. Capture stopped.';
-    this.#patch({
-      phase: this.#token ? 'disconnected' : 'idle',
-      vision: 'off',
-      profileAttached: false,
-      viewerMode: undefined,
-      notice: this.#state.cleanupPending
-        ? 'Capture stopped. Waiting to confirm server cleanup.'
-        : lost,
-    });
-    this.#scheduleReconnect();
+    if (this.#state.phase !== 'ready') return;
+    const token = this.#token;
+    this.#reset('Connection lost. Create a session when the backend is reachable.');
+    if (token) void endSession(token).catch(() => {});
   }
-  #clearReconnect(): void {
-    clearTimeout(this.#reconnectTimer);
-    this.#reconnectTimer = undefined;
-  }
-  #scheduleReconnect(): void {
-    if (this.#reconnectTimer || !this.#token || this.#state.phase !== 'disconnected') return;
-    const delay = LIMITS.reconnectDelaysMs[this.#reconnectAttempts];
-    if (
-      delay === undefined ||
-      !this.#state.expiresAt ||
-      Date.now() + delay >= this.#state.expiresAt
-    )
+  async #validate(): Promise<void> {
+    if (this.#state.phase !== 'ready') return;
+    if (!this.#state.expiresAt || this.#state.expiresAt <= Date.now()) {
+      this.#reset('Session expired.');
       return;
-    this.#reconnectTimer = setTimeout(() => {
-      this.#reconnectTimer = undefined;
-      this.#reconnectAttempts++;
-      void this.execute({ type: 'reconnect' })
-        .catch(() => {})
-        .finally(() => this.#scheduleReconnect());
-    }, delay);
+    }
+    if (!this.#validation) {
+      const token = this.#token;
+      const validation = this.#client.check().catch((error: unknown) => {
+        if (token !== this.#token || this.#state.phase !== 'ready') return;
+        if (error instanceof RealtimeRequestError && error.message === 'UNAUTHENTICATED')
+          this.#reset('Session expired or ended.');
+        else this.#lost();
+      });
+      this.#validation = validation;
+      void validation.finally(() => {
+        if (this.#validation === validation) this.#validation = null;
+      });
+    }
+    await this.#validation;
   }
   #receive(event: ServerEvent): void {
+    if (event.type === 'live.controls') {
+      this.#applyControls(event.controls);
+      return;
+    }
+    if (event.type === 'live.snapshot' || event.type === 'live.delta') {
+      if (event.type === 'live.snapshot') this.#storeFeed(event.live);
+      else {
+        const updated = this.#feed && applyLiveDelta(this.#feed, event.delta);
+        if (updated) this.#storeFeed(updated);
+        else void this.#syncFeed();
+      }
+      return;
+    }
     if (event.type === 'live.capabilities') {
       const vision = this.#visionActivation ? event.capabilities.vision : 'off';
       if (this.#state.vision !== vision) this.#patch({ vision });
@@ -240,7 +339,8 @@ export class SessionManager {
       return;
     }
     if (event.type === 'pairing.status') {
-      if (!event.mode && this.#state.viewerMode) {
+      this.#companionMode = event.mode;
+      if (!event.mode && this.#state.viewerMode && !this.#overlay && !this.#liveMeeting) {
         this.#stopLocal();
         this.#visionActivation = null;
         this.#imageMeeting = null;
@@ -248,12 +348,13 @@ export class SessionManager {
       }
       this.#patch({
         viewerPaired: event.paired,
-        viewerMode: event.mode,
+        viewerMode: event.mode ?? (this.#overlay || this.#liveMeeting ? 'live' : undefined),
         ...(event.paired && { pairingCode: null, pairingExpiresAt: null }),
       });
       return;
     }
     if (event.type === 'auth.ok') {
+      if (event.controls) this.#applyControls(event.controls);
       // A new connection cannot resume local capture.
       const capture = event.snapshot.captureState === 'idle' ? 'idle' : 'paused';
       if (capture !== this.#state.capture) this.#patch({ capture });
@@ -267,7 +368,11 @@ export class SessionManager {
       const { providerIssue } = event.error;
       const notice = providerIssueMessage[providerIssue];
       this.#patch({ notice, providerIssue });
-      if (event.source === 'remote_audio' && needsProviderSettings(providerIssue))
+      if (
+        event.source === 'remote_audio' &&
+        needsProviderSettings(providerIssue) &&
+        !this.#state.captionsActive
+      )
         void this.#pause(notice);
       return;
     }
@@ -295,7 +400,7 @@ export class SessionManager {
       return;
     }
     if (event.type === 'capture.updated' && event.state !== 'active') {
-      this.#stopLocal();
+      if (this.#state.capture !== 'paused') this.#stopLocal();
       if (event.state === 'paused' && this.#state.capture === 'idle')
         this.#patch({ capture: 'paused' });
     }
@@ -308,18 +413,28 @@ export class SessionManager {
       this.#meeting.documentId === documentId
     );
   }
-  async #create(): Promise<void> {
+  async #create(knowledge?: KnowledgeSelection, archiveCredential?: string): Promise<void> {
     if (this.#state.phase !== 'idle') throw new Error('End the current session first');
     const epoch = ++this.#epoch;
     const controller = new AbortController();
     this.#operation = controller;
     this.#patch({ phase: 'connecting', notice: '' });
-    const timer = setTimeout(() => controller.abort(), 5000);
+    let timedOut = false;
+    const deadline = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, 5000);
     try {
       const result = await createSession(controller.signal);
-      if (epoch !== this.#epoch) throw new Error('Cancelled');
+      clearTimeout(deadline);
+      if (epoch !== this.#epoch) {
+        void endSession(result.token).catch(() => {});
+        return;
+      }
       this.#token = result.token;
+      if (result.expiresAt <= Date.now()) throw new Error('UNAUTHENTICATED');
       this.#patch({
+        session: result.sessionId,
         pairingCode: result.pairingCode,
         pairingExpiresAt: result.pairingExpiresAt,
         expiresAt: result.expiresAt,
@@ -329,50 +444,44 @@ export class SessionManager {
         Math.max(0, result.expiresAt - Date.now()),
       );
       await this.#client.connect(result.token);
-      if (epoch !== this.#epoch) throw new Error('Cancelled');
+      if (epoch !== this.#epoch) return;
+      if (archiveCredential) {
+        await this.#client
+          .request({ type: 'history.attach', credential: archiveCredential })
+          .catch(() => {});
+        if (epoch !== this.#epoch) return;
+      }
+      if (knowledge)
+        await this.#selectKnowledge(knowledge).catch(() => {
+          if (epoch === this.#epoch)
+            this.#patch({ notice: 'Connected without a knowledge profile.' });
+        });
+      if (epoch !== this.#epoch) return;
       this.#patch({ phase: 'ready' });
       void this.#watchPairing(result.token);
-    } catch {
-      if (epoch === this.#epoch) {
-        if (this.#token) this.#lost();
-        else this.#reset('Session creation failed.');
-      }
-      throw new Error('Session not connected');
+      if (this.feedChanged) void this.#syncFeed();
+    } catch (error) {
+      if (epoch !== this.#epoch) return;
+      const token = this.#token;
+      const reason = error instanceof Error ? error.message : '';
+      const notice =
+        reason === 'RATE_LIMITED'
+          ? 'Too many attempts. Wait a minute and try again.'
+          : reason === 'FORBIDDEN'
+            ? 'The backend blocked this extension. Check the allowed origins.'
+            : timedOut || reason.includes('timed out')
+              ? 'Connection timed out. Check the backend and try again.'
+              : 'Could not connect. Check that the backend is running and allows this extension.';
+      this.#reset(notice);
+      if (token) void endSession(token).catch(() => {});
     } finally {
-      clearTimeout(timer);
+      clearTimeout(deadline);
       if (this.#operation === controller) this.#operation = null;
     }
   }
-  async #reconnect(): Promise<void> {
-    if (
-      !this.#token ||
-      this.#state.phase !== 'disconnected' ||
-      !this.#state.expiresAt ||
-      Date.now() >= this.#state.expiresAt
-    )
-      throw new Error('Session unavailable');
-    this.#clearReconnect();
-    const epoch = ++this.#epoch;
-    const token = this.#token;
-    this.#patch({ phase: 'connecting', notice: '' });
-    try {
-      await this.#client.connect(token);
-      if (epoch !== this.#epoch) throw new Error('Cancelled');
-      this.#reconnectAttempts = 0;
-      if (this.#state.cleanupPending) {
-        await this.#end();
-        return;
-      }
-      this.#patch({ phase: 'ready' });
-      void this.#watchPairing(token);
-    } catch (error) {
-      if (epoch === this.#epoch) {
-        if (error instanceof Error && error.message === 'UNAUTHENTICATED')
-          this.#reset('Session expired or ended. Create a new authorized session.');
-        else this.#lost();
-      }
-      throw new Error('Reconnect failed');
-    }
+  async #selectKnowledge({ credential, profileId }: KnowledgeSelection) {
+    if (!this.#client.ready) throw new Error('Connect to a session before selecting a profile.');
+    await this.#client.request({ type: 'knowledge.select', credential, profileId });
   }
   async #watchPairing(token: string): Promise<void> {
     try {
@@ -385,19 +494,21 @@ export class SessionManager {
   async #pause(notice?: string, sourceChange?: true, speechOnly = true): Promise<void> {
     this.#stopLocal();
     if (!speechOnly) {
+      this.#stopVideo();
+      this.#liveIntent = null;
       this.#visionActivation = null;
       this.#imageMeeting = null;
       this.#patch({ vision: 'off', profileAttached: false });
     }
-    if (!sourceChange && this.#state.viewerMode === 'live') {
+    if (!sourceChange && this.#state.viewerMode === 'live' && !this.#state.controls) {
       this.#meeting = null;
       this.#patch({ tabId: null });
     }
     const epoch = this.#epoch;
     if (notice) this.#patch({ notice });
     if (this.#state.phase === 'connecting') {
-      this.#client.close();
-      this.#patch({ phase: this.#token ? 'disconnected' : 'idle' });
+      await this.#end();
+      return;
     }
     if (this.#client.ready) {
       try {
@@ -417,33 +528,36 @@ export class SessionManager {
     }
   }
   async #end(): Promise<void> {
-    if (this.#ending) return;
+    if (this.#ending || this.#state.phase === 'idle') return;
     this.#ending = true;
-    this.#clearReconnect();
+    const token = this.#token;
+    const connected = this.#state.phase === 'ready' && this.#client.ready;
+    this.#visionActivation = null;
+    this.#liveIntent = null;
+    this.#patch({ phase: 'ending', notice: '' });
     this.#stopLocal();
+    this.#stopVideo();
+    this.#removeOverlay();
     try {
-      if (this.#client.ready) {
-        await this.#client.request({ type: 'session.end' });
-        this.#reset('Session ended.');
-      } else if (!this.#token) {
-        this.#reset('Disconnected.');
-      } else {
-        this.#pendingCleanup();
+      if (!token) return;
+      if (connected) {
+        try {
+          await this.#client.request({ type: 'session.end' });
+          return;
+        } catch {
+          if (token !== this.#token) return;
+        }
       }
+      this.#client.close();
+      await endSession(token);
     } catch {
-      if (this.#token) this.#pendingCleanup();
+      if (this.#state.phase === 'ending')
+        this.#reset('Capture stopped. The backend could not confirm session cleanup.');
     } finally {
+      if (this.#state.phase === 'ending')
+        this.#reset(connected || token ? 'Session ended.' : 'Connection cancelled.');
       this.#ending = false;
-      if (this.#state.cleanupPending) this.#scheduleReconnect();
     }
-  }
-  #pendingCleanup(): void {
-    this.#client.close();
-    this.#patch({
-      phase: 'disconnected',
-      cleanupPending: true,
-      notice: 'Capture stopped. Waiting to confirm server cleanup.',
-    });
   }
   async #renew(): Promise<void> {
     if (
@@ -470,7 +584,13 @@ export class SessionManager {
       mayCapture(this.#state, Date.now()) && this.#client.ready && this.#state.capture !== 'active'
     );
   }
-  async #activate(tabId: number, intentId: string, source: CaptureSource): Promise<number> {
+  async #activate(
+    tabId: number,
+    intentId: string,
+    source: CaptureSource,
+    withCaptions = false,
+    authorizationRevision?: number,
+  ): Promise<number> {
     if (!this.#canActivate() || this.#state.tabId !== tabId || this.#intentId !== intentId)
       throw new Error('Capture unavailable');
     this.#intentId = null;
@@ -491,6 +611,8 @@ export class SessionManager {
         source,
         authorizedUse: true,
         ...(activation && { activation }),
+        ...(withCaptions && { withCaptions: true as const }),
+        ...(authorizationRevision !== undefined && { authorizationRevision }),
       });
       if (reply.type !== 'ack') throw new Error('Activation rejected');
       this.#checkCaptureEpoch(epoch);
@@ -529,6 +651,7 @@ export class SessionManager {
       throw new Error('Capture stopped');
   }
   async #checkMediaDocument(epoch: number): Promise<void> {
+    this.#checkCaptureEpoch(epoch);
     const meeting = this.#meeting;
     if (!meeting || (this.confirmMeeting && !(await this.confirmMeeting(meeting))))
       throw new Error('Meeting changed');
@@ -554,8 +677,957 @@ export class SessionManager {
       this.#showAudioBackpressure();
     }
   }
+  #applyControls(controls: LiveControls): void {
+    if ((this.#state.controls?.revision ?? -1) >= controls.revision) return;
+    if (controls.paused && !this.#state.controls?.paused) {
+      this.#stopLocal();
+      this.#stopVideo();
+      this.#liveIntent = null;
+      this.#visionActivation = null;
+      this.#imageMeeting = null;
+    }
+    if (controls.audio === 'off' || controls.audio === 'paused') {
+      if (this.#state.capture === 'active' && this.#state.controls?.audio !== controls.audio)
+        this.#stopLocal();
+    }
+    if (
+      (controls.vision === 'off' || controls.vision === 'paused') &&
+      this.#state.controls?.vision !== controls.vision
+    ) {
+      this.#visionActivation = null;
+      this.#imageMeeting = null;
+      this.#stopVideo();
+    }
+    this.#patch({
+      controls,
+      ...(!controls.paused && { resumePrompt: false }),
+      profileAttached: controls.profileAttached,
+      ...((controls.vision === 'off' || controls.vision === 'paused') && { vision: 'off' }),
+    });
+    if (
+      controls.requestedView === 'overlay' &&
+      !this.#overlay &&
+      this.#liveMeeting &&
+      this.#state.phase === 'ready'
+    )
+      void this.#mountOverlay(this.#liveMeeting).catch(() => {});
+  }
+
+  #syncFeed(): Promise<void> {
+    if (!this.#feedRequest && this.#state.phase === 'ready') {
+      const token = this.#token;
+      const request = this.#client
+        .request({ type: 'live.sync' })
+        .then((reply) => {
+          if (token === this.#token && reply.type === 'live.snapshot') this.#storeFeed(reply.live);
+        })
+        .catch(() => {});
+      this.#feedRequest = request;
+      void request.finally(() => {
+        if (this.#feedRequest === request) this.#feedRequest = null;
+      });
+    }
+    return this.#feedRequest ?? Promise.resolve();
+  }
+
+  #storeFeed(live: LiveSnapshot): void {
+    if (this.#feed && live.revision <= this.#feed.revision) return;
+    const pending = this.status.analysisPending;
+    this.#feed = live;
+    this.#settleAttachments();
+    if (pending !== this.status.analysisPending) {
+      if (pending && this.#state.notice === 'Analyzing input…') this.#state.notice = '';
+      this.#publish();
+    }
+    this.feedChanged?.(live);
+    this.#renderOverlay();
+  }
+
+  #renderOverlay(): void {
+    const meeting = this.#overlay;
+    const platform = this.platform;
+    if (!meeting || !platform) return;
+    if (this.#rendering) {
+      this.#renderPending = true;
+      return;
+    }
+    this.#rendering = true;
+    const live = this.#feed;
+    const processing = this.#state.vision === 'processing';
+    void platform
+      .render(meeting, {
+        visible: this.#state.controls?.view === 'overlay',
+        live,
+        ...(this.#state.controls && { controls: this.#state.controls }),
+        audio: this.#state.capture === 'active' && this.#state.inputSince !== undefined,
+        vision: this.#videoNative && Boolean(this.#visionActivation),
+        capturing: Boolean(this.#shortcutRequest) || processing,
+        analyzing: Boolean(this.status.analysisPending),
+        ...(this.#state.askFocus && { askFocus: this.#state.askFocus }),
+        ...(this.#state.askDraft && { askDraft: this.#state.askDraft }),
+        askSelection: Boolean(this.#state.askSelection),
+        askAttachments: this.#queue.items,
+        analysisAllowed: Boolean(this.#state.analysisAllowed),
+        notice:
+          this.#state.notice ||
+          (live?.notice === 'unreadable'
+            ? 'The screenshot was unreadable.'
+            : live?.notice === 'incomplete'
+              ? 'No complete question was found.'
+              : live?.notice === 'busy'
+                ? 'The service is busy.'
+                : ''),
+      })
+      .then((shown) => {
+        if (!shown && this.#overlay === meeting) void this.#overlayGone();
+      })
+      .catch(() => {
+        if (this.#overlay === meeting) void this.#overlayGone();
+      })
+      .finally(() => {
+        this.#rendering = false;
+        if (this.#renderPending) {
+          this.#renderPending = false;
+          this.#renderOverlay();
+        }
+      });
+  }
+
+  async #mountOverlay(meeting: MeetingDocument, select = false): Promise<void> {
+    if (
+      this.#overlayStarting ||
+      !this.platform ||
+      !this.#client.ready ||
+      this.#state.phase !== 'ready' ||
+      this.#state.viewerMode === 'manual'
+    )
+      throw new Error('Overlay unavailable');
+    if (this.#liveMeeting && this.#liveMeeting.documentId !== meeting.documentId)
+      throw new Error('End capture on the other tab first');
+    this.#overlayStarting = true;
+    const token = this.#token;
+    const current = () => token === this.#token && this.#state.phase === 'ready';
+    try {
+      if (!(await this.confirmMeeting?.(meeting)) || !current()) throw new Error('Meeting changed');
+      if (this.#overlay?.documentId !== meeting.documentId) {
+        const mounted = await this.platform.render(meeting, {
+          visible: false,
+          live: null,
+          audio: false,
+          vision: false,
+          capturing: false,
+          notice: '',
+        });
+        if (!mounted || !(await this.confirmMeeting?.(meeting)) || !current()) {
+          await this.platform.render(meeting, null);
+          throw new Error('Overlay unavailable');
+        }
+        this.#overlay = meeting;
+        const reply = await this.#client.request({ type: 'live.overlay', ready: true });
+        if (!current() || this.#overlay !== meeting || reply.type !== 'live.snapshot')
+          throw new Error('Overlay closed');
+        this.#liveMeeting = meeting;
+        this.#storeFeed(reply.live);
+        this.#patch({ overlayReady: true, viewerMode: 'live' });
+      }
+      if (select)
+        await this.#client.request({
+          type: 'live.controls',
+          action: { type: 'view', view: 'overlay' },
+        });
+    } catch (error) {
+      if (current()) await this.#overlayGone();
+      throw error;
+    } finally {
+      this.#overlayStarting = false;
+    }
+  }
+
+  #removeOverlay(): void {
+    const meeting = this.#overlay;
+    this.#overlay = null;
+    if (meeting) void this.platform?.render(meeting, null).catch(() => {});
+  }
+
+  async #overlayGone(): Promise<void> {
+    if (!this.#overlay) return;
+    this.#removeOverlay();
+    this.#patch({
+      overlayReady: false,
+      viewerMode: this.#companionMode ?? (this.#liveMeeting ? 'live' : undefined),
+    });
+    if (this.#client.ready)
+      await this.#client.request({ type: 'live.overlay', ready: false }).catch(() => this.#lost());
+  }
+
+  async #openCompanion(): Promise<void> {
+    if (!this.platform || this.#companionOpening) return;
+    this.#companionOpening = true;
+    const token = this.#token;
+    try {
+      await this.#client.request({
+        type: 'live.controls',
+        action: { type: 'view', view: 'companion' },
+      });
+      let code: string | undefined;
+      if (!this.#companionMode) {
+        const reply = await this.#client
+          .request({ type: 'live.handoff' })
+          .catch((error: unknown) => {
+            if (!this.#state.viewerPaired) throw error;
+            return null;
+          });
+        if (reply?.type === 'live.handoff') code = reply.code;
+      }
+      if (
+        token !== this.#token ||
+        this.#state.phase !== 'ready' ||
+        !(await this.platform.openCompanion(code))
+      )
+        throw new Error('Could not open Web Companion');
+    } finally {
+      this.#companionOpening = false;
+    }
+  }
+
+  #stopVideo(): void {
+    this.#videoEpoch++;
+    this.#videoNative = false;
+    this.#pendingStream?.getVideoTracks().forEach((track) => track.stop());
+    this.#shortcutRequest = null;
+    if (this.#state.takingScreenshot) this.#patch({ takingScreenshot: false });
+    clearTimeout(this.#videoTimer);
+    this.#video.stop();
+  }
+
+  async #takeLiveFrame(shortcut: boolean): Promise<void> {
+    const meeting = this.#liveMeeting;
+    const activation = this.#visionActivation;
+    const epoch = this.#videoEpoch;
+    if (
+      !this.platform ||
+      !meeting ||
+      !this.#videoNative ||
+      !activation ||
+      this.#state.controls?.vision !== 'active'
+    )
+      throw new Error('Enable Vision on the approved meeting tab first.');
+    if (shortcut && (this.#shortcutRequest || this.#state.vision === 'processing')) return;
+    const request = {};
+    if (shortcut) {
+      this.#shortcutRequest = request;
+      this.#patch({ takingScreenshot: true, notice: '' });
+    }
+    try {
+      const verified = await this.confirmMeeting?.(meeting);
+      if (!verified) {
+        if (epoch === this.#videoEpoch)
+          await this.#pause(
+            'Vision paused because access to the approved tab ended.',
+            undefined,
+            false,
+          );
+        return;
+      }
+      const mask = await this.platform.mask(meeting);
+      if (epoch !== this.#videoEpoch || activation !== this.#visionActivation) return;
+      const frame = await this.#video.frame(mask);
+      if (!(await this.confirmMeeting?.(meeting))) {
+        if (epoch === this.#videoEpoch)
+          await this.#pause(
+            'Vision paused because access to the approved tab ended.',
+            undefined,
+            false,
+          );
+        return;
+      }
+      if (
+        epoch !== this.#videoEpoch ||
+        activation !== this.#visionActivation ||
+        (!shortcut && (this.#shortcutRequest || this.#state.vision === 'processing'))
+      )
+        return;
+      await this.#client.request({
+        type: 'vision.share',
+        activation,
+        authorizedUse: true,
+        frame,
+        purpose: shortcut ? 'shortcut' : 'context',
+      });
+    } catch (error) {
+      if (epoch === this.#videoEpoch && shortcut)
+        this.#patch({ notice: 'Could not capture this frame. Check Vision and try again.' });
+      if (shortcut) throw error;
+    } finally {
+      if (this.#shortcutRequest === request) {
+        this.#shortcutRequest = null;
+        this.#patch({ takingScreenshot: false });
+      }
+    }
+  }
+
+  #sampleVideo(): void {
+    const epoch = this.#videoEpoch;
+    const next = async () => {
+      if (!this.#videoNative || epoch !== this.#videoEpoch) return;
+      await this.#takeLiveFrame(false).catch(() => {});
+      if (this.#videoNative && epoch === this.#videoEpoch)
+        this.#videoTimer = setTimeout(
+          () => void next(),
+          this.#state.controls?.answerPreferences?.intelligence?.visualSampleMs ?? 1800,
+        );
+    };
+    void next();
+  }
+
+  async #prepareLive(command: Extract<WorkerCommand, { type: 'prepare-live' }>): Promise<void> {
+    const epoch = this.#epoch;
+    if (
+      !this.mediaEnabled ||
+      !this.platform ||
+      this.#liveIntent ||
+      !this.#client.ready ||
+      this.#state.phase !== 'ready' ||
+      this.#state.viewerMode !== 'live' ||
+      !(await this.confirmMeeting?.(command.meeting)) ||
+      epoch !== this.#epoch ||
+      this.#liveIntent
+    )
+      throw new Error('Capture unavailable');
+    const { meeting, input } = command;
+    if (this.#liveMeeting && this.#liveMeeting.documentId !== meeting.documentId)
+      throw new Error('End capture on the other tab first');
+    const current = this.#state.controls?.[input];
+    if (current !== 'authorization')
+      await this.#client.request({ type: 'live.controls', action: { type: input, enabled: true } });
+    const controls = this.#state.controls;
+    if (epoch !== this.#epoch || this.#liveIntent || controls?.[input] !== 'authorization')
+      throw new Error('Capture request changed');
+    const previous = { audio: this.#audioNative, vision: this.#videoNative };
+    this.#liveMeeting = meeting;
+    this.#liveIntent = {
+      id: command.intentId,
+      input,
+      controls,
+      previous,
+      inputs: {
+        audio: input === 'audio' || previous.audio,
+        vision: input === 'vision' || previous.vision,
+      },
+    };
+    // Chrome permits one tab stream. Keep the logical session and the caption
+    // observer running while replacing the underlying stream to add a track.
+    if (previous.audio) {
+      this.#audio.stop();
+      this.#audioNative = false;
+    }
+    if (previous.vision) this.#stopVideo();
+  }
+
+  async #failLive(intentId: string): Promise<void> {
+    const intent = this.#liveIntent;
+    if (intent?.id !== intentId) return;
+    this.#liveIntent = null;
+    const token = this.#token;
+    const current = () => token === this.#token && this.#state.phase === 'ready';
+    if (!this.#client.ready || !current()) return;
+    if (
+      !this.#audioNative &&
+      (intent.previous.audio || intent.input === 'audio') &&
+      this.#state.source !== 'captions' &&
+      (this.#state.capture === 'active' || this.#state.controls?.audio === 'authorization')
+    )
+      await this.#pause('Audio capture is unavailable.', undefined, true);
+    if (!current()) return;
+    if (
+      !this.#videoNative &&
+      (intent.previous.vision || intent.input === 'vision') &&
+      this.#visionActivation
+    ) {
+      this.#visionActivation = null;
+      await this.#client.request({ type: 'vision.set', activation: null }).catch(() => {
+        if (current()) this.#lost();
+      });
+      if (!current()) return;
+      this.#patch({ vision: 'off' });
+    }
+    for (const input of ['audio', 'vision'] as const) {
+      if (!current()) return;
+      if (
+        (input === intent.input || intent.previous[input]) &&
+        !(input === 'audio' ? this.#audioNative : this.#videoNative)
+      ) {
+        await this.#client
+          .request({
+            type: 'live.input-failed',
+            input,
+            revision: intent.controls.revision,
+          })
+          .catch(() => {});
+      }
+    }
+  }
+
+  async #startLive(command: Extract<WorkerCommand, { type: 'start-live' }>): Promise<void> {
+    const intent = this.#liveIntent;
+    const meeting = this.#liveMeeting;
+    if (
+      !intent ||
+      intent.id !== command.intentId ||
+      meeting?.documentId !== command.meeting.documentId
+    )
+      throw new Error('Capture cancelled');
+    const current = () =>
+      this.#liveIntent === intent &&
+      this.#client.ready &&
+      this.#state.phase === 'ready' &&
+      this.#liveMeeting === meeting;
+    const authorized = () => current() && this.#state.controls?.[intent.input] === 'authorization';
+    if (!authorized()) throw new Error('Capture request changed');
+    const audio =
+      intent.inputs.audio && (intent.input === 'audio' || this.#state.controls?.audio === 'active');
+    const vision =
+      intent.inputs.vision &&
+      (intent.input === 'vision' || this.#state.controls?.vision === 'active');
+    const stream = await openTabStream(
+      command.streamId,
+      audio && vision ? 'both' : audio ? 'audio' : 'video',
+    );
+    if (!authorized()) {
+      stopStream(stream);
+      throw new Error('Capture cancelled');
+    }
+    this.#pendingStream = stream;
+    let requestedInputError: unknown;
+    try {
+      if (!(await this.confirmMeeting?.(meeting)) || !authorized())
+        throw new Error('Meeting changed');
+      if (this.#state.controls?.audio === 'off')
+        stream.getAudioTracks().forEach((track) => track.stop());
+      if (this.#state.controls?.vision === 'off')
+        stream.getVideoTracks().forEach((track) => track.stop());
+      if (audio && (intent.input === 'audio' || this.#state.controls?.audio === 'active')) {
+        const capture = new MediaStream(stream.getAudioTracks());
+        try {
+          if (!intent.previous.audio) {
+            this.#nextAudioSequence = 0;
+            this.#meeting = meeting;
+            this.#intentId = intent.id;
+            this.#patch({ tabId: meeting.tabId });
+            const withCaptions = Boolean(meetingPlatform(meeting.url));
+            await this.#activate(
+              meeting.tabId,
+              intent.id,
+              'tab_audio',
+              withCaptions,
+              intent.controls.revision,
+            );
+            if (withCaptions) this.#startCaptions(meeting);
+          }
+          const epoch = this.#epoch;
+          const activation = this.#speechActivation;
+          if (!activation || this.#state.controls?.audio === 'off')
+            throw new Error('Audio cancelled');
+          const sequenceBase = this.#nextAudioSequence;
+          await this.#audio.start(
+            capture,
+            async (chunk) => {
+              await this.#checkMediaDocument(epoch);
+              const sequence = sequenceBase + chunk.sequence;
+              this.#nextAudioSequence = sequence + 2;
+              await this.#submit(
+                { type: 'input.audio', chunk: { ...chunk, sequence }, activation },
+                epoch,
+              );
+            },
+            (error) => {
+              if (epoch !== this.#epoch) return;
+              this.#audioNative = false;
+              if (error === undefined)
+                void this.#pause(
+                  'Capture paused because Chrome ended tab access.',
+                  undefined,
+                  false,
+                );
+              else void this.#audioFailed(error);
+            },
+            (levels) => {
+              const now = Date.now();
+              if (epoch !== this.#epoch || now - this.#publishedActivity < 250) return;
+              this.#publishedActivity = now;
+              this.#patch({
+                audioLevels: levels,
+                ...(levels.some((level) => level > 0) && { activityAt: now }),
+              });
+            },
+          );
+          this.#checkCaptureEpoch(epoch);
+          this.#audioNative = true;
+          this.#inputReady(epoch);
+          if (!intent.previous.audio)
+            await this.#client.request({ type: 'live.input-ready', input: 'audio', activation });
+        } catch (error) {
+          stopStream(capture);
+          if (!current()) throw error;
+          this.#audio.stop();
+          this.#audioNative = false;
+          if (!(await this.#fallbackCaptions(meeting).catch(() => false))) {
+            if (intent.input === 'audio') requestedInputError = error;
+            else await this.#audioFailed(error);
+          }
+        }
+      } else for (const track of stream.getAudioTracks()) track.stop();
+      if (!current()) throw new Error('Capture cancelled');
+      if (vision && (intent.input === 'vision' || this.#state.controls?.vision === 'active')) {
+        const capture = new MediaStream(stream.getVideoTracks());
+        try {
+          if (!this.#visionActivation) await this.#enableLiveVision(intent.controls.revision);
+          const activation = this.#visionActivation;
+          if (!activation || this.#state.controls?.vision === 'off')
+            throw new Error('Vision cancelled');
+          if ((await this.#indicator) === false) throw new Error('Capture indicator unavailable');
+          if (!current() || this.#visionActivation !== activation)
+            throw new Error('Vision cancelled');
+          await this.#video.start(capture, () => {
+            if (this.#visionActivation === activation)
+              void this.#pause('Capture paused because Chrome ended tab access.', undefined, false);
+          });
+          if (this.#visionActivation !== activation) throw new Error('Vision cancelled');
+          this.#videoNative = true;
+          if (!intent.previous.vision)
+            await this.#client.request({ type: 'live.input-ready', input: 'vision', activation });
+          if (current()) this.#sampleVideo();
+        } catch (error) {
+          stopStream(capture);
+          if (!current()) throw error;
+          this.#stopVideo();
+          if (intent.input === 'vision') throw error;
+          await this.#visionFailed();
+        }
+      } else for (const track of stream.getVideoTracks()) track.stop();
+      if (requestedInputError) throw requestedInputError;
+      if (!current()) throw new Error('Capture cancelled');
+      this.#liveIntent = null;
+      if (this.#audioNative || this.#videoNative) {
+        const otherInput = intent.input === 'audio' ? 'vision' : 'audio';
+        this.#patch({
+          notice: '',
+          ...(this.#state.controls?.[otherInput] !== 'unavailable' && {
+            providerIssue: undefined,
+          }),
+        });
+      }
+    } catch (error) {
+      if (!current()) {
+        stopStream(stream);
+        throw error;
+      }
+      for (const track of stream.getTracks()) {
+        if (!(track.kind === 'audio' ? this.#audioNative : this.#videoNative)) track.stop();
+      }
+      if (error instanceof RealtimeRequestError && error.providerIssue)
+        this.#patch({
+          providerIssue: error.providerIssue,
+          notice: providerIssueMessage[error.providerIssue],
+        });
+      throw error;
+    } finally {
+      if (this.#pendingStream === stream) this.#pendingStream = undefined;
+    }
+  }
+
+  async #enableLiveVision(authorizationRevision: number): Promise<void> {
+    const activation = crypto.randomUUID();
+    this.#visionActivation = activation;
+    this.#publish();
+    try {
+      await this.#client.request({ type: 'vision.set', activation, authorizationRevision });
+    } catch (error) {
+      if (this.#visionActivation === activation) this.#visionActivation = null;
+      this.#publish();
+      throw error;
+    }
+  }
+
+  #nextAudioSequence = 0;
+  async #fallbackCaptions(meeting: MeetingDocument): Promise<boolean> {
+    const token = this.#token;
+    const current = () =>
+      token === this.#token && this.#state.phase === 'ready' && this.#liveMeeting === meeting;
+    if (
+      !meetingPlatform(meeting.url) ||
+      !this.#client.ready ||
+      !['authorization', 'active'].includes(this.#state.controls?.audio ?? '') ||
+      !(await this.confirmMeeting?.(meeting)) ||
+      !current()
+    )
+      return false;
+    await this.#pause(undefined, true, true);
+    if (!current() || !['authorization', 'active'].includes(this.#state.controls?.audio ?? ''))
+      return false;
+    const activation = crypto.randomUUID();
+    this.#nextAudioSequence = 0;
+    this.#meeting = meeting;
+    this.#intentId = activation;
+    this.#patch({ tabId: meeting.tabId });
+    const epoch = await this.#activate(
+      meeting.tabId,
+      activation,
+      'captions',
+      false,
+      this.#state.controls?.revision,
+    );
+    await this.#checkMediaDocument(epoch);
+    this.#startCaptions(meeting);
+    this.#inputReady(epoch);
+    if (this.#state.controls?.audio === 'authorization')
+      await this.#client.request({ type: 'live.input-ready', input: 'audio', activation });
+    if (!current()) return false;
+    this.#patch({ notice: 'Tab audio is unavailable. Using visible captions.' });
+    return true;
+  }
+
+  async #audioFailed(error: unknown): Promise<void> {
+    const meeting = this.#liveMeeting;
+    const token = this.#token;
+    if (meeting && (await this.#fallbackCaptions(meeting).catch(() => false))) return;
+    if (token !== this.#token || this.#state.phase !== 'ready') return;
+    const revision = this.#state.controls?.revision;
+    await this.#pause(captureFailure(error));
+    if (token === this.#token && this.#state.phase === 'ready' && revision !== undefined)
+      await this.#client
+        .request({ type: 'live.input-failed', input: 'audio', revision })
+        .catch(() => {});
+  }
+
+  async #visionFailed(): Promise<void> {
+    const token = this.#token;
+    const revision = this.#state.controls?.revision;
+    this.#stopVideo();
+    await this.execute({ type: 'vision', enabled: false }).catch(() => {});
+    if (token === this.#token && this.#state.phase === 'ready' && revision !== undefined)
+      await this.#client
+        .request({ type: 'live.input-failed', input: 'vision', revision })
+        .catch(() => {});
+  }
+
+  async attachmentPreview(id: string) {
+    const frame = await this.#queue.frame(id);
+    return frame ? { id, url: `data:${frame.mimeType};base64,${frame.data}` } : undefined;
+  }
+
+  #settleAttachments() {
+    const batch = this.#attachmentResult;
+    if (!batch) return;
+    const card = this.#feed?.cards.find(({ id }) => id === batch.cardId);
+    if (!card || card.status === 'streaming') return;
+    this.#attachmentResult = null;
+    if (card.status === 'completed') {
+      this.#queue.remove(batch.ids);
+      if (batch.selection !== undefined && this.#state.askSelection === batch.selection)
+        this.#patch({ askSelection: undefined });
+      if (batch.draft !== undefined && this.#state.askDraft === batch.draft)
+        this.#patch({ askDraft: undefined });
+    }
+  }
+
+  #checkAnalysis(session = this.#state.session) {
+    if (
+      !this.mediaEnabled ||
+      !session ||
+      this.#state.session !== session ||
+      this.#state.phase !== 'ready'
+    )
+      throw new Error('Create or reconnect to a session first.');
+    if (!this.#state.analysisAllowed)
+      throw new Error('Allow on-demand analysis in the extension popup.');
+    if (this.#state.controls?.paused) throw new Error('Resume the session before analyzing input.');
+    if (this.status.analysisPending) throw new Error('Wait for the current analysis to finish.');
+  }
+
+  async #analyze(input: AnalysisInput, session: string) {
+    this.#checkAnalysis(session);
+    const parsed = analysisInputSchema.safeParse(input);
+    if (!parsed.success)
+      throw new Error('The selected input is empty or exceeds the allowed size.');
+    const operation = {};
+    this.#analysisOperation = operation;
+    this.#patch({ notice: '' });
+    try {
+      const reply = await this.#client.request({
+        type: 'input.analyze',
+        input: parsed.data,
+        authorizedUse: true,
+      });
+      return reply.type === 'ack' ? reply.analysisId : undefined;
+    } catch (error) {
+      if (error instanceof RealtimeRequestError && error.providerIssue) throw error;
+      switch (error instanceof Error ? error.message : '') {
+        case 'RATE_LIMITED':
+          throw new Error('Analysis limit reached. Wait briefly and try again.');
+        case 'BACKPRESSURE':
+          throw new Error('The backend is busy. Wait for the current analysis to finish.');
+        case 'INVALID_STATE':
+          throw new Error('Resume or reopen the session before analyzing input.');
+        case 'INVALID_MESSAGE':
+        case 'PAYLOAD_TOO_LARGE':
+          throw new Error('The backend could not validate this input. Try a smaller capture.');
+        default:
+          throw new Error('Could not submit the analysis. Check the backend and try again.');
+      }
+    } finally {
+      if (this.#analysisOperation === operation) {
+        this.#analysisOperation = null;
+        this.#publish();
+      }
+    }
+  }
+
+  async ask(action: AskAction, meeting?: MeetingDocument) {
+    if (
+      meeting &&
+      (this.#overlay?.documentId !== meeting.documentId ||
+        this.#overlay.tabId !== meeting.tabId ||
+        this.#overlay.url !== meeting.url)
+    )
+      throw new Error('The approved overlay is unavailable.');
+    const session = this.#state.session;
+    if (this.#state.phase !== 'ready' || !session)
+      throw new Error('Create or reconnect to a session first.');
+    if (action.type !== 'stop' && this.#state.controls?.paused)
+      throw new Error('Resume the session first.');
+    let ids: string[] = [];
+    const selection = this.#state.askSelection;
+    const submittedDraft = this.#state.askDraft;
+    if (action.type === 'submit') {
+      ids = this.#queue.items.map(({ id }) => id);
+      if (action.input.images.length + ids.length > maxAttachments)
+        throw new Error('Attach up to three images, including captured screenshots.');
+      const queued = [];
+      for (const id of ids) {
+        const frame = await this.#queue.frame(id);
+        if (!frame)
+          throw new Error('A screenshot expired. Review your attachments before sending.');
+        queued.push(frame);
+      }
+      action = {
+        ...action,
+        input: {
+          ...action.input,
+          images: [...queued, ...action.input.images],
+          ...(selection && { selection }),
+        },
+      };
+    }
+    const parsed = askActionSchema.safeParse(action);
+    if (!parsed.success) throw new Error('Check the question and attachments before sending.');
+    if (this.#state.session !== session || (action.type !== 'stop' && this.#state.controls?.paused))
+      throw new Error('The session changed. Review your draft and try again.');
+    try {
+      const reply = await this.#client.request({ type: 'ask.action', action: parsed.data });
+      if (reply.type === 'ask.transcript') return { transcript: reply.text };
+      if (reply.type === 'ack' && reply.analysisId) {
+        if (action.type === 'submit' && this.#state.session === session) {
+          this.#attachmentResult = {
+            cardId: reply.analysisId,
+            ids,
+            selection,
+            draft: submittedDraft,
+          };
+          this.#settleAttachments();
+        }
+        return { analysisId: reply.analysisId };
+      }
+      return {};
+    } catch (error) {
+      if (error instanceof RealtimeRequestError && error.providerIssue) throw error;
+      throw new Error(
+        error instanceof Error && error.message === 'Message too large'
+          ? askFailure('PAYLOAD_TOO_LARGE')
+          : askFailure(error instanceof Error ? error.message : ''),
+      );
+    }
+  }
+
+  async askShortcut(operation: 'generate' | 'stop' | 'regenerate') {
+    if (operation === 'generate') return this.ask({ type: 'generate', authorizedUse: true });
+    const card = this.#feed?.cards.find(
+      ({ status }) => status === (operation === 'stop' ? 'streaming' : 'completed'),
+    );
+    if (!card)
+      throw new Error(
+        operation === 'stop' ? 'No answer is generating.' : 'No completed answer is available.',
+      );
+    return this.ask(
+      operation === 'stop'
+        ? { type: 'stop', answerId: card.id }
+        : { type: 'refine', operation: 'regenerate', answerId: card.id, authorizedUse: true },
+    );
+  }
+
   async execute(command: WorkerCommand): Promise<SessionStatus> {
     if (command.type === 'status') return this.status;
+    if (command.type === 'feed') {
+      if (!this.#feed) await this.#syncFeed();
+      return this.status;
+    }
+    if (command.type === 'validate') {
+      await this.#validate();
+      return this.status;
+    }
+    if (command.type === 'end') {
+      await this.#end();
+      return this.status;
+    }
+    if (this.#ending) throw new Error('Session is ending');
+
+    switch (command.type) {
+      case 'knowledge-profile':
+        await this.#selectKnowledge(command);
+        return this.status;
+      case 'ask':
+      case 'ask-shortcut':
+        return this.status;
+      case 'ask-draft':
+        if (
+          this.#state.phase === 'ready' &&
+          typeof command.draft === 'string' &&
+          command.draft.length <= maxAskText
+        )
+          this.#patch({ askDraft: command.draft });
+        return this.status;
+      case 'ask-focus':
+        this.#patch({ askFocus: (this.#state.askFocus ?? 0) + 1 });
+        this.#renderOverlay();
+        return this.status;
+      case 'clear-selection':
+        this.#patch({ askSelection: undefined });
+        this.#renderOverlay();
+        return this.status;
+      case 'allow-analysis':
+        if (!this.mediaEnabled || this.#state.phase !== 'ready')
+          throw new Error('Create or reconnect to a session first.');
+        if (!command.authorized) this.#queue.remove();
+        this.#patch({ analysisAllowed: command.authorized === true, notice: '' });
+        return this.status;
+      case 'resume-prompt':
+        this.#patch({ resumePrompt: command.visible && Boolean(this.#state.controls?.paused) });
+        return this.status;
+      case 'analysis-notice':
+        this.#patch({ notice: command.message });
+        return this.status;
+      case 'analysis-image':
+        this.#checkAnalysis(command.session);
+        if (command.thumbnail) {
+          this.#queue.add(command.frame, command.thumbnail);
+          this.#patch({ notice: 'Screenshot added.' });
+        } else
+          await this.#analyze({ kind: 'screenshots', images: [command.frame] }, command.session);
+        return this.status;
+      case 'analysis-selection':
+        if (command.attachment) {
+          this.#checkAnalysis(command.session);
+          this.#patch({ askSelection: command.text, notice: 'Selected text attached.' });
+          this.#renderOverlay();
+          return this.status;
+        }
+        await this.#analyze({ kind: 'selection', text: command.text }, command.session);
+        return this.status;
+      case 'attachment-preview':
+        return this.status;
+      case 'attachment-remove':
+        if (this.#analysisOperation) throw new Error('Wait for the current upload to finish.');
+        this.#queue.remove(command.id ? [command.id] : undefined);
+        return this.status;
+      case 'attachment-submit': {
+        this.#checkAnalysis();
+        const session = this.#state.session!;
+        const ids = this.#queue.items.map(({ id }) => id);
+        const images = await Promise.all(
+          ids.map(async (id) => {
+            const image = await this.#queue.frame(id);
+            if (!image) throw new Error('An attachment expired. Review and submit again.');
+            return image;
+          }),
+        );
+        const cardId = await this.#analyze(
+          {
+            kind: 'screenshots',
+            images,
+            ...(command.instruction?.trim() && { instruction: command.instruction }),
+          },
+          session,
+        );
+        if (cardId && this.#state.session === session) {
+          this.#attachmentResult = { cardId, ids };
+          this.#settleAttachments();
+        }
+        return this.status;
+      }
+      case 'toggle-overlay':
+        if (
+          this.#overlay?.documentId === command.meeting.documentId &&
+          this.#state.controls?.view === 'overlay'
+        )
+          await this.#overlayGone();
+        else await this.#mountOverlay(command.meeting, true);
+        return this.status;
+      case 'overlay-action':
+        if (
+          this.#overlay?.documentId !== command.meeting.documentId ||
+          this.#overlay.tabId !== command.meeting.tabId ||
+          this.#overlay.url !== command.meeting.url
+        )
+          throw new Error('Overlay unavailable');
+        if (command.action === 'close') await this.#overlayGone();
+        else if (command.action === 'capture') await this.#takeLiveFrame(true);
+        else if (command.action === 'allow-analysis') {
+          if (this.#state.controls?.paused) throw new Error('Resume the session first.');
+          await this.execute({ type: 'allow-analysis', authorized: true });
+        } else if (command.action === 'clear-selection')
+          await this.execute({ type: 'clear-selection' });
+        else if (command.action.type === 'remove-ask-attachment') {
+          await this.execute({ type: 'attachment-remove', id: command.action.id });
+        } else await this.execute({ type: 'control', action: command.action });
+        return this.status;
+      case 'control':
+        if (command.action.type === 'pause') {
+          this.#stopLocal();
+          this.#stopVideo();
+          this.#liveIntent = null;
+          this.#visionActivation = null;
+          this.#imageMeeting = null;
+          this.#patch({ vision: 'off' });
+        }
+        try {
+          await this.#client.request({ type: 'live.controls', action: command.action });
+        } catch (error) {
+          if (command.action.type === 'pause' && this.#state.phase === 'ready') this.#lost();
+          throw error;
+        }
+        return this.status;
+      case 'open-companion':
+        await this.#openCompanion();
+        return this.status;
+      case 'overlay-ready':
+        await this.#mountOverlay(command.meeting, command.select);
+        return this.status;
+      case 'refresh-overlay':
+        this.#renderOverlay();
+        return this.status;
+      case 'capture-answer':
+        await this.#takeLiveFrame(true);
+        return this.status;
+      case 'prepare-live':
+        await this.#prepareLive(command);
+        return this.status;
+      case 'start-live':
+        await this.#startLive(command);
+        return this.status;
+      case 'cancel-live':
+        await this.#failLive(command.intentId);
+        return this.status;
+    }
     if (
       command.type === 'vision' ||
       command.type === 'submit-image' ||
@@ -658,6 +1730,14 @@ export class SessionManager {
       return this.status;
     }
     if (command.type === 'tab-gone') {
+      if (this.#liveMeeting?.tabId === command.tabId) {
+        this.#liveMeeting = null;
+        this.#meeting = null;
+        this.#patch({ tabId: null });
+        await this.#overlayGone();
+        await this.#pause('Capture paused because the approved tab changed.', undefined, false);
+        return this.status;
+      }
       const stopping: Promise<unknown>[] = [];
       if (this.#imageMeeting?.tabId === command.tabId && this.#visionActivation) {
         this.#imageMeeting = null;
@@ -679,17 +1759,12 @@ export class SessionManager {
       );
       return this.status;
     }
-    if (command.type === 'end') {
-      await this.#end();
-      return this.status;
-    }
-    if (this.#busy || this.#ending) throw new Error('Another operation is running');
+    if (this.#busy) throw new Error('Another operation is running');
     if (command.type === 'prepare-capture') {
       if (
         !this.#state.viewerMode ||
         !this.#state.mediaEnabled ||
         this.#state.phase !== 'ready' ||
-        this.#state.cleanupPending ||
         this.#state.capture === 'active' ||
         !this.#client.ready
       )
@@ -700,7 +1775,8 @@ export class SessionManager {
       this.#intentId = command.intentId;
       return this.status;
     }
-    this.#busy = true;
+    const operation = {};
+    this.#busy = operation;
     try {
       switch (command.type) {
         case 'start-captions': {
@@ -717,13 +1793,10 @@ export class SessionManager {
           break;
         }
         case 'create':
-          await this.#create();
+          await this.#create(command.knowledge, command.archiveCredential);
           break;
         case 'renew':
           await this.#renew();
-          break;
-        case 'reconnect':
-          await this.#reconnect();
           break;
         case 'start': {
           const epoch = await this.#activate(command.tabId, command.intentId, 'tab_audio');
@@ -799,7 +1872,7 @@ export class SessionManager {
       }
       return this.status;
     } finally {
-      this.#busy = false;
+      if (this.#busy === operation) this.#busy = null;
     }
   }
   dispose(): void {

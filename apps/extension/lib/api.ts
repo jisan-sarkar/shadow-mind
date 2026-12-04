@@ -8,11 +8,14 @@ export function localServerUrl(port: unknown = '3000'): string {
 }
 
 const configuredOrigin: string | undefined = import.meta.env.VITE_SERVER_ORIGIN;
-export const SERVER_URL = configuredOrigin
-  ? privateServerOrigin(configuredOrigin)
-  : localServerUrl(import.meta.env.VITE_SERVER_PORT);
+const supervisedOrigin: string | undefined = import.meta.env.VITE_SUPERVISED_API_URL;
+export const SERVER_URL =
+  supervisedOrigin ||
+  (configuredOrigin
+    ? privateServerOrigin(configuredOrigin)
+    : localServerUrl(import.meta.env.VITE_SERVER_PORT));
 export const LIVE_VIEWER_URL =
-  configuredOrigin || SERVER_URL.endsWith(':8080')
+  !supervisedOrigin && (configuredOrigin || SERVER_URL.endsWith(':8080'))
     ? `${SERVER_URL}/live`
     : 'http://127.0.0.1:5173/live';
 const socketUrl = new URL(API_PATHS.websocket, SERVER_URL);
@@ -29,6 +32,21 @@ export async function createSession(signal: AbortSignal) {
     redirect: 'error',
     signal,
   });
+  if (response.status === 403) throw new Error('FORBIDDEN');
+  if (response.status === 429) throw new Error('RATE_LIMITED');
   if (!response.ok) throw new Error('Session creation failed');
   return createSessionResponseSchema.parse(await response.json());
+}
+
+export async function endSession(token: string): Promise<void> {
+  const response = await fetch(`${SERVER_URL}${API_PATHS.endSession}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+    body: '{}',
+    credentials: 'omit',
+    cache: 'no-store',
+    redirect: 'error',
+    signal: AbortSignal.timeout(4000),
+  });
+  if (response.status !== 204 && response.status !== 401) throw new Error('Session cleanup failed');
 }

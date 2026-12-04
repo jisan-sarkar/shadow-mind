@@ -1,15 +1,19 @@
 import { useEffect } from 'react';
-import { readTheme } from '../lib/storage';
+import { appearanceChanged, readWebAppearance } from '../lib/storage';
 
 export function useTheme() {
   useEffect(() => {
     const apply = () => {
-      const theme = readTheme();
-      if (theme === 'system') delete document.documentElement.dataset.theme;
-      else document.documentElement.dataset.theme = theme;
+      const { theme, answerSize } = readWebAppearance();
+      document.documentElement.dataset.theme = theme;
+      document.documentElement.dataset.answerSize = answerSize;
     };
     apply();
     window.addEventListener('storage', apply);
-    return () => window.removeEventListener('storage', apply);
+    window.addEventListener(appearanceChanged, apply);
+    return () => {
+      window.removeEventListener('storage', apply);
+      window.removeEventListener(appearanceChanged, apply);
+    };
   }, []);
 }

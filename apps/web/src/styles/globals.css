@@ -1,42 +1,15 @@
 @import '@shadow-mind/shared/ui-tokens.css';
 
 :root {
-  color-scheme: light;
-  --canvas: #f4f4f3;
-  --surface: #fff;
-  --raised: #f6f6f5;
-  --text: #1c1c1d;
-  --subtle: #57575a;
-  --line: #dededd;
-  --outline: #939395;
-  --action: #242425;
-  --on-action: #fff;
-}
-:root[data-theme='dark'] {
-  color-scheme: dark;
-  --canvas: #151515;
-  --surface: #181818;
-  --raised: #1f1f20;
-  --text: #f5f5f4;
-  --subtle: #b5b5b9;
-  --line: #363636;
-  --outline: #727276;
-  --action: #eeeef0;
-  --on-action: #181818;
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) {
-    color-scheme: dark;
-    --canvas: #151515;
-    --surface: #181818;
-    --raised: #1f1f20;
-    --text: #f5f5f4;
-    --subtle: #b5b5b9;
-    --line: #363636;
-    --outline: #727276;
-    --action: #eeeef0;
-    --on-action: #181818;
-  }
+  --canvas: var(--bg);
+  --surface: var(--panel);
+  --raised: var(--soft);
+  --text: var(--ink);
+  --subtle: var(--muted);
+  --line: var(--border);
+  --outline: var(--control-border);
+  --action: var(--accent);
+  --on-action: var(--on-accent);
 }
 * {
   box-sizing: border-box;
@@ -71,6 +44,9 @@ button {
 }
 button:hover:not(:disabled) {
   background: var(--raised);
+}
+button:active:not(:disabled) {
+  border-color: var(--focus);
 }
 button:disabled {
   opacity: 0.55;
@@ -177,10 +153,11 @@ button:disabled {
 .live-shell {
   position: relative;
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(7rem, 1fr) auto;
   width: min(calc(100% - 32px), 800px);
   height: calc(100vh - 32px);
   height: calc(100dvh - 32px);
+  min-height: 14rem;
   margin: 16px auto;
   border: 1px solid var(--line);
   border-radius: 14px;
@@ -208,6 +185,7 @@ button:disabled {
 }
 .connection {
   flex-wrap: wrap;
+  min-width: 0;
 }
 .connection button {
   font-size: 0.86rem;
@@ -216,6 +194,7 @@ button:disabled {
 .connection-status {
   font-size: 0.82rem;
   color: var(--subtle);
+  overflow-wrap: anywhere;
 }
 .connection-status::before {
   content: '';
@@ -272,7 +251,7 @@ button:disabled {
 .markdown,
 .fallback-answer {
   margin-top: 10px;
-  font-size: clamp(1rem, 2vw, 1.125rem);
+  font-size: var(--answer-size);
   line-height: 1.65;
   overflow-wrap: anywhere;
 }
@@ -373,7 +352,17 @@ button:disabled {
   width: min(100% - 32px, 800px);
   margin: 24px auto;
 }
+.shell a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--focus);
+}
 @media (max-width: 520px) {
+  .topbar {
+    flex-wrap: wrap;
+    gap: 6px 12px;
+  }
   .live-shell {
     width: 100%;
     height: 100vh;
@@ -382,4 +371,194 @@ button:disabled {
     border: 0;
     border-radius: 0;
   }
+}
+
+.session-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  padding: 0.75rem 1rem;
+  min-width: 0;
+  max-height: 45dvh;
+  overflow: auto;
+  border-bottom: 1px solid var(--line);
+}
+.session-controls label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+.session-controls button {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.session-controls button[aria-pressed='true'] {
+  border-color: var(--focus);
+  background: var(--raised);
+}
+.session-controls select,
+.session-controls textarea {
+  max-width: 100%;
+  font: inherit;
+  color: inherit;
+  background: var(--surface, Canvas);
+  border: 1px solid var(--line, GrayText);
+  border-radius: 0.4rem;
+  padding: 0.35rem;
+}
+.session-controls details[open],
+.session-controls textarea,
+.session-controls p {
+  flex-basis: 100%;
+}
+.session-controls textarea {
+  display: block;
+  width: min(100%, 34rem);
+  margin-top: 0.5rem;
+}
+
+.switch-status {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.switch-status p {
+  margin-block: 0;
+}
+
+.session-controls .session-master {
+  color: var(--on-accent);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.session-controls .session-master:hover:not(:disabled) {
+  filter: brightness(0.93);
+}
+.session-controls summary {
+  cursor: pointer;
+  min-height: 40px;
+  display: list-item;
+  align-content: center;
+  padding-inline: var(--space-2);
+}
+.session-controls .viewer-appearance label {
+  margin-bottom: var(--space-2);
+}
+.answer-source {
+  margin-top: 4px;
+}
+.markdown a {
+  color: var(--accent);
+  overflow-wrap: anywhere;
+}
+
+.live-shell .ask-composer {
+  overflow: auto;
+  max-height: min(36vh, 20rem);
+}
+.live-shell .jump {
+  bottom: min(29vh, 12rem);
+}
+@media (max-height: 600px) {
+  .live-shell .ask-composer {
+    min-height: 8rem;
+  }
+}
+
+.history-shell {
+  width: min(100% - 2rem, 1050px);
+  margin: 1.25rem auto;
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.history-header,
+.history-header nav,
+.history-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+}
+.history-header {
+  justify-content: space-between;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 0.75rem;
+}
+.history-shell h1,
+.history-shell h2,
+.history-shell ol,
+.history-shell ul {
+  margin: 0;
+}
+.history-shell h2 {
+  font-size: 1.1rem;
+}
+.history-panel {
+  min-width: 0;
+  padding: 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: 0.55rem;
+  background: var(--panel);
+}
+.history-panel > * + * {
+  margin-block-start: 0.45rem;
+}
+.history-filters,
+.history-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
+  gap: 0.7rem;
+}
+.history-shell label {
+  display: grid;
+  gap: 0.2rem;
+  min-width: 0;
+}
+.history-shell input:not([type='checkbox']),
+.history-shell select,
+.history-shell textarea {
+  width: 100%;
+  min-width: 0;
+}
+.history-shell textarea {
+  min-height: 7rem;
+  resize: vertical;
+}
+.history-shell .history-check {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.history-shell meter {
+  width: 100%;
+  accent-color: var(--accent);
+}
+.history-list {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 0.6rem;
+}
+.history-metrics strong {
+  display: block;
+  font-size: 1.15rem;
+}
+.history-table {
+  overflow: auto;
+}
+.history-table table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.history-table td,
+.history-table th {
+  text-align: start;
+  padding: 0.45rem;
+  border-bottom: 1px solid var(--border);
 }

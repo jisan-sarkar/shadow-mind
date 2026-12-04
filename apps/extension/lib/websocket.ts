@@ -9,9 +9,21 @@ type Command = ClientEvent extends infer E
     : never
   : never;
 type Pending = {
+  expected: ServerEvent['type'];
   resolve: (event: ServerEvent) => void;
   reject: (error: Error) => void;
   timer: ReturnType<typeof setTimeout>;
+};
+
+const directReplies: Partial<Record<Command['type'], ServerEvent['type']>> = {
+  auth: 'auth.ok',
+  ping: 'pong',
+  'session.sync': 'session.snapshot',
+  'pairing.watch': 'pairing.status',
+  'pairing.renew': 'pairing.issued',
+  'live.overlay': 'live.snapshot',
+  'live.sync': 'live.snapshot',
+  'live.handoff': 'live.handoff',
 };
 
 export class RealtimeClient {
@@ -19,6 +31,7 @@ export class RealtimeClient {
   #pending = new Map<string, Pending>();
   #heartbeat: ReturnType<typeof setInterval> | undefined;
   #authenticated = false;
+  #ping: Promise<void> | undefined;
   constructor(
     private readonly receive: (event: ServerEvent) => void,
     private readonly lost: () => void,
@@ -53,7 +66,11 @@ export class RealtimeClient {
           clearTimeout(pending.timer);
           if (event.type === 'error')
             pending.reject(new RealtimeRequestError(event.error.code, event.error.providerIssue));
-          else pending.resolve(event);
+          else if (event.type === pending.expected) pending.resolve(event);
+          else {
+            pending.reject(new Error('Unexpected server reply'));
+            socket.close();
+          }
         }
         return;
       }
@@ -65,8 +82,9 @@ export class RealtimeClient {
     };
     socket.onclose = () => {
       if (this.#socket === socket) {
+        const authenticated = this.#authenticated;
         this.close();
-        this.lost();
+        if (authenticated) this.lost();
       }
     };
     socket.onerror = () => socket.close();
@@ -100,21 +118,29 @@ export class RealtimeClient {
       this.#authenticated = true;
       this.receive(auth);
       this.#heartbeat = setInterval(() => {
-        void this.request({ type: 'ping' })
-          .then((event) => {
-            if (event.type !== 'pong') throw new Error('Heartbeat failed');
-          })
-          .catch(() => {
-            if (this.#socket === socket) {
-              this.close();
-              this.lost();
-            }
-          });
+        void this.check().catch(() => {
+          if (this.#socket === socket) {
+            this.close();
+            this.lost();
+          }
+        });
       }, LIMITS.heartbeatIntervalMs);
     } catch (error) {
       if (this.#socket === socket) this.close();
       throw error;
     }
+  }
+
+  check(): Promise<void> {
+    if (!this.#ping) {
+      const ping = this.request({ type: 'ping' }).then(() => {});
+      this.#ping = ping;
+      const clear = () => {
+        if (this.#ping === ping) this.#ping = undefined;
+      };
+      void ping.then(clear, clear);
+    }
+    return this.#ping;
   }
 
   request(command: Command): Promise<ServerEvent> {
@@ -123,8 +149,9 @@ export class RealtimeClient {
       !socket ||
       socket.readyState !== WebSocket.OPEN ||
       (command.type !== 'auth' && !this.ready) ||
-      this.#pending.size >= 8 ||
-      socket.bufferedAmount > 128 * 1024
+      (command.type !== 'ping' &&
+        command.type !== 'session.end' &&
+        (this.#pending.size >= 8 || socket.bufferedAmount > 128 * 1024))
     )
       return Promise.reject(new Error('Connection unavailable'));
     const requestId = crypto.randomUUID();
@@ -138,12 +165,26 @@ export class RealtimeClient {
           reject(new Error('Request timed out'));
         },
         command.type === 'live.enable' ||
+          command.type === 'input.analyze' ||
+          command.type === 'ask.action' ||
           (command.type === 'capture.state' && command.state === 'active') ||
           (command.type === 'vision.set' && command.activation)
-          ? LIMITS.aiActivationTimeoutMs
+          ? command.type === 'ask.action'
+            ? 32_000
+            : LIMITS.aiActivationTimeoutMs
           : LIMITS.authTimeoutMs,
       );
-      this.#pending.set(requestId, { resolve, reject, timer });
+      this.#pending.set(requestId, {
+        expected:
+          command.type === 'ask.action' && command.action.type === 'voice'
+            ? 'ask.transcript'
+            : command.type === 'live.overlay' && !command.ready
+              ? 'ack'
+              : (directReplies[command.type] ?? 'ack'),
+        resolve,
+        reject,
+        timer,
+      });
       try {
         socket.send(message);
       } catch {
@@ -157,6 +198,7 @@ export class RealtimeClient {
   // Media is never queued or replayed. The producer stops on failed acknowledgements.
   close(): void {
     this.#authenticated = false;
+    this.#ping = undefined;
     if (this.#heartbeat !== undefined) clearInterval(this.#heartbeat);
     this.#heartbeat = undefined;
     const socket = this.#socket;

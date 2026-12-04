@@ -6,8 +6,10 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
+      "browser": "./dist/browser.js",
       "default": "./dist/index.js"
     },
+    "./answer-markdown": "./dist/answer-markdown.js",
     "./ui-tokens.css": "./ui-tokens.css"
   },
   "scripts": {
@@ -17,6 +19,10 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "remark-gfm": "^4.0.1",
+    "remark-parse": "^11.0.0",
+    "remark-rehype": "^11.1.2",
+    "unified": "^11.0.5",
     "zod": "^4.0.0"
   },
   "devDependencies": {

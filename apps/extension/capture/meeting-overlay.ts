@@ -1,0 +1,922 @@
+import type { OverlayRender } from '../lib/messaging';
+import type { AnswerNode } from '@shadow-mind/shared/answer-markdown';
+
+// Chrome serializes this function for execution in the approved document's isolated world.
+export function renderMeetingOverlay(data: OverlayRender | null): boolean {
+  type Bounds = { x: number; y: number; width: number; height: number };
+  type Panel = {
+    host: HTMLElement;
+    body: HTMLElement;
+    transcript: HTMLElement;
+    showingTranscript: boolean;
+    transcriptButton: HTMLButtonElement;
+    questionPreview: HTMLElement;
+    section: HTMLElement;
+    status: HTMLElement;
+    feedback: HTMLElement;
+    screenshot: HTMLButtonElement;
+    composer: HTMLDetailsElement;
+    textarea: HTMLTextAreaElement;
+    send: HTMLButtonElement;
+    stop: HTMLButtonElement;
+    generate: HTMLButtonElement;
+    mode: HTMLSelectElement;
+    attach: HTMLButtonElement;
+    selected: HTMLButtonElement;
+    authorized: HTMLInputElement;
+    attachments: HTMLElement;
+    focus: number;
+    request: (control: HTMLButtonElement, action: unknown, complete?: () => void) => void;
+    current: OverlayRender;
+    analyze: HTMLButtonElement;
+    pause: HTMLButtonElement;
+    audio: HTMLButtonElement;
+    video: HTMLButtonElement;
+    jump: HTMLButtonElement;
+    prefs: OverlayRender['appearance'];
+    collapsed: boolean;
+    fit: () => void;
+    dispose: () => void;
+    playback?: { id: string; stop: () => void };
+  };
+  const scope = globalThis as typeof globalThis & {
+    shadowMindPanel?: Panel;
+    shadowMindGeometry?: Bounds;
+    shadowMindLastRect?: Bounds;
+    shadowMindMaskUntil?: number;
+  };
+  let panel = scope.shadowMindPanel;
+  function maskPrevious(host: HTMLElement) {
+    if (host.style.display !== 'block') return;
+    const { x, y, width, height } = host.getBoundingClientRect();
+    scope.shadowMindLastRect = { x, y, width, height };
+    scope.shadowMindMaskUntil = performance.now() + 400;
+  }
+  if (!data) {
+    if (panel) {
+      maskPrevious(panel.host);
+      panel.dispose();
+      panel.host.remove();
+      delete scope.shadowMindPanel;
+    }
+    return true;
+  }
+  if (!panel) {
+    if (!document.documentElement) return false;
+    const host = document.createElement('div');
+    host.style.cssText =
+      'all:initial!important;position:fixed!important;z-index:2147483646!important;display:none!important;';
+    const root = host.attachShadow({ mode: 'closed' });
+    const style = document.createElement('style');
+    const dark = `
+      color-scheme: dark;
+      --panel: #1d222e; --ink: #e5e7eb; --muted: #a3adbd; --border: #353b49;
+      --control-border: #68748a; --control: #282e3c; --hover: #313849; --focus: #bac5ff;
+      --accent: #a5b4fc; --success: #4ade80;
+    `;
+    style.textContent = `
+      * { box-sizing: border-box; }
+      section {
+        color-scheme: light;
+        --panel: #fff; --ink: #182032; --muted: #526078; --border: #cbd2df;
+        --control-border: #77849a; --control: #edf0f6; --hover: #e2e7f1; --focus: #4947a7;
+        --accent: #4947a7; --success: #166534;
+        --answer-size: 1rem;
+        display: flex; flex-direction: column; gap: 6px;
+        block-size: 100%; min-width: 0; overflow: auto; overscroll-behavior: contain;
+        padding: 10px; border: 1px solid var(--border); border-radius: 10px;
+        background: var(--panel); color: var(--ink); font: 14px/1.45 system-ui, sans-serif;
+      }
+      section[data-theme="dark"] { ${dark} }
+      @media (prefers-color-scheme: dark) { section[data-theme="system"] { ${dark} } }
+      section[data-answer-size="small"] { --answer-size: .875rem; }
+      section[data-answer-size="large"] { --answer-size: 1.125rem; }
+      header, nav, footer { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; flex: none; }
+      header strong { margin-inline-end: auto; }
+      header span, small, .meta { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+      button { font: inherit; border: 1px solid var(--control-border); border-radius: 6px;
+        color: inherit; background: var(--control); min-height: 32px;
+        padding: 3px 6px; cursor: pointer; overflow-wrap: anywhere; }
+      button:hover:not(:disabled) { background: var(--hover); }
+      button:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+      button[aria-pressed="true"] { border-color: var(--accent); }
+      button:disabled { opacity: .65; cursor: default; }
+      button[aria-busy="true"] { cursor: progress; }
+      .composer { flex: 0 0 auto; margin: 0 8px; font: inherit; }
+      .composer[open] { display: grid; flex: 0 1 auto; gap: 4px; min-height: 3rem; max-height: 45%; overflow: auto; }
+      .composer textarea { box-sizing: border-box; width: 100%; min-height: 2.8em; max-height: 6.5em;
+        resize: vertical; font: inherit; color: inherit; background: transparent;
+        border: 1px solid var(--border); border-radius: 6px; padding: 4px; }
+      .composer label { font-size: .8em; }
+      .transcript-row { margin-block: 5px; white-space: pre-wrap; overflow-wrap: anywhere; }
+      .transcript-row em { opacity: .8; }
+      .question-preview { font-size: .85em; overflow-wrap: anywhere; }
+      .ask-actions, .attachments { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+      .attachments img { width: 46px; height: 32px; object-fit: contain; }
+      .answer-actions button { margin: 3px; }
+      select { font: inherit; color: inherit; color-scheme: light dark; background: transparent; }
+      .move { touch-action: none; cursor: move; user-select: none; }
+      .resize { touch-action: none; cursor: nwse-resize; user-select: none; margin-inline-start: auto; }
+      .feed { flex: 1; min-width: 0; min-height: min(50px, 20vh); overflow: auto;
+        overscroll-behavior: contain; padding: 0 4px; }
+      [hidden] { display: none !important; }
+      [role="status"]:empty { display: none; }
+      article + article { border-top: 1px solid var(--border); margin-top: 10px; padding-top: 8px; }
+      h2 { font-size: 14px; margin: 0 0 3px; }
+      h3, h4, h5, h6 { font-size: 1em; }
+      p { margin: 3px 0; }
+      .markdown { font-size: var(--answer-size); overflow-wrap: anywhere; }
+      .markdown pre { overflow: auto; max-width: 100%; padding: 6px; border-radius: 6px; background: var(--control); }
+      .markdown table { display: block; max-width: 100%; overflow: auto; border-collapse: collapse; }
+      .markdown td, .markdown th { border: 1px solid var(--border); padding: 4px; min-width: 4rem; }
+      .markdown blockquote { margin-inline: 0; border-inline-start: 2px solid var(--border); padding-inline-start: 8px; }
+      .markdown a, .code-keyword { color: var(--accent); }
+      .code-comment { color: var(--muted); }
+      .code-number, .code-string { color: var(--success); }
+      .notice, h2 { overflow-wrap: anywhere; }
+    `;
+    const section = document.createElement('section');
+    section.setAttribute('aria-label', 'Shadow Mind Live Answers');
+    const header = document.createElement('header');
+    const title = document.createElement('strong');
+    title.textContent = 'Shadow Mind';
+    const status = document.createElement('span');
+    status.setAttribute('role', 'status');
+    const nav = document.createElement('nav');
+    const footer = document.createElement('footer');
+    const feedback = document.createElement('p');
+    feedback.className = 'notice';
+    feedback.setAttribute('role', 'status');
+    const body = document.createElement('div');
+    body.className = 'feed';
+    body.tabIndex = 0;
+    body.setAttribute('role', 'region');
+    body.setAttribute('aria-label', 'Live answers');
+    const transcript = document.createElement('div');
+    transcript.className = 'feed';
+    transcript.setAttribute('role', 'region');
+    transcript.setAttribute('aria-label', 'Transcript');
+    transcript.tabIndex = 0;
+    transcript.hidden = true;
+    const questionPreview = document.createElement('p');
+    questionPreview.className = 'question-preview';
+    questionPreview.dir = 'auto';
+    questionPreview.hidden = true;
+
+    function button(text: string, click?: (button: HTMLButtonElement) => void) {
+      const control = document.createElement('button');
+      control.type = 'button';
+      control.textContent = text;
+      if (click) control.addEventListener('click', () => click(control));
+      return control;
+    }
+    function request(control: HTMLButtonElement, action: unknown, complete?: () => void) {
+      if (control.getAttribute('aria-busy') === 'true') return;
+      control.setAttribute('aria-busy', 'true');
+      feedback.textContent = '';
+      void chrome.runtime
+        .sendMessage({
+          target: 'meeting-overlay',
+          action,
+          authorizedUse: created.authorized.checked,
+        })
+        .then((ok) => {
+          if (ok !== true)
+            feedback.textContent =
+              typeof ok === 'string' ? ok : 'Could not complete the action. Check the extension.';
+          else if (complete) complete();
+          else if (
+            action &&
+            typeof action === 'object' &&
+            (('enabled' in action && action.enabled) ||
+              ('type' in action && action.type === 'resume'))
+          )
+            feedback.textContent = 'Authorize capture in the extension.';
+        })
+        .catch(() => {
+          feedback.textContent = 'Could not reach the extension.';
+        })
+        .finally(() => control.removeAttribute('aria-busy'));
+    }
+    const close = button('Close', (control) => request(control, 'close'));
+    close.setAttribute('aria-label', 'Close overlay');
+    const minimize = button('Minimize', (control) => {
+      maskPrevious(host);
+      created.collapsed = !created.collapsed;
+      control.textContent = created.collapsed ? 'Expand' : 'Minimize';
+      control.setAttribute('aria-expanded', String(!created.collapsed));
+      nav.hidden = footer.hidden = composer.hidden = created.collapsed;
+      body.hidden = created.collapsed || created.showingTranscript;
+      transcript.hidden = created.collapsed || !created.showingTranscript;
+      questionPreview.hidden = created.collapsed || !questionPreview.textContent;
+      fit();
+    });
+    minimize.setAttribute('aria-expanded', 'true');
+    const move = button('Move');
+    const resize = button('Resize');
+    const reset = button('Reset position', () => {
+      maskPrevious(host);
+      delete scope.shadowMindGeometry;
+      fit();
+    });
+    const pause = button('Pause', (control) =>
+      request(control, { type: created.pause.dataset.action }),
+    );
+    const audio = button('Audio', (control) =>
+      request(control, { type: 'audio', enabled: control.getAttribute('aria-pressed') !== 'true' }),
+    );
+    const video = button('Video', (control) =>
+      request(control, {
+        type: 'vision',
+        enabled:
+          control.getAttribute('aria-pressed') !== 'true' && control.dataset.pending !== 'true',
+      }),
+    );
+    const screenshot = button('Capture and answer', (control) => request(control, 'capture'));
+    const analyze = button('Analyze screenshot', (control) => request(control, 'analyze-visible'));
+    const composer = document.createElement('details');
+    composer.className = 'composer';
+    const summary = document.createElement('summary');
+    summary.textContent = 'Ask AI';
+    const textarea = document.createElement('textarea');
+    textarea.placeholder = 'Ask anything about your current session…';
+    textarea.setAttribute('aria-label', 'Ask AI');
+    textarea.maxLength = 4000;
+    textarea.rows = 2;
+    textarea.value = data.askDraft ?? '';
+    const consent = document.createElement('label');
+    const authorized = document.createElement('input');
+    authorized.type = 'checkbox';
+    consent.append(authorized, ' Everyone has consented and the session permits AI assistance.');
+    const attachments = document.createElement('div');
+    attachments.className = 'attachments';
+    const actions = document.createElement('div');
+    actions.className = 'ask-actions';
+    function submit(control: HTMLButtonElement) {
+      if (send.disabled) return;
+      const text = textarea.value.trim() || 'Analyze the attached material.';
+      request(
+        control,
+        { type: 'submit', authorizedUse: true, input: { text, images: [], documents: [] } },
+        () => {
+          textarea.value = '';
+          updateSend();
+        },
+      );
+    }
+    function updateSend() {
+      const material = created.current;
+      send.disabled =
+        Boolean(material.controls?.paused) ||
+        !authorized.checked ||
+        !(textarea.value.trim() || material.askAttachments?.length || material.askSelection);
+      attach.disabled = selected.disabled =
+        Boolean(material.controls?.paused) || !authorized.checked;
+    }
+    const attach = button('Attach screenshot', (control) => request(control, 'ask-attachment'));
+    const selected = button('Attach selection', (control) => request(control, 'ask-selection'));
+    const send = button('Send', submit);
+    const stop = button('Stop Generation', (control) => {
+      const card =
+        created.current.live?.cards.find(
+          ({ status, source }) =>
+            status === 'streaming' && (source === 'ask' || source === 'on-demand'),
+        ) ?? created.current.live?.cards.find(({ status }) => status === 'streaming');
+      if (card) request(control, { type: 'stop', answerId: card.id });
+    });
+    const generate = button('Generate Answer', (control) =>
+      request(control, { type: 'generate', authorizedUse: true }),
+    );
+    const mode = document.createElement('select');
+    mode.setAttribute('aria-label', 'Answer mode');
+    for (const [value, label] of [
+      ['automatic', 'Automatic'],
+      ['on-demand', 'On-demand'],
+    ] as const) {
+      const option = document.createElement('option');
+      option.value = value;
+      option.textContent = label;
+      mode.append(option);
+    }
+    mode.addEventListener('change', () => {
+      request(generate, {
+        type: 'answer-preferences',
+        preferences: {
+          length: 'balanced',
+          tone: 'professional',
+          language: '',
+          programmingLanguage: '',
+          ...created.current.controls?.answerPreferences,
+          mode: mode.value,
+        },
+      });
+    });
+    authorized.addEventListener('change', updateSend);
+    textarea.addEventListener('input', updateSend);
+    composer.addEventListener('keydown', (event) => {
+      event.stopPropagation();
+      if (
+        event.target !== textarea ||
+        event.key !== 'Enter' ||
+        event.shiftKey ||
+        event.isComposing ||
+        event.keyCode === 229
+      )
+        return;
+      event.preventDefault();
+      submit(send);
+    });
+    actions.append(attach, selected, send);
+    composer.append(summary, attachments, textarea, consent, actions);
+    const transcriptButton = button('Transcript', (control) => {
+      created.showingTranscript = !created.showingTranscript;
+      control.textContent = created.showingTranscript ? 'Answers' : 'Transcript';
+      transcript.hidden = !created.showingTranscript;
+      body.hidden = created.showingTranscript;
+      if (created.showingTranscript) {
+        transcript.scrollTop = transcript.scrollHeight;
+        transcript.focus({ preventScroll: true });
+      } else body.focus({ preventScroll: true });
+    });
+    const copyTranscript = button('Copy transcript', () => {
+      const entries = created.current.live?.conversation?.entries ?? [];
+      const text = entries
+        .filter((entry) => entry.final)
+        .map((entry) => entry.text)
+        .join('\n');
+      if (!text) return;
+      void navigator.clipboard.writeText(text).then(
+        () => {
+          feedback.textContent = 'Transcript copied.';
+        },
+        () => {
+          feedback.textContent = 'Could not copy transcript.';
+        },
+      );
+    });
+    copyTranscript.hidden = true;
+    transcript.append(copyTranscript);
+    const jump = button('Jump to latest', () => {
+      const feed = created.showingTranscript ? transcript : body;
+      feed.scrollTop = feed.scrollHeight;
+      feed.focus({ preventScroll: true });
+    });
+    jump.hidden = true;
+    body.addEventListener('scroll', () => {
+      if (!created.showingTranscript)
+        jump.hidden = body.scrollHeight - body.clientHeight - body.scrollTop < 28;
+    });
+    transcript.addEventListener('scroll', () => {
+      if (created.showingTranscript)
+        jump.hidden = transcript.scrollHeight - transcript.clientHeight - transcript.scrollTop < 30;
+    });
+
+    function viewport(): Bounds {
+      const visible = window.visualViewport;
+      return {
+        x: visible?.offsetLeft ?? 0,
+        y: visible?.offsetTop ?? 0,
+        width: visible?.width ?? innerWidth,
+        height: visible?.height ?? innerHeight,
+      };
+    }
+    function bounds(): Bounds {
+      const screen = viewport();
+      const size = created.prefs?.overlaySize;
+      const width = Math.min(
+        screen.width - 8,
+        size === 'compact' ? 300 : size === 'large' ? 520 : 380,
+      );
+      const height = Math.min(
+        screen.height - 8,
+        size === 'compact' ? 300 : size === 'large' ? 530 : 410,
+      );
+      return (
+        scope.shadowMindGeometry ?? {
+          x: screen.x + screen.width - width - 8,
+          y: screen.y + 8,
+          width,
+          height,
+        }
+      );
+    }
+    function clamp(box: Bounds): Bounds {
+      const screen = viewport();
+      const width = Math.min(Math.max(Math.min(screen.width, 255), box.width), screen.width);
+      const height = Math.min(Math.max(Math.min(screen.height, 180), box.height), screen.height);
+      return {
+        x: Math.max(screen.x, Math.min(screen.x + screen.width - width, box.x)),
+        y: Math.max(screen.y, Math.min(screen.y + screen.height - height, box.y)),
+        width,
+        height,
+      };
+    }
+    function fit() {
+      const box = clamp(bounds());
+      const screen = viewport();
+      for (const [key, value] of Object.entries({ width: box.width, left: box.x, top: box.y })) {
+        if (host.style.getPropertyValue(key) !== `${value}px`)
+          host.style.setProperty(key, `${value}px`, 'important');
+      }
+      const height = created.collapsed ? 'auto' : `${box.height}px`;
+      host.style.setProperty('height', height, 'important');
+      const maxHeight = `${screen.y + screen.height - box.y}px`;
+      host.style.setProperty('max-height', maxHeight, 'important');
+      section.style.maxHeight = maxHeight;
+    }
+    function adjust(control: HTMLButtonElement, mode: 'move' | 'resize') {
+      control.className = mode;
+      control.title = `${mode === 'move' ? 'Move' : 'Resize'} overlay with a pointer or arrow keys`;
+      function update(start: Bounds, dx: number, dy: number) {
+        maskPrevious(host);
+        scope.shadowMindGeometry = clamp(
+          mode === 'move'
+            ? { ...start, x: start.x + dx, y: start.y + dy }
+            : { ...start, width: start.width + dx, height: start.height + dy },
+        );
+        fit();
+      }
+      let pointer: { id: number; x: number; y: number; box: Bounds } | undefined;
+      control.addEventListener('pointerdown', (event) => {
+        if (event.button !== 0 || !event.isPrimary) return;
+        pointer = { id: event.pointerId, x: event.clientX, y: event.clientY, box: clamp(bounds()) };
+        control.setPointerCapture(event.pointerId);
+        control.focus({ preventScroll: true });
+        event.preventDefault();
+      });
+      control.addEventListener('pointermove', (event) => {
+        if (pointer?.id === event.pointerId)
+          update(pointer.box, event.clientX - pointer.x, event.clientY - pointer.y);
+      });
+      control.addEventListener('lostpointercapture', () => {
+        pointer = undefined;
+      });
+      control.addEventListener('keydown', (event) => {
+        const dx = event.key === 'ArrowLeft' ? -12 : event.key === 'ArrowRight' ? 12 : 0;
+        const dy = event.key === 'ArrowUp' ? -12 : event.key === 'ArrowDown' ? 12 : 0;
+        if (!dx && !dy) return;
+        event.preventDefault();
+        event.stopPropagation();
+        update(clamp(bounds()), dx, dy);
+      });
+    }
+
+    const observer = new MutationObserver(() => {
+      if (host.isConnected) return;
+      created.dispose();
+      delete scope.shadowMindPanel;
+      void chrome.runtime
+        .sendMessage({ target: 'meeting-overlay', action: 'close' })
+        .catch(() => {});
+    });
+    const created: Panel = {
+      host,
+      body,
+      transcript,
+      showingTranscript: false,
+      transcriptButton,
+      questionPreview,
+      section,
+      status,
+      feedback,
+      screenshot,
+      composer,
+      textarea,
+      send,
+      stop,
+      generate,
+      mode,
+      attach,
+      selected,
+      authorized,
+      attachments,
+      focus: 0,
+      request,
+      current: data,
+      analyze,
+      pause,
+      audio,
+      video,
+      jump,
+      prefs: data.appearance,
+      collapsed: false,
+      fit,
+      dispose: () => {
+        created.playback?.stop();
+        observer.disconnect();
+        window.removeEventListener('resize', fit);
+        window.visualViewport?.removeEventListener('resize', fit);
+        window.visualViewport?.removeEventListener('scroll', fit);
+      },
+    };
+    adjust(move, 'move');
+    adjust(resize, 'resize');
+    header.append(title, move, minimize, close, status);
+    nav.append(pause, audio, video, analyze, screenshot, mode, generate, stop);
+    footer.append(transcriptButton, jump, reset, resize);
+    section.append(header, nav, feedback, questionPreview, body, transcript, composer, footer);
+    root.append(style, section);
+    document.documentElement.append(host);
+    observer.observe(document.documentElement, { childList: true });
+    window.addEventListener('resize', fit);
+    window.visualViewport?.addEventListener('resize', fit);
+    window.visualViewport?.addEventListener('scroll', fit);
+    panel = created;
+    scope.shadowMindPanel = panel;
+  }
+  if (panel.prefs?.overlaySize !== data.appearance?.overlaySize) delete scope.shadowMindGeometry;
+  panel.prefs = data.appearance;
+  panel.section.dataset.theme = data.appearance?.theme ?? 'system';
+  panel.section.dataset.answerSize = data.appearance?.answerSize ?? 'medium';
+  if (!data.visible) maskPrevious(panel.host);
+  panel.host.style.setProperty('display', data.visible ? 'block' : 'none', 'important');
+  if (!data.visible) {
+    panel.playback?.stop();
+    panel.body.replaceChildren();
+    for (const element of panel.transcript.querySelectorAll('.transcript-row')) element.remove();
+    panel.feedback.textContent = '';
+    return true;
+  }
+  panel.fit();
+  panel.current = data;
+  const audioBlocked = data.audio || data.controls?.audio === 'authorization';
+  if (audioBlocked) panel.playback?.stop();
+  const paused = Boolean(data.controls?.paused);
+  panel.mode.value = data.controls?.answerPreferences?.mode ?? 'automatic';
+  panel.mode.disabled = paused;
+  panel.generate.hidden = panel.mode.value !== 'on-demand';
+  panel.generate.disabled = paused;
+  panel.stop.hidden = !data.live?.cards.some(({ status }) => status === 'streaming');
+  panel.send.disabled =
+    paused ||
+    !panel.authorized.checked ||
+    !(panel.textarea.value.trim() || data.askAttachments?.length || data.askSelection);
+  panel.attach.disabled = panel.selected.disabled = paused || !panel.authorized.checked;
+  const attachmentKey = JSON.stringify([
+    data.askSelection ?? false,
+    (data.askAttachments ?? []).map(({ id }) => id),
+  ]);
+  if (panel.attachments.dataset.items !== attachmentKey) {
+    panel.attachments.dataset.items = attachmentKey;
+    panel.attachments.replaceChildren();
+    for (const [index, item] of (data.askAttachments ?? []).entries()) {
+      const img = document.createElement('img');
+      img.src = item.thumbnail;
+      img.alt = `Screenshot attachment ${index + 1}`;
+      const itemView = document.createElement('span');
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.textContent = '×';
+      remove.setAttribute('aria-label', `Remove screenshot ${index + 1}`);
+      remove.addEventListener('click', () =>
+        panel!.request(remove, { type: 'remove-ask-attachment', id: item.id }),
+      );
+      itemView.append(img, remove);
+      panel.attachments.append(itemView);
+    }
+    if (data.askSelection) {
+      const clear = document.createElement('button');
+      clear.type = 'button';
+      clear.textContent = 'Remove selection';
+      clear.addEventListener('click', () => panel!.request(clear, 'clear-selection'));
+      panel.attachments.append('Selected text attached ', clear);
+    }
+  }
+  if (data.askFocus && data.askFocus !== panel.focus) {
+    panel.focus = data.askFocus;
+    if (!panel.collapsed) {
+      panel.composer.open = true;
+      panel.textarea.focus({ preventScroll: true });
+    }
+  }
+  const conversation = data.live?.conversation;
+  const candidate = panel.mode.value === 'on-demand' ? conversation?.candidate?.text : undefined;
+  panel.questionPreview.textContent = candidate ? `Latest question · ${candidate}` : '';
+  panel.questionPreview.hidden = panel.collapsed || !candidate;
+  const transcriptEntries = conversation?.entries ?? [];
+  const transcript = panel.transcript;
+  const atEnd = transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight < 32;
+  const rows = new Map(
+    [...transcript.querySelectorAll<HTMLElement>('.transcript-row')].map((row) => [
+      row.dataset.id,
+      row,
+    ]),
+  );
+  const current = new Set(transcriptEntries.map(({ id }) => id));
+  for (const [id, row] of rows) if (!id || !current.has(id)) row.remove();
+  const copyTranscript = transcript.querySelector('button');
+  if (copyTranscript) copyTranscript.hidden = !transcriptEntries.some(({ final }) => final);
+  for (const [index, entry] of transcriptEntries.entries()) {
+    const row = rows.get(entry.id) ?? document.createElement('div');
+    if (!row.parentElement) {
+      row.className = 'transcript-row';
+      row.dataset.id = entry.id;
+      row.append(document.createElement('small'), document.createElement('p'));
+    }
+    const reading = new Date(entry.timestamp).toLocaleTimeString([], {
+      hour: 'numeric',
+      minute: '2-digit',
+      second: '2-digit',
+    });
+    const source =
+      entry.source === 'caption'
+        ? 'Meeting captions'
+        : entry.source === 'voice'
+          ? 'Voice question'
+          : 'Tab audio';
+    const metadata = [
+      reading,
+      source,
+      entry.speaker === 'you' ? 'You' : 'Unknown speaker',
+      entry.question ? 'Question' : '',
+      entry.final ? '' : 'Interim',
+    ]
+      .filter(Boolean)
+      .join(' · ');
+    if (row.firstElementChild!.textContent !== metadata)
+      row.firstElementChild!.textContent = metadata;
+    const content = row.lastElementChild as HTMLElement;
+    if (content.textContent !== entry.text) content.textContent = entry.text;
+    content.dir = 'auto';
+    content.style.fontStyle = entry.final ? 'normal' : 'italic';
+    if (transcript.children[index + 1] !== row)
+      transcript.insertBefore(row, transcript.children[index + 1] ?? null);
+  }
+  if (atEnd && panel.showingTranscript) transcript.scrollTop = transcript.scrollHeight;
+  const status = [
+    ...(panel.showingTranscript && conversation?.transcription === 'transcribing'
+      ? ['Transcribing…']
+      : panel.showingTranscript && conversation?.transcription === 'unavailable'
+        ? ['Transcription unavailable']
+        : conversation?.waiting
+          ? ['Waiting for question completion…']
+          : []),
+    ...(paused ? ['Paused'] : data.audio || data.vision ? ['Capture active'] : ['Connected']),
+    ...(data.controls?.knowledgeProfile
+      ? [`Context profile · ${data.controls.knowledgeProfile.name}`]
+      : []),
+    ...(data.capturing
+      ? ['Processing screenshot']
+      : data.analyzing
+        ? ['Analyzing input…']
+        : data.notice
+          ? [data.notice]
+          : []),
+  ].join(' · ');
+  if (panel.status.textContent !== status) panel.status.textContent = status;
+  panel.pause.textContent = paused ? 'Resume' : 'Pause';
+  panel.pause.dataset.action = paused ? 'resume' : 'pause';
+  for (const { button, label, active, state } of [
+    { button: panel.audio, label: 'Audio', active: data.audio, state: data.controls?.audio },
+    { button: panel.video, label: 'Video', active: data.vision, state: data.controls?.vision },
+  ]) {
+    button.disabled = paused;
+    const pending = state === 'authorization';
+    button.textContent = `${label} · ${active ? 'On' : pending ? 'Authorize' : 'Off'}`;
+    button.dataset.pending = String(pending);
+    button.setAttribute('aria-pressed', String(active));
+  }
+  panel.screenshot.disabled = !data.vision || data.capturing;
+  panel.analyze.disabled = paused || Boolean(data.analyzing);
+  panel.analyze.title = data.shortcut ?? '';
+
+  function appendMarkdown(parent: HTMLElement, nodes: AnswerNode[]) {
+    for (const node of nodes) {
+      if (typeof node === 'string') {
+        parent.append(document.createTextNode(node));
+        continue;
+      }
+      const element = document.createElement(node.tag);
+      if (node.className) element.className = node.className;
+      if (element instanceof HTMLAnchorElement && node.href) {
+        element.href = node.href;
+        element.rel = 'noopener noreferrer';
+        element.target = '_blank';
+      }
+      if (element.tagName === 'PRE') element.tabIndex = 0;
+      appendMarkdown(element, node.children);
+      parent.append(element);
+    }
+  }
+  const cards = [...(data.live?.cards ?? [])].reverse();
+  const following = panel.body.scrollHeight - panel.body.clientHeight - panel.body.scrollTop < 28;
+  const shown = new Set(cards.map(({ id }) => id));
+  const entries = new Map<string, HTMLElement>();
+  for (const child of Array.from(panel.body.children) as HTMLElement[]) {
+    const id = child.dataset.card;
+    if (id && shown.has(id)) entries.set(id, child);
+    else {
+      if (panel.playback?.id === id) panel.playback?.stop();
+      child.remove();
+    }
+  }
+  for (const [index, card] of cards.entries()) {
+    const article = entries.get(card.id) ?? document.createElement('article');
+    if (!entries.has(card.id)) {
+      article.dataset.card = card.id;
+      const meta = document.createElement('p');
+      meta.className = 'meta';
+      const answer = document.createElement('div');
+      answer.className = 'markdown';
+      article.append(document.createElement('h2'), meta, answer);
+    }
+    const [question, meta, answer] = Array.from(article.children) as HTMLElement[];
+    if (question!.textContent !== card.question) question!.textContent = card.question;
+    const metadata = [
+      new Date(card.createdAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }),
+      card.source ? (data.sourceLabels?.[card.source] ?? '') : '',
+      card.attachmentCount && card.attachmentCount > 1 ? `${card.attachmentCount} attachments` : '',
+      card.documentCount ? `${card.documentCount} documents` : '',
+      card.parentId ? 'Answer variant' : '',
+      card.knowledgeProfile ? `Context profile · ${card.knowledgeProfile.name}` : '',
+      card.knowledgeUnavailable ? 'Knowledge library unavailable' : '',
+      card.knowledgeContextChanged ? 'Profile or source excerpts changed' : '',
+      card.status === 'streaming'
+        ? 'Generating…'
+        : card.status === 'failed'
+          ? 'Answer unavailable'
+          : card.status === 'cancelled'
+            ? 'Answer interrupted'
+            : '',
+    ]
+      .filter(Boolean)
+      .join(' · ');
+    if (meta!.textContent !== metadata) meta!.textContent = metadata;
+    if (answer!.dataset.text !== card.text) {
+      answer!.replaceChildren();
+      const formatted = data.formattedAnswers?.[card.id];
+      if (formatted) appendMarkdown(answer!, formatted);
+      else answer!.textContent = card.text;
+      answer!.dataset.text = card.text;
+    }
+    const sources = card.knowledgeSources ?? [];
+    if (sources.length && !article.querySelector('.answer-sources')) {
+      const details = document.createElement('details');
+      details.className = 'answer-sources';
+      const label = document.createElement('summary');
+      label.textContent = `Sources (${sources.length})`;
+      const list = document.createElement('ol');
+      for (const source of sources) {
+        const row = document.createElement('li');
+        const name = document.createElement('strong');
+        name.textContent = `${source.id} · ${source.name} · ${source.section}`;
+        const excerpt = document.createElement('p');
+        excerpt.dir = 'auto';
+        excerpt.textContent = source.excerpt;
+        row.append(name, excerpt);
+        list.append(row);
+      }
+      details.append(label, list);
+      article.append(details);
+    } else if (!sources.length) article.querySelector('.answer-sources')?.remove();
+    if (card.status === 'completed' && !article.querySelector('.answer-actions')) {
+      const actions = document.createElement('details');
+      actions.className = 'answer-actions';
+      const label = document.createElement('summary');
+      label.textContent = 'Answer actions';
+      actions.append(label);
+      const copy = document.createElement('button');
+      copy.type = 'button';
+      copy.textContent = 'Copy';
+      copy.addEventListener('click', () => {
+        void navigator.clipboard.writeText(card.text).then(
+          () => {
+            panel!.feedback.textContent = 'Copied.';
+          },
+          () => {
+            panel!.feedback.textContent = 'Could not copy this answer.';
+          },
+        );
+      });
+      actions.append(copy);
+      if (typeof speechSynthesis !== 'undefined' && card.text.trim()) {
+        const play = document.createElement('button');
+        const pauseVoice = document.createElement('button');
+        const stopVoice = document.createElement('button');
+        const voiceStatus = document.createElement('span');
+        play.type = pauseVoice.type = stopVoice.type = 'button';
+        play.textContent = 'Play answer';
+        play.className = 'play-answer';
+        pauseVoice.textContent = 'Pause playback';
+        stopVoice.textContent = 'Stop playback';
+        pauseVoice.hidden = stopVoice.hidden = true;
+        voiceStatus.setAttribute('role', 'status');
+        const current = panel;
+        play.addEventListener('click', () => {
+          if (current.current.audio || current.current.controls?.audio === 'authorization') return;
+          const voices = speechSynthesis.getVoices().filter(({ localService }) => localService);
+          const voice =
+            voices.find(({ lang }) => lang === document.documentElement.lang) ?? voices[0];
+          if (!voice) {
+            voiceStatus.textContent = 'No local speech voice is available.';
+            return;
+          }
+          current.playback?.stop();
+          const utterance = new SpeechSynthesisUtterance(card.text);
+          utterance.voice = voice;
+          utterance.lang = voice.lang;
+          const done = (message: string) => {
+            if (current.playback?.stop !== stop) return;
+            delete current.playback;
+            pauseVoice.hidden = stopVoice.hidden = true;
+            play.textContent = 'Play answer';
+            voiceStatus.textContent = message;
+          };
+          const stop = () => {
+            done('Playback stopped.');
+            speechSynthesis.cancel();
+          };
+          utterance.onend = () => done('Playback complete.');
+          utterance.onerror = () => done('Playback is unavailable.');
+          current.playback = { id: card.id, stop };
+          pauseVoice.textContent = 'Pause playback';
+          pauseVoice.hidden = stopVoice.hidden = false;
+          play.textContent = 'Replay answer';
+          voiceStatus.textContent = 'Playing answer.';
+          speechSynthesis.speak(utterance);
+        });
+        pauseVoice.addEventListener('click', () => {
+          if (current.playback?.id !== card.id) return;
+          if (speechSynthesis.paused) {
+            speechSynthesis.resume();
+            pauseVoice.textContent = 'Pause playback';
+            voiceStatus.textContent = 'Playing answer.';
+          } else {
+            speechSynthesis.pause();
+            pauseVoice.textContent = 'Resume playback';
+            voiceStatus.textContent = 'Playback paused.';
+          }
+        });
+        stopVoice.addEventListener('click', () => {
+          if (current.playback?.id === card.id) current.playback.stop();
+        });
+        actions.append(play, pauseVoice, stopVoice, voiceStatus);
+      }
+      for (const [operation, label] of [
+        ['regenerate', 'Regenerate'],
+        ['shorten', 'Shorten'],
+        ['expand', 'Expand'],
+        ['simplify', 'Simplify'],
+        ['explain', 'Explain further'],
+      ]) {
+        const control = document.createElement('button');
+        control.type = 'button';
+        control.textContent = label!;
+        control.addEventListener('click', () =>
+          panel!.request(control, {
+            type: 'refine',
+            answerId: card.id,
+            operation,
+            authorizedUse: true,
+          }),
+        );
+        actions.append(control);
+      }
+      article.append(actions);
+    }
+    const play = article.querySelector<HTMLButtonElement>('.play-answer');
+    if (play) {
+      play.disabled = audioBlocked;
+      play.title = audioBlocked ? 'Turn session audio off before playing answers.' : '';
+    }
+    if (panel.body.children[index] !== article)
+      panel.body.insertBefore(article, panel.body.children[index] ?? null);
+  }
+  if (!cards.length) {
+    const empty = document.createElement('small');
+    empty.textContent = 'Waiting for a question.';
+    panel.body.replaceChildren(empty);
+  }
+  if (following) panel.body.scrollTop = panel.body.scrollHeight;
+  return true;
+}
+
+export function meetingOverlayMask() {
+  type Bounds = { x: number; y: number; width: number; height: number };
+  const scope = globalThis as typeof globalThis & {
+    shadowMindPanel?: { host: HTMLElement };
+    shadowMindMaskUntil?: number;
+    shadowMindLastRect?: Bounds;
+  };
+  const host = scope.shadowMindPanel?.host;
+  const current = host?.style.display === 'block' ? host.getBoundingClientRect() : undefined;
+  const previous =
+    (scope.shadowMindMaskUntil ?? 0) >= performance.now() ? scope.shadowMindLastRect : undefined;
+  const box = current ?? previous;
+  if (!box || !innerWidth || !innerHeight) return null;
+  const earlier = previous ?? box;
+  const x = Math.max(0, Math.min(box.x, earlier.x) - 2);
+  const y = Math.max(0, Math.min(box.y, earlier.y) - 2);
+  const right = Math.min(innerWidth, Math.max(box.x + box.width, earlier.x + earlier.width) + 2);
+  const bottom = Math.min(
+    innerHeight,
+    Math.max(box.y + box.height, earlier.y + earlier.height) + 2,
+  );
+  if (right <= x || bottom <= y) return null;
+  return {
+    x: x / innerWidth,
+    y: y / innerHeight,
+    width: (right - x) / innerWidth,
+    height: (bottom - y) / innerHeight,
+  };
+}

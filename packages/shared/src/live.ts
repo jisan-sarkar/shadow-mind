@@ -1,6 +1,12 @@
 import { providerIssueSchema } from './provider-issues.js';
+import {
+  applyConversationDelta,
+  conversationDeltaSchema,
+  conversationSchema,
+} from './conversation.js';
 import { z } from 'zod';
 import { idSchema, sequenceSchema, timestampSchema } from './schemas.js';
+import { knowledgeSourceSchema, profileReferenceSchema } from './knowledge.js';
 
 export const maxLiveQuestionChars = 600;
 export const maxLiveCards = 100;
@@ -13,6 +19,11 @@ export const liveQuestionKindSchema = z.enum([
   'math',
   'diagram',
   'multiple-choice',
+  'system-design',
+  'behavioral',
+  'follow-up',
+  'document',
+  'visual-analysis',
 ]);
 export const liveVisualDetailsSchema = z.strictObject({
   code: z.string().min(1).max(1200).optional(),
@@ -66,11 +77,41 @@ export const liveCardSchema = z.strictObject({
   text: z.string().max(2200),
   status: z.enum(['streaming', 'completed', 'cancelled', 'failed']),
   createdAt: timestampSchema,
-  source: z.enum(['speech', 'vision', 'combined']).optional(),
+  source: z
+    .enum([
+      'speech',
+      'vision',
+      'combined',
+      'screenshot',
+      'screenshots',
+      'selection',
+      'ask',
+      'on-demand',
+    ])
+    .optional(),
+  attachmentCount: z.number().int().min(1).max(3).optional(),
+  parentId: idSchema.optional(),
+  documentCount: z.number().int().min(1).max(2).optional(),
+  knowledgeProfile: profileReferenceSchema.optional(),
+  knowledgeSources: z.array(knowledgeSourceSchema).max(4).optional(),
+  knowledgeUnavailable: z.literal(true).optional(),
+  knowledgeContextChanged: z.literal(true).optional(),
+  classification: liveQuestionKindSchema.optional(),
 });
+export const liveSourceLabels = {
+  speech: 'Audio',
+  vision: 'Video',
+  combined: 'Audio and video',
+  screenshot: 'Screenshot',
+  screenshots: 'Multiple Images',
+  selection: 'Selected Text',
+  ask: 'Ask AI',
+  'on-demand': 'On-demand',
+} as const;
 export const liveNoticeSchema = z.enum([
   'provider',
   'rate-limit',
+  'usage-limit',
   'busy',
   'unreadable',
   'incomplete',
@@ -83,6 +124,7 @@ export const liveSnapshotSchema = z.strictObject({
   notice: liveNoticeSchema.nullable(),
   providerIssue: providerIssueSchema.optional(),
   historyTrimmed: z.literal(true).optional(),
+  conversation: conversationSchema.optional(),
   cards: z.array(liveCardSchema).max(maxLiveCards),
 });
 export type LiveSnapshot = z.infer<typeof liveSnapshotSchema>;
@@ -95,6 +137,7 @@ export const liveDeltaSchema = z.strictObject({
   notice: liveNoticeSchema.nullable(),
   providerIssue: providerIssueSchema.optional(),
   historyTrimmed: z.literal(true).optional(),
+  conversation: conversationDeltaSchema.optional(),
   cards: z.array(liveCardSchema).max(maxLiveCards),
   order: z.array(idSchema).max(maxLiveCards).optional(),
 });
@@ -110,6 +153,10 @@ export function applyLiveDelta(live: LiveSnapshot, delta: LiveDelta): LiveSnapsh
   const cards = order.map((id) => cardsById.get(id));
   if (new Set(order).size !== order.length || cards.some((card) => card === undefined))
     return undefined;
+  const conversation = delta.conversation
+    ? applyConversationDelta(live.conversation, delta.conversation)
+    : live.conversation;
+  if (delta.conversation && !conversation) return undefined;
   return {
     revision: delta.revision,
     armed: delta.armed,
@@ -118,5 +165,6 @@ export function applyLiveDelta(live: LiveSnapshot, delta: LiveDelta): LiveSnapsh
     cards: cards as LiveSnapshot['cards'],
     ...(delta.capabilities && { capabilities: delta.capabilities }),
     ...(delta.historyTrimmed && { historyTrimmed: true }),
+    ...(conversation && { conversation }),
   };
 }

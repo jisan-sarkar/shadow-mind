@@ -1,19 +1,22 @@
-import { providerIssueMessage } from '@shadow-mind/shared';
+import { liveSourceLabels, providerIssueMessage } from '@shadow-mind/shared';
 import { RealtimeRequestError } from '../../lib/realtime-error';
 import { SessionManager } from '../../session/session-manager';
+import type { AnswerNode } from '@shadow-mind/shared/answer-markdown';
 import type { WorkerCommand, Reply } from '../../lib/messaging';
 
 // Explicit integration flag; default off while backend rejects media events.
 const enabled = import.meta.env.VITE_ENABLE_MEDIA === 'true';
 const updates = new BroadcastChannel('shadow-mind-session');
+const answers = new BroadcastChannel('shadow-mind-answers');
 let badgeKey = '';
+let overlayAnswers = new Map<string, { text: string; nodes: AnswerNode[] }>();
 let indicator: Promise<boolean> = Promise.resolve(true);
 const manager = new SessionManager(
   enabled,
   (status) => {
     updates.postMessage(status);
-    const active = status.capture === 'active';
-    const key = `${active}:${status.visionGrant ?? ''}`;
+    const active = status.capture === 'active' || Boolean(status.visionGrant);
+    const key = `${active}:${status.visionGrant ?? ''}:${status.takingScreenshot ?? false}`;
     if (badgeKey === key) return indicator;
     badgeKey = key;
     indicator = chrome.runtime
@@ -21,6 +24,7 @@ const manager = new SessionManager(
         target: 'worker-status',
         capture: status.capture,
         visionGrant: status.visionGrant,
+        takingScreenshot: status.takingScreenshot,
       })
       .then((shown) => shown === true)
       .catch(() => false);
@@ -41,6 +45,46 @@ const manager = new SessionManager(
     const reply = await chrome.runtime.sendMessage({ target: 'confirm-meeting', ...meeting });
     return reply?.ok === true;
   },
+  {
+    render: async (meeting, data) => {
+      const nextAnswers = new Map<string, { text: string; nodes: AnswerNode[] }>();
+      if (data?.visible && data.live?.cards.length) {
+        const { answerMarkdown } = await import('@shadow-mind/shared/answer-markdown');
+        for (const { id, text } of data.live.cards) {
+          const cached = overlayAnswers.get(id);
+          nextAnswers.set(
+            id,
+            cached?.text === text ? cached : { text, nodes: answerMarkdown(text) },
+          );
+        }
+      }
+      overlayAnswers = nextAnswers;
+      const formatted = data?.visible
+        ? {
+            ...data,
+            sourceLabels: liveSourceLabels,
+            formattedAnswers: Object.fromEntries(
+              [...nextAnswers].map(([id, { nodes }]) => [id, nodes]),
+            ),
+          }
+        : data && { ...data, live: null };
+      return (
+        (await chrome.runtime.sendMessage({
+          target: 'render-overlay',
+          meeting,
+          data: formatted,
+        })) === true
+      );
+    },
+    openCompanion: async (code) =>
+      (await chrome.runtime.sendMessage({ target: 'open-live-companion', code })) === true,
+    mask: async (meeting) => {
+      const reply = await chrome.runtime.sendMessage({ target: 'overlay-mask', meeting });
+      if (!reply?.ok) throw new Error('Meeting changed');
+      return reply.mask;
+    },
+  },
+  (snapshot) => answers.postMessage(snapshot),
 );
 chrome.runtime.onMessage.addListener((message, sender, respond: (reply: Reply) => void) => {
   if (
@@ -55,7 +99,23 @@ chrome.runtime.onMessage.addListener((message, sender, respond: (reply: Reply) =
     !command ||
     ![
       'status',
+      'ask',
+      'ask-shortcut',
+      'ask-draft',
+      'ask-focus',
+      'clear-selection',
+      'feed',
+      'allow-analysis',
+      'analysis-notice',
+      'resume-prompt',
+      'analysis-image',
+      'analysis-selection',
+      'attachment-preview',
+      'attachment-remove',
+      'attachment-submit',
+      'toggle-overlay',
       'create',
+      'knowledge-profile',
       'prepare-capture',
       'start',
       'frame',
@@ -63,34 +123,80 @@ chrome.runtime.onMessage.addListener((message, sender, respond: (reply: Reply) =
       'start-captions',
       'pause',
       'end',
-      'reconnect',
+      'validate',
       'renew',
       'tab-gone',
       'vision',
       'submit-image',
       'profile',
+      'control',
+      'open-companion',
+      'overlay-ready',
+      'refresh-overlay',
+      'overlay-action',
+      'capture-answer',
+      'prepare-live',
+      'start-live',
+      'cancel-live',
     ].includes(command.type)
   )
     return false;
-  void manager.execute(command).then(
-    (status) => respond({ ok: true, status }),
+  const ask =
+    command.type === 'ask'
+      ? manager.ask(command.action, command.meeting)
+      : command.type === 'ask-shortcut'
+        ? manager.askShortcut(command.operation)
+        : undefined;
+  const task =
+    ask?.then((result) => ({ status: manager.status, ...result })) ??
+    manager.execute(command).then((status) => ({ status }));
+  void task.then(
+    async ({ status, ...result }) => {
+      const inputs = command.type === 'prepare-live' ? manager.preparedInputs : undefined;
+      const preview =
+        command.type === 'attachment-preview'
+          ? await manager.attachmentPreview(command.id).catch(() => undefined)
+          : undefined;
+      respond({
+        ok: true,
+        ...result,
+        ...(preview && { preview }),
+        status,
+        ...(inputs && { inputs }),
+        ...(command.type === 'feed' && { live: manager.feed }),
+      });
+    },
     (error: unknown) =>
       respond({
         ok: false,
         ...(error instanceof RealtimeRequestError && error.providerIssue
           ? {
-              message: providerIssueMessage[error.providerIssue],
+              message:
+                (command.type === 'analysis-image' || command.type === 'attachment-submit') &&
+                (error.providerIssue === 'disabled-capability' ||
+                  error.providerIssue === 'model-unavailable')
+                  ? 'Screenshot analysis requires a vision-capable model. Check AI Configuration in Settings.'
+                  : providerIssueMessage[error.providerIssue],
               providerIssue: error.providerIssue,
             }
           : {
               message:
                 error instanceof Error &&
-                [
-                  'Vision is busy. Wait briefly and try again.',
-                  'Vision could not start. Check the session connection and try again.',
-                  'Vision is busy. Wait briefly and share the image again.',
-                  'Vision could not accept the screenshot. Check the tab and try again.',
-                ].includes(error.message)
+                ([
+                  'ask',
+                  'ask-shortcut',
+                  'analysis-image',
+                  'analysis-selection',
+                  'attachment-submit',
+                  'attachment-remove',
+                  'allow-analysis',
+                ].includes(command.type) ||
+                  [
+                    'Vision is busy. Wait briefly and try again.',
+                    'Vision could not start. Check the session connection and try again.',
+                    'Vision is busy. Wait briefly and share the image again.',
+                    'Vision could not accept the screenshot. Check the tab and try again.',
+                  ].includes(error.message))
                   ? error.message
                   : 'Could not start the action. Check the connection and permissions before trying again.',
             }),
@@ -101,4 +207,5 @@ chrome.runtime.onMessage.addListener((message, sender, respond: (reply: Reply) =
 window.addEventListener('pagehide', () => {
   manager.dispose();
   updates.close();
+  answers.close();
 });

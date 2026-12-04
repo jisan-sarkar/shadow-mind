@@ -1,8 +1,16 @@
 import { defineConfig } from '@playwright/test';
 
-const serverPort = 3010;
-const viewerPort = 5180;
+const serverPort = Number(process.env.SHADOW_MIND_E2E_SERVER_PORT ?? 3010);
+const viewerPort = Number(process.env.SHADOW_MIND_E2E_VIEWER_PORT ?? 5180);
+if (
+  [serverPort, viewerPort].some((port) => !Number.isInteger(port) || port < 1 || port > 65535) ||
+  serverPort === viewerPort
+)
+  throw new Error('Use distinct valid ports for the E2E server and companion.');
 const viewerOrigin = `http://127.0.0.1:${viewerPort}`;
+const browser = process.env.SHADOW_MIND_TEST_BROWSER ?? 'chromium';
+if (browser !== 'chromium' && browser !== 'firefox' && browser !== 'webkit')
+  throw new Error('Use chromium, firefox, or webkit for SHADOW_MIND_TEST_BROWSER.');
 
 export default defineConfig({
   testDir: './tests/e2e',
@@ -33,7 +41,8 @@ export default defineConfig({
     },
   ],
   use: {
-    browserName: 'chromium',
+    browserName: browser,
+    ...(browser === 'chromium' && { channel: 'chromium' }),
     baseURL: viewerOrigin,
     trace: 'off',
     screenshot: 'off',

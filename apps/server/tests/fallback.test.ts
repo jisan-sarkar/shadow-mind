@@ -4,15 +4,16 @@ import { languageFallback, speechFallback } from '../src/providers/fallback.js';
 
 const request = { system: 'Synthetic instruction', text: 'Synthetic question' };
 
-it('uses a secondary speech provider after a transient primary failure', async () => {
+it('preserves the language hint when falling back after a transient speech failure', async () => {
   const primary = { transcribe: vi.fn().mockRejectedValue(new AppError('RATE_LIMITED')) };
   const secondary = { transcribe: vi.fn().mockResolvedValue('Synthetic result') };
   const provider = speechFallback(primary, secondary, 1000);
   const wav = new Uint8Array(4);
-  await expect(provider.transcribe(wav, new AbortController().signal)).resolves.toBe(
+  await expect(provider.transcribe(wav, new AbortController().signal, 'bn')).resolves.toBe(
     'Synthetic result',
   );
-  expect(secondary.transcribe).toHaveBeenCalledWith(wav, expect.any(AbortSignal));
+  expect(primary.transcribe).toHaveBeenCalledWith(wav, expect.any(AbortSignal), 'bn');
+  expect(secondary.transcribe).toHaveBeenCalledWith(wav, expect.any(AbortSignal), 'bn');
 });
 
 it.each([false, true])(

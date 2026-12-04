@@ -33,6 +33,11 @@ export const pairSessionRequestSchema = z.strictObject({
   pairingCode: pairingCodeSchema,
 });
 
+export const handoffRequestSchema = z.strictObject({
+  version: z.literal(PROTOCOL_VERSION),
+  code: tokenSchema,
+});
+
 export const viewerSessionResponseSchema = z.strictObject({
   sessionId: idSchema,
   role: z.literal('viewer'),

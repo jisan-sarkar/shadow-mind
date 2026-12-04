@@ -11,12 +11,24 @@ async function trackViewerSocket(page: Page) {
         if (new URL(url, location.href).pathname === '/ws') {
           const viewer = window as Window & {
             liveViewerSocket?: WebSocket;
-            dropLiveRevision?: boolean;
+            nextLiveDelta?: 'drop' | 'reorder';
+            reorderedLiveDeltas?: number;
           };
           viewer.liveViewerSocket = this;
+          let held: string | undefined;
           this.addEventListener('message', (event) => {
-            if (viewer.dropLiveRevision && JSON.parse(String(event.data)).type === 'live.delta') {
-              viewer.dropLiveRevision = false;
+            const data = String(event.data);
+            if (JSON.parse(data).type !== 'live.delta') return;
+            if (held !== undefined) {
+              const older = held;
+              held = undefined;
+              viewer.reorderedLiveDeltas = (viewer.reorderedLiveDeltas ?? 0) + 1;
+              queueMicrotask(() =>
+                this.dispatchEvent(new MessageEvent('message', { data: older })),
+              );
+            } else if (viewer.nextLiveDelta) {
+              if (viewer.nextLiveDelta === 'reorder') held = data;
+              delete viewer.nextLiveDelta;
               event.stopImmediatePropagation();
             }
           });
@@ -30,6 +42,74 @@ async function closeViewerSocket(page: Page) {
     (window as Window & { liveViewerSocket?: WebSocket }).liveViewerSocket?.close(),
   );
 }
+
+test('switches live views mid-answer and syncs independent input controls on a narrow companion', async ({
+  page,
+  request,
+  context,
+}) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  const seed = await request.post('/api/test/live-session');
+  const issued = await seed.json();
+  const capture = await context.newPage();
+  await openCapture(capture, issued.token);
+  await page.goto('/live');
+  await pairViewer(page, issued.pairingCode);
+  expect(await sendCapture(capture, { type: 'live.overlay', ready: true })).toMatchObject({
+    type: 'live.snapshot',
+  });
+  await sendCapture(capture, { type: 'live.enable', authorizedUse: true });
+  const activation = crypto.randomUUID();
+  expect(
+    await sendCapture(capture, {
+      type: 'capture.state',
+      source: 'captions',
+      state: 'active',
+      authorizedUse: true,
+      activation,
+    }),
+  ).toMatchObject({ type: 'ack' });
+  const question = 'What happens during a view handoff?';
+  await sendCapture(capture, {
+    type: 'input.caption',
+    utteranceId: crypto.randomUUID(),
+    activation,
+    text: question,
+    final: true,
+    automatic: true,
+  });
+  const article = page.getByRole('article', { name: question });
+  await expect(article).toContainText('Preparing answer');
+  const cardId = await article.locator('..').getAttribute('data-answer-id');
+  await page.getByLabel('Answer view').selectOption('overlay');
+  await expect(page.getByText('Live answers are displayed in the In-Tab Overlay.')).toBeVisible();
+  await expect(article).toHaveCount(0);
+  await page.getByLabel('Answer view').selectOption('companion');
+  await expect(article).toBeVisible();
+  await expect(article.locator('..')).toHaveAttribute('data-answer-id', cardId!);
+  await expect(article).toContainText('Give a concrete example.');
+  await expect(article).not.toContainText('Answer interrupted');
+
+  await page.getByRole('button', { name: 'Video · off' }).click();
+  await expect(page.getByRole('button', { name: 'Video · Authorize in extension' })).toBeVisible();
+  await sendCapture(capture, { type: 'live.controls', action: { type: 'audio', enabled: false } });
+  await page.getByRole('button', { name: 'Audio · off' }).click();
+  await expect(page.getByRole('button', { name: 'Audio · Authorize in extension' })).toBeVisible();
+  await sendCapture(capture, { type: 'live.controls', action: { type: 'vision', enabled: false } });
+  await expect(page.getByRole('button', { name: 'Video · off' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Audio · Authorize in extension' })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  await page.getByText('Session options', { exact: true }).click();
+  await page.getByText('Appearance', { exact: true }).click();
+  await page.getByLabel('Theme').selectOption('dark');
+  await page.getByLabel('Answer font size').selectOption('large');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await expect(page.locator('html')).toHaveAttribute('data-answer-size', 'large');
+  await endViewer(page);
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-answer-size', 'large');
+  await capture.close();
+});
 
 test('a paired live viewer receives one answer, pauses, and reconnects automatically', async ({
   page,
@@ -58,7 +138,7 @@ test('a paired live viewer receives one answer, pauses, and reconnects automatic
   await page.goto('/');
   await pairViewer(page, issued.pairingCode);
   await expect(page.getByText('Connected', { exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Disconnect' })).toBeInViewport();
+  await expect(page.getByRole('button', { name: 'End Session' })).toBeInViewport();
   expect(await caption('What is a cache?')).toMatchObject({
     type: 'error',
     error: { code: 'INVALID_STATE' },
@@ -75,9 +155,9 @@ test('a paired live viewer receives one answer, pauses, and reconnects automatic
   ).toMatchObject({ type: 'ack' });
   await expect(page.getByText('Capture active', { exact: true })).toBeVisible();
   expect(await caption('Good afternoon, everyone.')).toMatchObject({ type: 'ack' });
-  await expect(page.getByRole('heading', { name: 'Waiting for a question' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'No answers yet' })).toBeVisible();
   await page.evaluate(() => {
-    (window as Window & { dropLiveRevision?: boolean }).dropLiveRevision = true;
+    (window as Window & { nextLiveDelta?: 'drop' }).nextLiveDelta = 'drop';
   });
   expect(await caption('What is a cache?')).toMatchObject({ type: 'ack' });
   await expect(page.getByRole('heading', { name: 'What is a cache?' })).toBeVisible();
@@ -90,8 +170,16 @@ test('a paired live viewer receives one answer, pauses, and reconnects automatic
   await expect(page.getByText(/A request limit was reached/)).toBeVisible();
   expect(await caption('What is a cache?')).toMatchObject({ type: 'ack' });
   await expect(page.getByRole('heading', { name: 'What is a cache?' })).toHaveCount(1);
+  await page.evaluate(() => {
+    (window as Window & { nextLiveDelta?: 'reorder' }).nextLiveDelta = 'reorder';
+  });
   expect(await caption('What is a slow request?')).toMatchObject({ type: 'ack' });
   await expect(page.getByRole('heading', { name: 'What is a slow request?' })).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => (window as Window & { reorderedLiveDeltas?: number }).reorderedLiveDeltas,
+    ),
+  ).toBe(1);
   await expect(page.getByText('Preparing answer', { exact: true })).toBeVisible();
   expect(await sendCapture(capture, { type: 'capture.state', state: 'paused' })).toMatchObject({
     type: 'ack',
@@ -141,7 +229,7 @@ test('a paired live viewer receives one answer, pauses, and reconnects automatic
   await expect(page.getByRole('heading', { name: 'What is a cache?' })).toHaveCount(0);
   const next = await createCapture(request);
   await pairViewer(page, next.pairingCode);
-  await expect(page.getByRole('heading', { name: 'Waiting for a question' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'No answers yet' })).toBeVisible();
   await expect(page.getByRole('article')).toHaveCount(0);
   await endViewer(page);
 });
@@ -283,9 +371,13 @@ test('keeps the reading position through streaming and resize with wide Markdown
         element.getBoundingClientRect().top - element.closest('.feed')!.getBoundingClientRect().top,
     );
   const before = await offset();
+  // Browser engines round scroll offsets differently as text reflows across viewports.
+  const positionTolerance = 3;
   await submit(questions[3]!);
-  await expect.poll(async () => Math.abs((await offset()) - before)).toBeLessThanOrEqual(2);
-  await expect(page.locator('.answer-heading h2')).toHaveText([...questions].reverse());
+  await expect
+    .poll(async () => Math.abs((await offset()) - before))
+    .toBeLessThanOrEqual(positionTolerance);
+  await expect(page.locator('.answer-heading h2')).toHaveText(questions);
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
   await expect
     .poll(() => feed.evaluate((element) => element.scrollWidth - element.clientWidth))
@@ -293,19 +385,40 @@ test('keeps the reading position through streaming and resize with wide Markdown
   await expect
     .poll(() => row.locator('pre').evaluate((element) => element.scrollWidth - element.clientWidth))
     .toBeGreaterThan(0);
-  await expect(page.getByRole('button', { name: 'Disconnect' })).toBeInViewport();
+  await expect(page.getByRole('button', { name: 'End Session' })).toBeInViewport();
 
-  await page.setViewportSize({ width: 820, height: 720 });
-  await expect.poll(async () => Math.abs((await offset()) - before)).toBeLessThanOrEqual(2);
+  for (const [width, height] of [
+    [568, 280],
+    [768, 520],
+    [1440, 550],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await expect
+      .poll(async () => Math.abs((await offset()) - before))
+      .toBeLessThanOrEqual(positionTolerance);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    await expect(page.getByRole('button', { name: 'End Session' })).toBeInViewport();
+  }
   await closeViewerSocket(page);
   await expect(page.getByText('Reconnecting', { exact: true })).toBeVisible();
-  await expect.poll(async () => Math.abs((await offset()) - before)).toBeLessThanOrEqual(2);
+  await expect
+    .poll(async () => Math.abs((await offset()) - before))
+    .toBeLessThanOrEqual(positionTolerance);
   await expect(page.getByText('Capture paused', { exact: true })).toBeVisible();
-  await expect.poll(async () => Math.abs((await offset()) - before)).toBeLessThanOrEqual(2);
+  await expect
+    .poll(async () => Math.abs((await offset()) - before))
+    .toBeLessThanOrEqual(positionTolerance);
   await jump.click();
   await expect(feed).toBeFocused();
   await expect(jump).toHaveCount(0);
-  await expect(page.getByRole('heading', { name: questions[3] })).toBeInViewport();
+  await page.setViewportSize({ width: 320, height: 568 });
+  await expect
+    .poll(() =>
+      feed.evaluate((element) =>
+        Math.abs(element.scrollHeight - element.clientHeight - element.scrollTop),
+      ),
+    )
+    .toBeLessThanOrEqual(2);
   await endViewer(page);
 });
 
@@ -324,20 +437,42 @@ test('cancels disconnect and clears the viewer when the backend cannot confirm t
   page.once('dialog', (dialog) => {
     void dialog.dismiss();
   });
-  await page.getByRole('button', { name: 'Disconnect' }).click();
+  await page.getByRole('button', { name: 'End Session' }).click();
   await expect(page.getByRole('region', { name: 'Live answers' })).toBeVisible();
   await page.routeWebSocket('**/ws', (socket) => {
     void socket.close();
   });
+  await page.route('**/api/sessions/end', (route) => route.abort());
   await closeViewerSocket(page);
   await expect(page.getByText('Reconnecting', { exact: true })).toBeVisible();
   await endViewer(page);
-  await expect(page.getByRole('alert')).toContainText('choose End or Disconnect in the extension');
+  await expect(page.getByRole('alert')).toContainText('choose End Session in the extension');
   await expect(page.getByRole('region', { name: 'Live answers' })).toHaveCount(0);
   expect(await sendCapture(capture, { type: 'session.sync' })).toMatchObject({
     type: 'session.snapshot',
   });
   expect(await sendCapture(capture, { type: 'session.end' })).toMatchObject({ type: 'ack' });
+});
+
+test('ends the paired session over HTTP when the viewer socket is lost', async ({
+  page,
+  context,
+  request,
+}) => {
+  await trackViewerSocket(page);
+  const seed = await request.post('/api/test/live-session');
+  const { pairingCode, token } = (await seed.json()) as { pairingCode: string; token: string };
+  const capture = await context.newPage();
+  expect(await openCapture(capture, token)).toMatchObject({ type: 'auth.ok' });
+  await page.goto('/');
+  await pairViewer(page, pairingCode);
+  await page.routeWebSocket('**/ws', (socket) => void socket.close());
+  await closeViewerSocket(page);
+  await expect(page.getByText('Reconnecting', { exact: true })).toBeVisible();
+  const ended = page.waitForResponse((reply) => reply.url().endsWith('/api/sessions/end'));
+  await endViewer(page);
+  expect((await ended).status()).toBe(204);
+  await expect(page.getByRole('alert')).toHaveText('Session ended.');
 });
 
 test('gates screenshot sharing and streams Speech, Vision, and combined answers into one feed', async ({
@@ -414,15 +549,23 @@ test('gates screenshot sharing and streams Speech, Vision, and combined answers 
   await expect(page.getByRole('article', { name: 'What is a heap?' })).toContainText(
     'Give a concrete example.',
   );
-  expect(await sendCapture(capture, { type: 'vision.set', activation: null })).toMatchObject({
-    type: 'ack',
-  });
-  await expect(page.getByText('Capture active', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Pause session' }).click();
+  await expect(page.getByText('Paused', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Audio · paused' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Video · paused' })).toBeDisabled();
+  await expect(page.getByRole('article', { name: 'What is a heap?' })).toHaveCount(1);
   expect(await share()).toMatchObject({ type: 'error', error: { code: 'INVALID_STATE' } });
-  expect(await caption('What is a semaphore?')).toMatchObject({ type: 'ack' });
-  await expect(page.getByRole('article', { name: 'What is a semaphore?' })).toContainText(
-    'Give a concrete example.',
-  );
+  expect(await caption('What is a lock?')).toMatchObject({
+    type: 'error',
+    error: { code: 'INVALID_STATE' },
+  });
+  await page.getByRole('button', { name: 'Resume session' }).click();
+  await expect(page.getByRole('button', { name: 'Audio · Authorize in extension' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Video · Authorize in extension' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'What does CacheStore do?' })).toHaveCount(1);
+  expect(await caption('What was the old activation?')).toMatchObject({
+    type: 'error',
+    error: { code: 'INVALID_STATE' },
+  });
   await endViewer(page);
 });

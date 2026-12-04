@@ -1,7 +1,8 @@
-import type { CaptureSource, ViewerMode, ProviderIssue } from '@shadow-mind/shared';
+import type { Attachment } from '../lib/messaging';
+import type { CaptureSource, LiveControls, ViewerMode, ProviderIssue } from '@shadow-mind/shared';
 
 export type SessionStatus = {
-  phase: 'idle' | 'connecting' | 'ready' | 'disconnected';
+  phase: 'idle' | 'connecting' | 'ready' | 'ending';
   capture: 'idle' | 'active' | 'paused';
   pairingCode: string | null;
   pairingExpiresAt: number | null;
@@ -10,7 +11,19 @@ export type SessionStatus = {
   expiresAt: number | null;
   tabId: number | null;
   mediaEnabled: boolean;
+  session?: string | undefined;
+  analysisAllowed?: boolean | undefined;
+  analysisPending?: boolean | undefined;
+  askFocus?: number;
+  askDraft?: string | undefined;
+  askSelection?: string | undefined;
+  resumePrompt?: boolean | undefined;
+  attachments?: Attachment[] | undefined;
+
   liveArmed?: boolean;
+  controls?: LiveControls | undefined;
+  overlayReady?: boolean | undefined;
+  takingScreenshot?: boolean | undefined;
   visionGrant?: string | undefined;
   vision?: 'off' | 'ready' | 'processing';
   profileAttached?: boolean;
@@ -21,7 +34,6 @@ export type SessionStatus = {
   inputSince?: number | undefined;
   activityAt?: number | undefined;
   audioLevels?: number[];
-  cleanupPending?: boolean;
   notice: string;
   providerIssue?: ProviderIssue | undefined;
 };

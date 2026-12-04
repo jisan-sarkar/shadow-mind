@@ -1,7 +1,9 @@
+import type { LanguageHint } from '@shadow-mind/shared';
 import type { ProviderIssue } from '@shadow-mind/shared';
 import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
 import { AppError } from '../lib/errors.js';
+import { startAttempt } from '../history/usage.js';
 
 export type ProviderSettings = {
   baseUrl: string;
@@ -9,22 +11,31 @@ export type ProviderSettings = {
   model: string;
   timeoutMs: number;
 };
-export type ImageContext = { mimeType: 'image/jpeg'; data: string };
+export type ImageContext = {
+  signature?: Uint8Array;
+  mimeType: 'image/jpeg';
+  data: string;
+};
 export type GenerationInput = {
   system: string;
   text: string;
   image?: ImageContext;
+  images?: readonly ImageContext[];
   maxOutputTokens?: number;
   temperature?: number;
   json?: true;
   outputSchema?: object;
   requireComplete?: true;
+  contextMs?: number;
 };
+export function inputImages(input: GenerationInput): readonly ImageContext[] {
+  return input.images ?? (input.image ? [input.image] : []);
+}
 export interface LanguageProvider {
   stream(input: GenerationInput, signal: AbortSignal): AsyncIterable<string>;
 }
 export interface SpeechProvider {
-  transcribe(wav: Uint8Array, signal: AbortSignal): Promise<string>;
+  transcribe(wav: Uint8Array, signal: AbortSignal, language?: LanguageHint): Promise<string>;
 }
 
 export type ProviderCapability = 'language' | 'audio' | 'vision';
@@ -110,26 +121,36 @@ export class ProviderTransport {
       Object.assign(headers, this.authHeaders?.(apiKey) ?? { authorization: `Bearer ${apiKey}` });
     if (typeof body === 'string') headers['content-type'] = 'application/json';
     const deadline = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]);
-    const send = () =>
-      fetch(`${baseUrl}/${path}`, {
-        method: 'POST',
-        headers,
-        body,
-        redirect: 'manual',
-        signal: deadline,
-      });
+    const send = async () => {
+      const attempt = startAttempt(baseUrl, this.settings.model);
+      try {
+        const result = await fetch(`${baseUrl}/${path}`, {
+          method: 'POST',
+          headers,
+          body,
+          redirect: 'manual',
+          signal: deadline,
+        });
+        if (attempt && !result.ok)
+          attempt.failure = result.status === 429 ? 'RATE_LIMITED' : 'PROVIDER_UNAVAILABLE';
+        return result;
+      } catch (error) {
+        if (attempt) attempt.failure = 'PROVIDER_UNAVAILABLE';
+        throw error;
+      }
+    };
     let response: Response;
     try {
       response = await send();
     } catch (error) {
       deadline.throwIfAborted();
       if (!(error instanceof TypeError)) throw error;
-      await delay(150, undefined, { signal: deadline });
+      await delay(120 + Math.floor(Math.random() * 80), undefined, { signal: deadline });
       return this.#check(await send());
     }
     if ([502, 503, 504].includes(response.status)) {
       await response.body?.cancel().catch(() => {});
-      await delay(150, undefined, { signal: deadline });
+      await delay(120 + Math.floor(Math.random() * 80), undefined, { signal: deadline });
       response = await send();
     }
     return this.#check(response);

@@ -1,11 +1,29 @@
+import {
+  liveControlActionSchema,
+  askActionSchema,
+  idSchema,
+  answerPreferencesSchema,
+  answerPreferencesKey,
+  maxAttachmentBytes,
+  maxAttachments,
+  maxSelectionChars,
+  readAppearance,
+} from '@shadow-mind/shared';
 import type { VisualFrame } from '@shadow-mind/shared';
-import { allowedTab, meetingPlatform } from '../capture/tab-capture';
-import { normalizeVisibleFrame } from '../capture/visible-frame';
-import { readSelectedCaption } from '../captions/selected-caption';
+import { allowedTab, approvedSelectionPatterns, meetingPlatform } from '../capture/tab-capture';
+import { meetingOverlayMask, renderMeetingOverlay } from '../capture/meeting-overlay';
+import { LIVE_VIEWER_URL } from '../lib/api';
+import { knowledgeCredential, readKnowledgeCatalog } from '../lib/knowledge';
+import { readScreenshotQuality } from '../lib/capture-preferences';
+import { normalizeVisibleFrame, screenshotThumbnail } from '../capture/visible-frame';
+import { readSelectedCaption, readSelection } from '../captions/selected-caption';
 import { readVisibleCaption } from '../captions/visible-captions';
 import { ensureOffscreen, hasOffscreen } from '../lib/offscreen';
 import { workerCommand } from '../lib/messaging';
-import type { MeetingDocument, PopupCommand, Reply } from '../lib/messaging';
+import type { MeetingDocument, OverlayRender, PopupCommand, Reply } from '../lib/messaging';
+import { themeKey } from '../lib/theme';
+import { isShortcut, screenshotCommand } from '../lib/commands';
+import type { Shortcut } from '../lib/commands';
 import { initialStatus } from '../session/session-state';
 
 export default defineBackground(() => {
@@ -16,7 +34,9 @@ export default defineBackground(() => {
       'Operation unavailable. Open an approved tab and check the connection and permissions.',
   });
   let pendingCapture: { id: string; tabId: number | null } | null = null;
-  let pendingConnection: object | null = null;
+  let pendingResume: object | null = null;
+  let pendingConnection: { starting: boolean } | null = null;
+  let pendingEnd: Promise<Reply> | null = null;
   type ImageIntent = {
     id: string;
     owner?: string | undefined;
@@ -29,13 +49,23 @@ export default defineBackground(() => {
   };
   let pendingImage: ImageIntent | null = null;
   let capturingImage = false;
+  let lastVisibleCapture = 0;
   let speechIndicator = false;
+  let shortcutIndicator = false;
+  let indicatorRevision = 0;
+  let overlayWork = Promise.resolve(false);
+  let companionTabId: number | undefined;
+  let pendingDemand: { tabId?: number; windowId?: number } | null = null;
+  const pendingShortcuts = new Set<Shortcut>();
+  const selectionMenu = 'shadow-mind-analyze-selection';
   let badgeUpdate = Promise.resolve();
   function updateBadge() {
     const next = badgeUpdate
       .catch(() => {})
       .then(() =>
-        chrome.action.setBadgeText({ text: capturingImage ? 'IMG' : speechIndicator ? 'ON' : '' }),
+        chrome.action.setBadgeText({
+          text: capturingImage || shortcutIndicator ? 'IMG' : speechIndicator ? 'ON' : '',
+        }),
       );
     badgeUpdate = next;
     return next;
@@ -67,25 +97,69 @@ export default defineBackground(() => {
   }
   async function handle(command: PopupCommand, owner?: string): Promise<Reply> {
     if (command.type === 'connect') {
-      if (pendingConnection) return fail();
-      const attempt = {};
+      if (pendingConnection || pendingEnd) return fail();
+      pendingResume = null;
+      const attempt = { starting: true };
       pendingConnection = attempt;
       try {
         await ensureOffscreen();
-        return pendingConnection === attempt ? await workerCommand({ type: 'create' }) : fail();
+        const credential = await knowledgeCredential().catch(() => undefined);
+        const profileId = credential
+          ? command.profileId === undefined
+            ? (await readKnowledgeCatalog().catch(() => null))?.defaultId
+            : command.profileId
+          : undefined;
+        if (pendingConnection !== attempt) return fail();
+        attempt.starting = false;
+        const result = await workerCommand({
+          type: 'create',
+          ...(credential && { archiveCredential: credential }),
+          ...(credential && profileId !== undefined && { knowledge: { credential, profileId } }),
+        });
+        if (result.ok && chrome.storage?.local) {
+          const saved = await chrome.storage.local.get(answerPreferencesKey).catch(() => ({}));
+          const preferences = answerPreferencesSchema.safeParse(
+            (saved as Record<string, unknown>)[answerPreferencesKey],
+          );
+          if (preferences.success) {
+            const updated = await workerCommand({
+              type: 'control',
+              action: { type: 'answer-preferences', preferences: preferences.data },
+            }).catch(() => undefined);
+            if (updated?.ok) return updated;
+          }
+        }
+        return result;
       } finally {
         if (pendingConnection === attempt) pendingConnection = null;
       }
     }
+    if (command.type === 'end') {
+      if (pendingEnd) return pendingEnd;
+      pendingCapture = null;
+      pendingConnection = null;
+      pendingResume = null;
+      pendingDemand = null;
+      discardImage();
+      const ending = (async (): Promise<Reply> =>
+        (await hasOffscreen())
+          ? workerCommand(command)
+          : { ok: true, status: initialStatus(enabled) })();
+      pendingEnd = ending;
+      try {
+        return await ending;
+      } finally {
+        pendingEnd = null;
+      }
+    }
     if (
-      command.type === 'end' ||
       (command.type === 'pause' && !command.speechOnly && !command.sourceChange) ||
       (command.type === 'vision' && !command.enabled)
     )
       discardImage();
-    if (command.type === 'pause' || command.type === 'end') {
+    if (command.type === 'pause') {
       pendingCapture = null;
-      pendingConnection = null;
+      if (!command.speechOnly && !command.sourceChange) pendingDemand = null;
     }
     if (command.type === 'inspect-meeting') {
       const { id, url } = await activeTab();
@@ -99,6 +173,59 @@ export default defineBackground(() => {
         : current;
     }
     if (command.type === 'begin') return capture(command);
+    if (command.type === 'enable-overlay') {
+      if (!enabled || !(await activeDocument(command.meeting))) return fail();
+      return workerCommand({ type: 'overlay-ready', meeting: command.meeting, select: true });
+    }
+    if (command.type === 'authorize-live') {
+      if (command.input !== 'resume') return authorizeLive({ ...command, input: command.input });
+      if (pendingResume || !enabled || command.authorized !== true) return fail();
+      const operation = {};
+      pendingResume = operation;
+      try {
+        if (!(await activeDocument(command.meeting)) || pendingResume !== operation) return fail();
+        const resumed = await workerCommand({ type: 'control', action: { type: 'resume' } });
+        if (!resumed.ok) return resumed;
+        let result: Reply = resumed;
+        for (const input of ['audio', 'vision'] as const) {
+          if (pendingResume !== operation) return fail();
+          if (resumed.status.controls?.[input] !== 'authorization') continue;
+          const attempt = await authorizeLive({ ...command, input });
+          if (!attempt.ok || result.ok) result = attempt;
+        }
+        return result;
+      } finally {
+        if (pendingResume === operation) pendingResume = null;
+      }
+    }
+    if (command.type === 'control' && command.action.type === 'pause') {
+      pendingCapture = null;
+      pendingResume = null;
+      pendingDemand = null;
+      discardImage();
+    }
+    if (command.type === 'status') {
+      const revision = indicatorRevision;
+      const [exists, shortcut] = await Promise.all([
+        hasOffscreen(),
+        enabled ? currentShortcut() : undefined,
+      ]);
+      const reply: Reply = pendingConnection?.starting
+        ? { ok: true, status: { ...initialStatus(enabled), phase: 'connecting' } }
+        : exists
+          ? await workerCommand({ type: 'validate' })
+          : { ok: true, status: initialStatus(enabled) };
+      if (reply.ok && revision === indicatorRevision) {
+        speechIndicator = reply.status.capture === 'active' || Boolean(reply.status.visionGrant);
+        shortcutIndicator = reply.status.takingScreenshot === true;
+        void updateBadge().catch(() => {});
+      }
+      return reply.ok && shortcut ? { ...reply, shortcut } : reply;
+    }
+    if (command.type === 'analyze-visible')
+      return demand(command.attachment ? 'attachment' : 'screenshot');
+    if (command.type === 'analyze-selection')
+      return demand('selection', undefined, Boolean(command.attachment));
     if (command.type === 'preview-image') return previewImage(command, owner);
     if (command.type === 'share-image' || command.type === 'discard-image') {
       const intent = pendingImage;
@@ -121,10 +248,165 @@ export default defineBackground(() => {
         discardImage(intent);
       }
     }
-    if (!(await hasOffscreen()))
-      return command.type === 'status' ? { ok: true, status: initialStatus(enabled) } : fail();
+    if (!(await hasOffscreen())) return fail();
+    if (command.type === 'knowledge-profile') {
+      const credential = await knowledgeCredential().catch(() => undefined);
+      if (!credential)
+        return { ok: false, message: 'Open Settings to access your knowledge library.' };
+      return workerCommand({ ...command, credential });
+    }
     return workerCommand(command);
   }
+  async function activeDocument(meeting: MeetingDocument): Promise<boolean> {
+    const tab = await activeTab();
+    return (
+      tab.id === meeting.tabId &&
+      tab.url === meeting.url &&
+      (await identifyDocument(tab.id, tab.url)).documentId === meeting.documentId
+    );
+  }
+
+  async function currentShortcut(): Promise<string | undefined> {
+    const commands = await chrome.commands?.getAll?.().catch(() => undefined);
+    return commands?.find((command) => command.name === screenshotCommand)?.shortcut || undefined;
+  }
+
+  function streamId(tabId: number): Promise<string> {
+    return new Promise((resolve, reject) => {
+      chrome.tabCapture.getMediaStreamId({ targetTabId: tabId }, (id) => {
+        if (chrome.runtime.lastError || !id) reject(new Error('Tab capture unavailable'));
+        else resolve(id);
+      });
+    });
+  }
+
+  async function authorizeLive(
+    command: Omit<Extract<PopupCommand, { type: 'authorize-live' }>, 'input'> & {
+      input: 'audio' | 'vision';
+    },
+  ) {
+    if (!enabled || command.authorized !== true || pendingCapture) return fail();
+    const { meeting, input } = command;
+    const intent = { id: crypto.randomUUID(), tabId: meeting.tabId };
+    pendingCapture = intent;
+    try {
+      if (!(await activeDocument(meeting)) || pendingCapture !== intent) return fail();
+      const prepared = await workerCommand({
+        type: 'prepare-live',
+        meeting,
+        input,
+        intentId: intent.id,
+      });
+      if (!prepared.ok || !prepared.inputs) return prepared.ok ? fail() : prepared;
+      // Wait for the native registry to observe release of the stream before replacing it.
+      let id: string | undefined;
+      for (let attempt = 0; attempt < 8; attempt++) {
+        if (!(await activeDocument(meeting)) || pendingCapture !== intent) return fail();
+        try {
+          id = await streamId(meeting.tabId);
+          break;
+        } catch {
+          if (attempt === 7) throw new Error('Tab capture unavailable');
+          await new Promise((resolve) => setTimeout(resolve, 70));
+        }
+      }
+      if (!id || !(await activeDocument(meeting)) || pendingCapture !== intent) return fail();
+      return await workerCommand({
+        type: 'start-live',
+        meeting,
+        intentId: intent.id,
+        streamId: id,
+      });
+    } catch {
+      return fail();
+    } finally {
+      if (pendingCapture === intent) pendingCapture = null;
+      await workerCommand({ type: 'cancel-live', intentId: intent.id }).catch(() => {});
+    }
+  }
+
+  async function renderOverlay(meeting: MeetingDocument, data: OverlayRender | null) {
+    if (!allowedTab(meeting.url)) return false;
+    if (data) {
+      const tab = await chrome.tabs.get(meeting.tabId);
+      if (tab.incognito || tab.status === 'loading' || tab.url !== meeting.url) return false;
+    }
+    const presentation =
+      data &&
+      (await Promise.all([
+        currentShortcut(),
+        chrome.storage.local.get(themeKey).catch(() => ({})),
+      ]));
+    const args: OverlayRender | null =
+      data && presentation
+        ? {
+            ...data,
+            live: data.visible ? data.live : null,
+            ...(presentation[0] && { shortcut: presentation[0] }),
+            appearance: readAppearance((presentation[1] as Record<string, unknown>)[themeKey]),
+          }
+        : null;
+    const [frame] = await chrome.scripting.executeScript({
+      target: { tabId: meeting.tabId, documentIds: [meeting.documentId] },
+      func: renderMeetingOverlay,
+      args: [args],
+    });
+    if (frame?.documentId !== meeting.documentId || frame.result !== true) return false;
+    return true;
+  }
+
+  async function frameMask(meeting: MeetingDocument) {
+    if (!allowedTab(meeting.url)) return { ok: false };
+    const tab = await chrome.tabs.get(meeting.tabId);
+    if (tab.incognito || tab.status === 'loading' || tab.url !== meeting.url) return { ok: false };
+    const document = await identifyDocument(meeting.tabId, meeting.url);
+    if (document.documentId !== meeting.documentId) return { ok: false };
+    const [frame] = await chrome.scripting.executeScript({
+      target: { tabId: meeting.tabId, documentIds: [meeting.documentId] },
+      func: meetingOverlayMask,
+    });
+    return frame?.documentId === meeting.documentId
+      ? { ok: true, mask: frame.result ?? undefined }
+      : { ok: false };
+  }
+
+  async function openLiveCompanion(code?: string): Promise<boolean> {
+    const companion = new URL(LIVE_VIEWER_URL);
+    const tabs = await chrome.tabs.query({ url: companion.origin + companion.pathname + '*' });
+    const tab =
+      tabs.find((candidate) => candidate.id === companionTabId) ??
+      tabs.find((candidate) => {
+        try {
+          const url = new URL(candidate.url ?? '');
+          return (
+            !candidate.incognito &&
+            url.origin === companion.origin &&
+            url.pathname === companion.pathname
+          );
+        } catch {
+          return false;
+        }
+      });
+    const saved: Record<string, unknown> = await chrome.storage.local
+      .get(themeKey)
+      .catch(() => ({}));
+    const appearance = readAppearance(saved[themeKey]);
+    const fragment = new URLSearchParams({
+      appearance: `${appearance.theme},${appearance.answerSize}`,
+    });
+    if (code) fragment.set('handoff', code);
+    companion.hash = fragment.toString();
+    if (tab?.id !== undefined) {
+      await chrome.tabs.update(tab.id, { active: true, url: companion.href });
+      await chrome.windows.update(tab.windowId, { focused: true });
+      companionTabId = tab.id;
+    } else {
+      const created = await chrome.tabs.create({ url: companion.href });
+      companionTabId = created.id;
+    }
+    return true;
+  }
+
   async function sameDocument(intent: ImageIntent): Promise<boolean> {
     const { tabId, url, documentId } = intent.meeting;
     const current = await activeTab();
@@ -138,11 +420,254 @@ export default defineBackground(() => {
     );
   }
 
+  function failure(message: string): Reply {
+    return { ok: false, message };
+  }
+
+  async function currentSession() {
+    return (await hasOffscreen())
+      ? workerCommand({ type: 'status' })
+      : { ok: true as const, status: initialStatus(enabled) };
+  }
+
+  async function visibleScreenshot(windowId: number, same: () => Promise<boolean>) {
+    const wait = lastVisibleCapture + 550 - Date.now();
+    if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+    if (!(await same())) throw new Error('The approved tab changed.');
+    lastVisibleCapture = Date.now();
+    return chrome.tabs.captureVisibleTab(windowId, { format: 'jpeg', quality: 90 });
+  }
+
+  async function demand(
+    kind: 'screenshot' | 'attachment' | 'selection',
+    expected?: {
+      id?: number | undefined;
+      url?: string | undefined;
+      documentId?: string | undefined;
+    },
+    attachSelection = false,
+  ): Promise<Reply> {
+    if (pendingDemand || capturingImage) return failure('A capture is already in progress.');
+    if (!enabled) return failure('On-demand input is disabled in this extension build.');
+    const operation: { tabId?: number; windowId?: number } = {};
+    pendingDemand = operation;
+    let showingCapture = false;
+    try {
+      const status = await currentSession();
+      if (!status.ok) return status;
+      const { session, analysisAllowed, analysisPending, controls, attachments } = status.status;
+      if (status.status.phase !== 'ready' || !session) return failure('Create a session first.');
+      if (!analysisAllowed) return failure('Allow on-demand analysis in the extension popup.');
+      if (controls?.paused) return failure('Resume the session before analyzing input.');
+      if (analysisPending) return failure('Wait for the current analysis to finish.');
+      if (kind === 'attachment' && (attachments?.length ?? 0) >= maxAttachments)
+        return failure('Remove an attachment before adding another.');
+      const tab = await activeTab();
+      if (
+        expected &&
+        ((expected.id !== undefined && expected.id !== tab.id) ||
+          (expected.url && expected.url !== tab.url))
+      )
+        return failure('The approved tab is no longer active.');
+      operation.tabId = tab.id;
+      operation.windowId = tab.windowId;
+      const meeting = await identifyDocument(tab.id, tab.url);
+      const same = async () =>
+        pendingDemand === operation &&
+        (await activeDocument(meeting)) &&
+        pendingDemand === operation;
+      if ((expected?.documentId && expected.documentId !== meeting.documentId) || !(await same()))
+        return failure('The approved tab changed.');
+      if (kind === 'selection') {
+        const text = await readSelection(
+          meeting.tabId,
+          meeting.documentId,
+          meeting.url,
+          maxSelectionChars,
+        );
+        if (!(await same())) return failure('The approved tab changed.');
+        if (!text.trim()) return failure('No text selected.');
+        if (text.length > maxSelectionChars) return failure('Select up to 4,000 characters.');
+        return await workerCommand({
+          type: 'analysis-selection',
+          text,
+          session,
+          ...(attachSelection && { attachment: true }),
+        });
+      }
+      showingCapture = true;
+      capturingImage = true;
+      await updateBadge();
+      void workerCommand({ type: 'analysis-notice', message: 'Capturing screenshot…' }).catch(
+        () => {},
+      );
+      const mask = await frameMask(meeting);
+      if (!mask.ok || !(await same())) return failure('The approved tab changed.');
+      const screenshot = await visibleScreenshot(tab.windowId, same);
+      if (!(await same())) return failure('The approved tab changed.');
+      const frame = await normalizeVisibleFrame(
+        screenshot,
+        maxAttachmentBytes,
+        mask.mask,
+        await readScreenshotQuality(),
+      );
+      const thumbnail = kind === 'attachment' ? await screenshotThumbnail(frame) : undefined;
+      if (!(await same())) return failure('The approved tab changed.');
+      return await workerCommand({
+        type: 'analysis-image',
+        frame,
+        session,
+        ...(thumbnail && { thumbnail }),
+      });
+    } catch {
+      return failure(
+        kind === 'selection'
+          ? 'Could not read the selection. Use an approved, active webpage.'
+          : 'Could not capture this tab. Check permissions or try a smaller visible area.',
+      );
+    } finally {
+      if (pendingDemand === operation) pendingDemand = null;
+      if (showingCapture) {
+        capturingImage = false;
+        await updateBadge().catch(() => {});
+      }
+    }
+  }
+
+  async function feedback(message: string, showPopup = false) {
+    if (await hasOffscreen())
+      await workerCommand({ type: 'analysis-notice', message }).catch(() => {});
+    await chrome.action
+      .setTitle({ title: message ? `Shadow Mind · ${message}` : 'Shadow Mind' })
+      .catch(() => {});
+    if (showPopup) await chrome.action.openPopup?.().catch(() => {});
+  }
+
+  async function dispatchShortcut(command: Shortcut, tab?: chrome.tabs.Tab) {
+    const lifecycle =
+      command === 'assistant-toggle' || command === 'end-session' || command === 'stop-generation';
+    if (pendingShortcuts.has(command) || (!lifecycle && pendingShortcuts.size)) return;
+    pendingShortcuts.add(command);
+    try {
+      if (
+        command === screenshotCommand ||
+        command === 'capture-attachment' ||
+        command === 'analyze-selection'
+      ) {
+        const result = await demand(
+          command === screenshotCommand
+            ? 'screenshot'
+            : command === 'capture-attachment'
+              ? 'attachment'
+              : 'selection',
+          tab,
+        );
+        if (!result.ok) await feedback(result.message, true);
+        else if (command === 'capture-attachment') await feedback('Screenshot added.');
+        else
+          await chrome.action
+            .setTitle({ title: 'Shadow Mind · Analysis submitted' })
+            .catch(() => {});
+        return;
+      }
+      const reply = await currentSession();
+      if (!reply.ok) return await feedback(reply.message, true);
+      const { phase, controls, viewerMode } = reply.status;
+      if (command === 'end-session' || command === 'open-companion') {
+        const result = await handle({ type: command === 'end-session' ? 'end' : 'open-companion' });
+        if (!result.ok) await feedback(result.message, true);
+        return;
+      }
+      if (phase === 'idle' && command === 'assistant-toggle') {
+        const result = await handle({ type: 'connect' });
+        await feedback(result.ok ? result.status.notice : result.message, true);
+        return;
+      }
+      if (phase !== 'ready')
+        return await feedback(
+          phase === 'idle' ? 'Create a session first.' : 'Wait for the session to finish changing.',
+          true,
+        );
+      if (command === 'assistant-toggle') {
+        if (controls?.paused?.audio || controls?.paused?.vision) {
+          const prompt = await handle({ type: 'resume-prompt', visible: true });
+          await feedback(prompt.ok ? 'Authorize capture to resume.' : prompt.message, true);
+          return;
+        }
+        const result = await handle({
+          type: 'control',
+          action: { type: controls?.paused ? 'resume' : 'pause' },
+        });
+        await feedback(
+          result.ok ? (controls?.paused ? 'Session resumed.' : 'Session paused.') : result.message,
+          !result.ok,
+        );
+        return;
+      }
+      if (command === 'focus-ask') {
+        const result = await workerCommand({ type: 'ask-focus' });
+        if (!result.ok) await feedback(result.message, true);
+        else if (controls?.view !== 'overlay') await chrome.action.openPopup?.().catch(() => {});
+        return;
+      }
+      if (
+        command === 'generate-answer' ||
+        command === 'stop-generation' ||
+        command === 'regenerate-answer'
+      ) {
+        const result = await workerCommand({
+          type: 'ask-shortcut',
+          operation:
+            command === 'generate-answer'
+              ? 'generate'
+              : command === 'stop-generation'
+                ? 'stop'
+                : 'regenerate',
+        });
+        if (!result.ok) await feedback(result.message, true);
+        return;
+      }
+      if (command === 'toggle-overlay') {
+        const active = await activeTab();
+        if (tab?.id !== undefined && tab.id !== active.id)
+          return await feedback('The approved tab changed.', true);
+        const result = await workerCommand({
+          type: 'toggle-overlay',
+          meeting: await identifyDocument(active.id, active.url),
+        });
+        if (!result.ok) await feedback(result.message, true);
+        return;
+      }
+      if (controls?.paused)
+        return await feedback('Resume the session before changing capture.', true);
+      if (viewerMode !== 'live' || !enabled)
+        return await feedback('Open the overlay or companion to control capture.', true);
+      const type = command === 'audio-toggle' ? 'audio' : 'vision';
+      const turningOn = controls?.[type] !== 'active' && controls?.[type] !== 'authorization';
+      const result = await handle({ type: 'control', action: { type, enabled: turningOn } });
+      await feedback(
+        result.ok
+          ? turningOn
+            ? 'Authorize capture in the extension popup.'
+            : `${type === 'audio' ? 'Audio' : 'Video'} turned off.`
+          : result.message,
+        turningOn || !result.ok,
+      );
+    } catch {
+      await feedback(
+        'Could not complete the shortcut. Check the approved tab and session.',
+        true,
+      ).catch(() => {});
+    } finally {
+      pendingShortcuts.delete(command);
+    }
+  }
+
   async function previewImage(
     command: Extract<PopupCommand, { type: 'preview-image' }>,
     owner?: string,
   ): Promise<Reply> {
-    if (!enabled || command.authorized !== true || capturingImage) return fail();
+    if (!enabled || command.authorized !== true || capturingImage || pendingDemand) return fail();
     discardImage();
     const tab = await activeTab();
     const status = await workerCommand({ type: 'status' });
@@ -167,12 +692,14 @@ export default defineBackground(() => {
     try {
       await updateBadge();
       if (!(await sameDocument(intent))) return fail();
-      const screenshot = await chrome.tabs.captureVisibleTab(intent.windowId, {
-        format: 'jpeg',
-        quality: 90,
-      });
+      const screenshot = await visibleScreenshot(intent.windowId, () => sameDocument(intent));
       if (!(await sameDocument(intent))) return fail();
-      const frame = await normalizeVisibleFrame(screenshot);
+      const frame = await normalizeVisibleFrame(
+        screenshot,
+        undefined,
+        undefined,
+        await readScreenshotQuality(),
+      );
       if (!(await sameDocument(intent))) return fail();
       intent.frame = frame;
       intent.timer = setTimeout(() => discardImage(intent), 30_000);
@@ -212,25 +739,133 @@ export default defineBackground(() => {
         return await workerCommand({ type: 'caption', tabId, intentId: intent.id, text });
       }
       // Native user invocation and activeTab restrictions remain in force.
-      const streamId = await new Promise<string>((resolve, reject) => {
-        chrome.tabCapture.getMediaStreamId({ targetTabId: tabId }, (id) => {
-          if (chrome.runtime.lastError || !id) reject(new Error('Tab capture unavailable'));
-          else resolve(id);
-        });
-      });
+      const id = await streamId(tabId);
       if (!(await sameTab())) return fail();
       return await workerCommand({
         type: source === 'frame' ? 'frame' : 'start',
         tabId,
         intentId: intent.id,
-        streamId,
+        streamId: id,
       });
     } finally {
       if (pendingCapture === intent) pendingCapture = null;
     }
   }
   chrome.runtime.onMessage.addListener((message, sender, respond) => {
-    if (sender.id !== chrome.runtime.id || sender.tab) return false;
+    if (sender.id !== chrome.runtime.id) return false;
+    const popup =
+      sender.url === chrome.runtime.getURL('popup.html') && (!sender.tab || sender.frameId === 0);
+    if (sender.tab && !popup) {
+      const action: unknown = message?.action;
+      const control = liveControlActionSchema.safeParse(action);
+      const ask = askActionSchema.safeParse(action);
+      const removal =
+        action &&
+        typeof action === 'object' &&
+        'type' in action &&
+        action.type === 'remove-ask-attachment' &&
+        'id' in action
+          ? idSchema.safeParse(action.id)
+          : undefined;
+      if (
+        message?.target !== 'meeting-overlay' ||
+        sender.frameId !== 0 ||
+        sender.tab.id === undefined ||
+        !sender.documentId ||
+        !sender.url ||
+        !allowedTab(sender.url) ||
+        (action !== 'capture' &&
+          action !== 'close' &&
+          action !== 'analyze-visible' &&
+          action !== 'ask-attachment' &&
+          action !== 'ask-selection' &&
+          action !== 'clear-selection' &&
+          !removal?.success &&
+          !ask.success &&
+          !control.success)
+      )
+        return false;
+      if (ask.success) {
+        void workerCommand({
+          type: 'ask',
+          action: ask.data,
+          meeting: { tabId: sender.tab.id, documentId: sender.documentId, url: sender.url },
+        }).then(
+          (reply) => respond(reply.ok ? true : reply.message),
+          () => respond(false),
+        );
+        return true;
+      }
+      if (
+        action === 'analyze-visible' ||
+        action === 'ask-attachment' ||
+        action === 'ask-selection'
+      ) {
+        const tab = sender.tab;
+        const url = sender.url;
+        const documentId = sender.documentId;
+        const capture = async () => {
+          if (action !== 'analyze-visible') {
+            if (message.authorizedUse !== true) return failure('Confirm consent before capturing.');
+            const grant = await workerCommand({
+              type: 'overlay-action',
+              action: 'allow-analysis',
+              meeting: { tabId: tab.id!, url, documentId },
+            });
+            if (!grant.ok) return grant;
+          }
+          return demand(
+            action === 'ask-attachment'
+              ? 'attachment'
+              : action === 'ask-selection'
+                ? 'selection'
+                : 'screenshot',
+            { id: tab.id, url, documentId },
+            action === 'ask-selection',
+          );
+        };
+        void capture().then(
+          async (reply) => {
+            if (!reply.ok)
+              await feedback(reply.message, action === 'analyze-visible').catch(() => {});
+            respond(reply.ok ? true : reply.message);
+          },
+          () => respond(false),
+        );
+        return true;
+      }
+      void workerCommand({
+        type: 'overlay-action',
+        meeting: { tabId: sender.tab.id, documentId: sender.documentId, url: sender.url },
+        action:
+          action === 'capture' || action === 'close' || action === 'clear-selection'
+            ? action
+            : removal?.success
+              ? { type: 'remove-ask-attachment', id: removal.data }
+              : control.data!,
+      }).then(
+        (reply) => respond(reply?.ok === true),
+        () => respond(false),
+      );
+      return true;
+    }
+    if (sender.url === chrome.runtime.getURL('offscreen.html')) {
+      if (message?.target === 'render-overlay') {
+        overlayWork = overlayWork
+          .catch(() => false)
+          .then(() => renderOverlay(message.meeting, message.data));
+        void overlayWork.then(respond, () => respond(false));
+        return true;
+      }
+      if (message?.target === 'overlay-mask') {
+        void frameMask(message.meeting).then(respond, () => respond({ ok: false }));
+        return true;
+      }
+      if (message?.target === 'open-live-companion') {
+        void openLiveCompanion(message.code).then(respond, () => respond(false));
+        return true;
+      }
+    }
     if (
       (message?.target === 'read-visible-caption' || message?.target === 'confirm-meeting') &&
       sender.url === chrome.runtime.getURL('offscreen.html') &&
@@ -259,7 +894,12 @@ export default defineBackground(() => {
       message?.target === 'worker-status' &&
       sender.url === chrome.runtime.getURL('offscreen.html')
     ) {
-      speechIndicator = message.capture === 'active' || message.captionsActive === true;
+      indicatorRevision++;
+      speechIndicator =
+        message.capture === 'active' ||
+        Boolean(message.visionGrant) ||
+        message.captionsActive === true;
+      shortcutIndicator = message.takingScreenshot === true;
       if (pendingImage && message.visionGrant !== pendingImage.activation) discardImage();
       void Promise.all([
         updateBadge(),
@@ -270,17 +910,73 @@ export default defineBackground(() => {
       );
       return true;
     }
-    if (message?.target !== 'worker' || sender.url !== chrome.runtime.getURL('popup.html'))
-      return false;
-    void handle(message.command as PopupCommand, sender.documentId).then(respond, () =>
-      respond(fail()),
+    if (message?.target !== 'worker' || !popup) return false;
+    void handle(message.command as PopupCommand, sender.documentId).then(
+      async (reply) => {
+        if (
+          !reply.ok &&
+          (message.command?.type === 'analyze-visible' ||
+            message.command?.type === 'analyze-selection')
+        )
+          await feedback(reply.message).catch(() => {});
+        respond(reply);
+      },
+      () => respond(fail()),
     );
     return true;
   });
+  chrome.storage?.onChanged.addListener((changes, area) => {
+    if (area === 'local' && changes[answerPreferencesKey]) {
+      const preferences = answerPreferencesSchema.safeParse(changes[answerPreferencesKey].newValue);
+      if (preferences.success)
+        void workerCommand({
+          type: 'control',
+          action: { type: 'answer-preferences', preferences: preferences.data },
+        }).catch(() => {});
+    }
+    if (area === 'local' && changes[themeKey])
+      void workerCommand({ type: 'refresh-overlay' }).catch(() => {});
+  });
+  chrome.commands?.onCommand.addListener((command, tab) => {
+    if (isShortcut(command)) void dispatchShortcut(command, tab);
+  });
+  if (enabled && chrome.contextMenus) {
+    chrome.runtime.onInstalled.addListener(() => {
+      chrome.contextMenus.create(
+        {
+          id: selectionMenu,
+          title: 'Analyze selected text with Shadow Mind',
+          contexts: ['selection'],
+          documentUrlPatterns: approvedSelectionPatterns(),
+        },
+        () => {
+          void chrome.runtime.lastError;
+        },
+      );
+    });
+    chrome.contextMenus.onClicked.addListener((info, tab) => {
+      if (info.menuItemId !== selectionMenu) return;
+      if (info.frameId || info.editable) {
+        void feedback('Select text on the main approved page.', true).catch(() => {});
+        return;
+      }
+      void dispatchShortcut('analyze-selection', tab);
+    });
+  }
+  chrome.windows?.onFocusChanged?.addListener((id) => {
+    if (
+      pendingDemand?.windowId !== undefined &&
+      pendingDemand.windowId !== id &&
+      id !== chrome.windows.WINDOW_ID_NONE
+    )
+      pendingDemand = null;
+  });
   chrome.tabs.onActivated?.addListener(({ tabId, windowId }) => {
+    if (pendingDemand?.windowId === windowId && pendingDemand.tabId !== tabId) pendingDemand = null;
     if (pendingImage?.windowId === windowId && pendingImage.meeting.tabId !== tabId) discardImage();
   });
   async function tabGone(id: number) {
+    if (pendingDemand?.tabId === id) pendingDemand = null;
     if (pendingImage?.meeting.tabId === id) discardImage();
     if (pendingCapture && (pendingCapture.tabId === null || pendingCapture.tabId === id))
       pendingCapture = null;

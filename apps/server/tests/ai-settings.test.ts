@@ -28,12 +28,13 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-function config() {
+function config(customEndpoint?: string) {
   return loadConfig({
     NODE_ENV: 'test',
     LOG_LEVEL: 'silent',
     WS_ALLOWED_ORIGINS: origin,
     AI_SETTINGS_PATH: path,
+    AI_MANAGED_CUSTOM_ENDPOINT: customEndpoint,
     AI_SETTINGS_KEY: storageKey,
     AI_ADMIN_TOKEN: token,
     AI_ENABLED: 'true',
@@ -85,6 +86,8 @@ function mockProviders() {
         ? (JSON.parse(init.body) as Record<string, unknown>)
         : undefined;
     requests.push({ target, headers, ...(data && { data }) });
+    if (data?.model === 'not-available')
+      return Response.json({ error: { code: 'model_not_found' } }, { status: 404 });
     const image = JSON.stringify(data ?? {}).match(/image\/jpeg|image_url|"type":"image"/);
     const word = image ? 'red' : 'ready';
     if (target.pathname.endsWith('audio/transcriptions')) return Response.json({ text: '' });
@@ -252,4 +255,95 @@ it('fails closed on corrupted storage and the offline purge leaves other files i
   expect(() => purgeSecretFiles(path)).toThrow();
   app = buildApp(config());
   expect((await post(aiSettingsPaths.capabilities)).json().configuration).toBe('unavailable');
+});
+
+it('tests a draft without saving it and restores the verified model after a restart', async () => {
+  const requests = mockProviders();
+  app = buildApp(config());
+  const draft = {
+    action: 'test',
+    revision: 0,
+    primary: 'openai',
+    speech: null,
+    key: openAiKey,
+    model: 'fixture-model',
+  };
+  expect((await post(aiSettingsPaths.change, draft)).statusCode).toBe(200);
+  expect(requests.filter(({ data }) => data).every(({ data }) => data?.model === draft.model)).toBe(
+    true,
+  );
+  expect((await post(aiSettingsPaths.settings)).json()).toMatchObject({
+    revision: 0,
+    primary: 'groq',
+  });
+  await expect(readFile(path)).rejects.toMatchObject({ code: 'ENOENT' });
+  expect((await post(aiSettingsPaths.change, { ...draft, model: 'not-available' })).json()).toEqual(
+    {
+      reason: 'model-unavailable',
+    },
+  );
+  expect((await post(aiSettingsPaths.change, { ...draft, model: 'bad model' })).statusCode).toBe(
+    400,
+  );
+  expect((await post(aiSettingsPaths.change, { ...draft, action: 'save' })).json()).toMatchObject({
+    revision: 1,
+    primary: 'openai',
+    model: draft.model,
+  });
+  await app.close();
+  app = buildApp(config());
+  const provider = app.sessions.providers(app.sessions.create().sessionId)?.language;
+  expect(provider).toBeTruthy();
+  for await (const _text of provider!.stream(
+    { system: 'Synthetic', text: 'Synthetic' },
+    new AbortController().signal,
+  )) {
+    expect(_text).toBe('ready');
+  }
+  expect(requests.at(-1)?.data?.model).toBe(draft.model);
+});
+
+it('sends only the custom credential to the exact operator-approved endpoint', async () => {
+  const endpoint = 'https://provider.example.test/v1';
+  const requests = mockProviders();
+  app = buildApp(config(endpoint));
+  const draft = {
+    action: 'save',
+    revision: 0,
+    primary: 'openai',
+    speech: null,
+    model: 'fixture-model',
+  };
+  expect((await post(aiSettingsPaths.change, { ...draft, key: openAiKey })).statusCode).toBe(200);
+  requests.length = 0;
+  const custom = { ...draft, revision: 1, endpoint };
+  expect((await post(aiSettingsPaths.change, custom)).json()).toEqual({ reason: 'missing-key' });
+  expect(
+    (
+      await post(aiSettingsPaths.change, {
+        ...custom,
+        endpoint: 'https://other.example.test/v1',
+        key: 'custom-fixture-key',
+      })
+    ).json(),
+  ).toEqual({ reason: 'endpoint-not-allowed' });
+  expect(requests).toHaveLength(0);
+  const saved = await post(aiSettingsPaths.change, { ...custom, key: 'custom-fixture-key' });
+  expect(saved.json()).toMatchObject({
+    endpoint,
+    custom: { endpoint, credential: 'saved' },
+    capabilities: { audio: false },
+  });
+  expect(saved.body).not.toContain('custom-fixture-key');
+  expect(requests).toHaveLength(4);
+  for (const { target, headers } of requests) {
+    expect(target.toString()).toBe(endpoint + '/chat/completions');
+    expect(headers.get('authorization')).toBe('Bearer custom-fixture-key');
+  }
+  await app.close();
+  app = buildApp(config('https://replacement.example.test/v1'));
+  expect((await post(aiSettingsPaths.settings)).json()).toMatchObject({
+    capabilities: { configuration: 'unavailable', language: false },
+    custom: { credential: 'missing' },
+  });
 });

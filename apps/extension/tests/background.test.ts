@@ -5,6 +5,7 @@ import { initialStatus } from '../session/session-state';
 const messaging = vi.hoisted(() => ({ workerCommand: vi.fn(), ensureOffscreen: vi.fn() }));
 vi.mock('../lib/messaging', () => messaging);
 vi.mock('../capture/visible-frame', () => ({
+  screenshotThumbnail: async () => 'data:image/jpeg;base64,dGh1bWI=',
   normalizeVisibleFrame: async () => ({ mimeType: 'image/jpeg', data: 'c3ludGhldGlj' }),
 }));
 vi.mock('../lib/offscreen', () => ({
@@ -25,32 +26,58 @@ async function setup(url = meeting.url) {
   const getMediaStreamId = vi.fn();
   const captureVisibleTab = vi.fn();
   const onActivated = vi.fn();
-  const executeScript = vi.fn(async () => [{ result: url, documentId: meeting.documentId }]);
+  const onCommand = vi.fn();
+  const onInstalled = vi.fn();
+  const onMenuClick = vi.fn();
+  const createMenu = vi.fn();
+  const executeScript = vi.fn(async (details?: { func?: { name?: string }; args?: unknown[] }) => [
+    {
+      result: details?.func?.name === 'meetingOverlayMask' ? undefined : url,
+      documentId: meeting.documentId,
+    },
+  ]);
   const query = vi.fn(async () => [{ id: meeting.tabId, url, windowId: 8 }]);
   messaging.ensureOffscreen.mockReset().mockResolvedValue(undefined);
   messaging.workerCommand.mockReset().mockResolvedValue({ ok: true, status: initialStatus(true) });
   vi.stubEnv('VITE_ENABLE_MEDIA', 'true');
   vi.stubGlobal('defineBackground', (setup: () => void) => setup);
   vi.stubGlobal('chrome', {
-    runtime: { id, getURL: extensionUrl, onMessage: { addListener: listeners } },
+    runtime: {
+      id,
+      getURL: extensionUrl,
+      onMessage: { addListener: listeners },
+      onInstalled: { addListener: onInstalled },
+    },
+    contextMenus: { create: createMenu, onClicked: { addListener: onMenuClick } },
     tabs: {
       query,
+      get: async () => ({ id: meeting.tabId, url, windowId: 8 }),
       captureVisibleTab,
       onActivated: { addListener: onActivated },
       onUpdated: { addListener: onUpdated },
       onRemoved: { addListener: vi.fn() },
     },
-    action: { setBadgeText: vi.fn().mockResolvedValue(undefined) },
+    action: {
+      setBadgeText: vi.fn().mockResolvedValue(undefined),
+      setTitle: vi.fn().mockResolvedValue(undefined),
+      openPopup: vi.fn().mockResolvedValue(undefined),
+    },
     scripting: { executeScript },
+    commands: { onCommand: { addListener: onCommand } },
     tabCapture: { getMediaStreamId, onStatusChanged: { addListener: vi.fn() } },
   });
   const { default: background } = await import('../entrypoints/background');
   (background as unknown as () => void)();
-  const send = (command: PopupCommand, documentId = 'popup-document') =>
+  const send = (command: PopupCommand, documentId = 'popup-document', inTab = false) =>
     new Promise<Reply>((resolve) => {
       listeners.mock.calls[0]?.[0](
         { target: 'worker', command },
-        { id, url: extensionUrl('popup.html'), documentId },
+        {
+          id,
+          url: extensionUrl('popup.html'),
+          documentId,
+          ...(inTab && { tab: { id: 17 }, frameId: 0 }),
+        },
         resolve,
       );
     });
@@ -62,6 +89,10 @@ async function setup(url = meeting.url) {
     onUpdated,
     captureVisibleTab,
     onActivated,
+    onCommand,
+    onInstalled,
+    onMenuClick,
+    createMenu,
   };
 }
 
@@ -72,6 +103,28 @@ it('connects before joining a meeting without requesting any tab access', async 
   expect(query).not.toHaveBeenCalled();
   expect(executeScript).not.toHaveBeenCalled();
   await expect(send({ type: 'inspect-meeting' })).resolves.toMatchObject({ ok: false });
+});
+
+it('restores session status in a top-level extension popup tab', async () => {
+  const { send } = await setup();
+  await expect(send({ type: 'status' }, 'standalone-popup', true)).resolves.toMatchObject({
+    ok: true,
+  });
+  expect(messaging.workerCommand).toHaveBeenCalledWith({ type: 'validate' });
+});
+
+it('coalesces End and rejects Create until the previous session is cleared', async () => {
+  const { send } = await setup();
+  const ending = Promise.withResolvers<Reply>();
+  messaging.workerCommand.mockReturnValueOnce(ending.promise);
+  const first = send({ type: 'end' });
+  const second = send({ type: 'end' });
+  await expect(send({ type: 'connect' })).resolves.toMatchObject({ ok: false });
+  ending.resolve({ ok: true, status: initialStatus(true) });
+  await expect(first).resolves.toMatchObject({ ok: true });
+  await expect(second).resolves.toMatchObject({ ok: true });
+  expect(messaging.workerCommand).toHaveBeenCalledTimes(1);
+  await expect(send({ type: 'connect' })).resolves.toMatchObject({ ok: true });
 });
 
 it('rejects a same-URL reload between consent and activation', async () => {
@@ -164,3 +217,219 @@ it('keeps a screenshot local until the same popup confirms it', async () => {
   );
   await expect(send(confirm)).resolves.toMatchObject({ ok: false });
 });
+
+it('dispatches the master command by lifecycle state', async () => {
+  const { onCommand } = await setup();
+  const listener = onCommand.mock.calls[0]?.[0];
+  listener('other-command');
+  expect(messaging.workerCommand).not.toHaveBeenCalled();
+  listener('assistant-toggle');
+  await vi.waitFor(() => expect(messaging.workerCommand).toHaveBeenCalledWith({ type: 'create' }));
+});
+
+it('pauses without requesting another stream and suppresses repeated commands', async () => {
+  const { onCommand, getMediaStreamId } = await setup();
+  const listener = onCommand.mock.calls[0]?.[0];
+  const status = { ...initialStatus(true), phase: 'ready', viewerMode: 'live' };
+  messaging.workerCommand.mockResolvedValue({ ok: true, status });
+  listener('assistant-toggle');
+  listener('assistant-toggle');
+  await vi.waitFor(() =>
+    expect(messaging.workerCommand).toHaveBeenCalledWith({
+      type: 'control',
+      action: { type: 'pause' },
+    }),
+  );
+  expect(
+    messaging.workerCommand.mock.calls.filter(([command]) => command.type === 'control'),
+  ).toHaveLength(1);
+  expect(getMediaStreamId).not.toHaveBeenCalled();
+});
+
+it('does not start or authorize an individual source while paused', async () => {
+  const { onCommand, getMediaStreamId } = await setup();
+  messaging.workerCommand.mockResolvedValue({
+    ok: true,
+    status: {
+      ...initialStatus(true),
+      phase: 'ready',
+      viewerMode: 'live',
+      controls: { paused: { audio: true, vision: true } },
+    },
+  });
+  const listener = onCommand.mock.calls[0]?.[0];
+  listener('audio-toggle');
+  await vi.waitFor(() =>
+    expect(messaging.workerCommand).toHaveBeenCalledWith({
+      type: 'analysis-notice',
+      message: 'Resume the session before changing capture.',
+    }),
+  );
+  expect(getMediaStreamId).not.toHaveBeenCalled();
+});
+
+it.each([
+  ['audio-toggle', 'audio'],
+  ['video-toggle', 'vision'],
+] as const)('dispatches %s to its own active input only', async (shortcut, type) => {
+  const { onCommand, getMediaStreamId } = await setup();
+  messaging.workerCommand.mockResolvedValue({
+    ok: true,
+    status: {
+      ...initialStatus(true),
+      phase: 'ready',
+      viewerMode: 'live',
+      controls: { audio: 'active', vision: 'active' },
+    },
+  });
+  onCommand.mock.calls[0]?.[0](shortcut);
+  await vi.waitFor(() =>
+    expect(messaging.workerCommand).toHaveBeenCalledWith({
+      type: 'control',
+      action: { type, enabled: false },
+    }),
+  );
+  expect(
+    messaging.workerCommand.mock.calls.filter(([command]) => command.type === 'control'),
+  ).toHaveLength(1);
+  expect(getMediaStreamId).not.toHaveBeenCalled();
+});
+
+it('restricts selection menu visibility and sends the current approved document selection', async () => {
+  const { onInstalled, onMenuClick, createMenu, executeScript } = await setup();
+  onInstalled.mock.calls[0]?.[0]();
+  const menu = createMenu.mock.calls[0]?.[0];
+  expect(menu).toMatchObject({
+    contexts: ['selection'],
+    documentUrlPatterns: expect.arrayContaining(['https://meet.google.com/*']),
+  });
+  expect(menu.documentUrlPatterns).not.toContain('<all_urls>');
+  messaging.workerCommand.mockResolvedValue({
+    ok: true,
+    status: { ...initialStatus(true), phase: 'ready', session: 'session', analysisAllowed: true },
+  });
+  const text = 'function f() {\n  return 1;\n}';
+  executeScript.mockImplementation(async (details) => [
+    {
+      result: details?.args?.length === 2 ? text : meeting.url,
+      documentId: meeting.documentId,
+    },
+  ]);
+  const click = onMenuClick.mock.calls[0]?.[0];
+  click({ menuItemId: menu.id, editable: true }, { id: meeting.tabId, url: meeting.url });
+  await vi.waitFor(() =>
+    expect(messaging.workerCommand).toHaveBeenCalledWith({
+      type: 'analysis-notice',
+      message: 'Select text on the main approved page.',
+    }),
+  );
+  expect(executeScript).not.toHaveBeenCalled();
+  click({ menuItemId: menu.id }, { id: meeting.tabId, url: meeting.url });
+  await vi.waitFor(() =>
+    expect(messaging.workerCommand).toHaveBeenCalledWith({
+      type: 'analysis-selection',
+      text,
+      session: 'session',
+    }),
+  );
+});
+
+it('captures a visible screenshot without a running video stream and drops it on navigation', async () => {
+  const { send, captureVisibleTab, onUpdated } = await setup();
+  const status = {
+    ...initialStatus(true),
+    phase: 'ready',
+    session: 'session',
+    analysisAllowed: true,
+    vision: 'off',
+  };
+  messaging.workerCommand.mockResolvedValue({ ok: true, status });
+  const rawCapture = Promise.withResolvers<string>();
+  captureVisibleTab.mockReturnValueOnce(rawCapture.promise);
+  const interrupted = send({ type: 'analyze-visible' });
+  await vi.waitFor(() => expect(captureVisibleTab).toHaveBeenCalledOnce());
+  onUpdated.mock.calls[0]?.[0](meeting.tabId, { status: 'loading' });
+  rawCapture.resolve('data:image/jpeg;base64,c3ludGhldGlj');
+  await expect(interrupted).resolves.toMatchObject({ ok: false });
+  expect(messaging.workerCommand).not.toHaveBeenCalledWith(
+    expect.objectContaining({ type: 'analysis-image' }),
+  );
+  captureVisibleTab.mockResolvedValue('data:image/jpeg;base64,c3ludGhldGlj');
+  await expect(send({ type: 'analyze-visible' })).resolves.toMatchObject({ ok: true });
+  expect(messaging.workerCommand).toHaveBeenCalledWith(
+    expect.objectContaining({
+      type: 'analysis-image',
+      session: 'session',
+      frame: { mimeType: 'image/jpeg', data: 'c3ludGhldGlj' },
+    }),
+  );
+});
+
+it('lets the master shortcut pause while screenshot capture is still in progress', async () => {
+  const { captureVisibleTab, onCommand } = await setup();
+  messaging.workerCommand.mockResolvedValue({
+    ok: true,
+    status: { ...initialStatus(true), phase: 'ready', session: 'session', analysisAllowed: true },
+  });
+  const image = Promise.withResolvers<string>();
+  captureVisibleTab.mockReturnValueOnce(image.promise);
+  const command = onCommand.mock.calls[0]?.[0];
+  command('capture-and-answer');
+  await vi.waitFor(() => expect(captureVisibleTab).toHaveBeenCalledOnce());
+  command('assistant-toggle');
+  await vi.waitFor(() =>
+    expect(messaging.workerCommand).toHaveBeenCalledWith({
+      type: 'control',
+      action: { type: 'pause' },
+    }),
+  );
+  image.resolve('data:image/jpeg;base64,c3ludGhldGlj');
+  await vi.waitFor(() =>
+    expect(messaging.workerCommand).toHaveBeenCalledWith({
+      type: 'analysis-notice',
+      message: 'The approved tab changed.',
+    }),
+  );
+  expect(messaging.workerCommand).not.toHaveBeenCalledWith(
+    expect.objectContaining({ type: 'analysis-image' }),
+  );
+});
+
+it('discards a managed media grant if the approved document changes during authorization', async () => {
+  const { send, executeScript, getMediaStreamId } = await setup();
+  messaging.workerCommand.mockImplementation(async (command: { type: string }) => ({
+    ok: true,
+    status: initialStatus(true),
+    ...(command.type === 'prepare-live' && { inputs: { audio: true, vision: true } }),
+  }));
+  const start = send({ type: 'authorize-live', meeting, authorized: true, input: 'vision' });
+  await vi.waitFor(() => expect(getMediaStreamId).toHaveBeenCalledOnce());
+  executeScript.mockResolvedValue([{ result: meeting.url, documentId: 'reloaded' }]);
+  getMediaStreamId.mock.calls[0]?.[1]('stale-stream');
+
+  await expect(start).resolves.toMatchObject({ ok: false });
+  expect(messaging.workerCommand).not.toHaveBeenCalledWith(
+    expect.objectContaining({ type: 'start-live' }),
+  );
+  expect(messaging.workerCommand).toHaveBeenCalledWith(
+    expect.objectContaining({ type: 'cancel-live' }),
+  );
+});
+
+it.each([
+  ['generate-answer', { type: 'ask-shortcut', operation: 'generate' }],
+  ['regenerate-answer', { type: 'ask-shortcut', operation: 'regenerate' }],
+  ['stop-generation', { type: 'ask-shortcut', operation: 'stop' }],
+  ['focus-ask', { type: 'ask-focus' }],
+] as const)(
+  'dispatches the Phase 4 command %s through the current session',
+  async (shortcut, expected) => {
+    const { onCommand } = await setup();
+    messaging.workerCommand.mockResolvedValue({
+      ok: true,
+      status: { ...initialStatus(true), phase: 'ready', session: 'session' },
+    });
+    onCommand.mock.calls[0]?.[0](shortcut);
+    await vi.waitFor(() => expect(messaging.workerCommand).toHaveBeenCalledWith(expected));
+  },
+);

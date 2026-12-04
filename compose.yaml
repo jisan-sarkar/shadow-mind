@@ -14,6 +14,8 @@ services:
       NODE_ENV: development
     expose:
       - '3000'
+    volumes:
+      - knowledge:/home/node/.shadow-mind/knowledge
     init: true
     stop_grace_period: 35s
     healthcheck:
@@ -38,3 +40,6 @@ services:
         condition: service_healthy
     ports:
       - '127.0.0.1:8080:80'
+
+volumes:
+  knowledge:

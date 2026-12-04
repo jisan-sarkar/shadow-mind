@@ -8,7 +8,7 @@ export type Fragment = Pick<Transcript, 'text' | 'source' | 'timestamp'> & {
 };
 
 function tokens(text: string) {
-  return [...text.matchAll(/[\p{L}\p{N}]+/gu)];
+  return [...text.matchAll(/[\p{L}\p{M}\p{N}]+/gu)];
 }
 
 function words(text: string) {

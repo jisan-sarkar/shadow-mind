@@ -12,17 +12,21 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@fastify/websocket": "^11.2.0",
     "@shadow-mind/shared": "workspace:*",
     "fastify": "^5.12.8",
-    "zod": "^4.0.0",
-    "@fastify/websocket": "^11.2.0",
+    "saxes": "^6.0.0",
+    "sharp": "^0.35.6",
+    "unpdf": "^2.2.3",
     "ws": "^8.18.0",
-    "sharp": "^0.35.6"
+    "yauzl": "^3.4.0",
+    "zod": "^4.0.0"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
+    "@types/ws": "^8.18.0",
+    "@types/yauzl": "^3.4.0",
     "tsx": "^4.20.0",
-    "vitest": "^4.1.12",
-    "@types/ws": "^8.18.0"
+    "vitest": "^4.1.12"
   }
 }

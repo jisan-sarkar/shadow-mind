@@ -1,8 +1,8 @@
 export function meetingPlatform(url: string | undefined) {
   if (!url) return null;
   try {
-    const { protocol, origin, pathname } = new URL(url);
-    if (protocol !== 'https:') return null;
+    const { protocol, origin, pathname, username, password } = new URL(url);
+    if (protocol !== 'https:' || username || password) return null;
     if (origin === 'https://meet.google.com' && /^\/[a-z]{3}-[a-z]{4}-[a-z]{3}\/?$/.test(pathname))
       return 'meet';
     if (origin === 'https://app.zoom.us' && /^\/wc\/\d+\/(join|start)\/?$/.test(pathname))
@@ -21,16 +21,37 @@ export function meetingPlatform(url: string | undefined) {
   return null;
 }
 
+const configuredOrigins: string = import.meta.env.VITE_APPROVED_CAPTURE_ORIGINS ?? '';
 const approvedOrigins = new Set(
-  (import.meta.env.VITE_APPROVED_CAPTURE_ORIGINS ?? '')
-    .split(',')
-    .map((origin: string) => origin.trim()),
+  configuredOrigins.split(',').map((origin: string) => origin.trim()),
 );
 const meetingOrigins = new Set([
   'https://meet.google.com',
   'https://app.zoom.us',
   'https://teams.microsoft.com',
 ]);
+
+export function approvedSelectionPatterns(): string[] {
+  return [...new Set([...meetingOrigins, ...approvedOrigins])]
+    .filter((origin) => {
+      try {
+        const url = new URL(origin);
+        return (
+          url.origin === origin &&
+          (url.protocol === 'https:' ||
+            (import.meta.env.MODE === 'test' &&
+              url.protocol === 'http:' &&
+              ['127.0.0.1', 'localhost'].includes(url.hostname)))
+        );
+      } catch {
+        return false;
+      }
+    })
+    .map((origin) => {
+      const url = new URL(origin);
+      return `${url.protocol}//${url.hostname}/*`;
+    });
+}
 
 export function allowedTab(url: string | undefined): boolean {
   if (meetingPlatform(url)) return true;
@@ -54,11 +75,14 @@ export function allowedTab(url: string | undefined): boolean {
 }
 
 // Chrome's tabCapture stream ID is mandatory; never fall back to microphone or desktop.
-export function openTabStream(streamId: string, kind: 'audio' | 'video'): Promise<MediaStream> {
+export function openTabStream(
+  streamId: string,
+  kind: 'audio' | 'video' | 'both',
+): Promise<MediaStream> {
   const source = { mandatory: { chromeMediaSource: 'tab', chromeMediaSourceId: streamId } };
   return navigator.mediaDevices.getUserMedia({
-    audio: kind === 'audio' ? (source as unknown as MediaTrackConstraints) : false,
-    video: kind === 'video' ? (source as unknown as MediaTrackConstraints) : false,
+    audio: kind !== 'video' ? (source as unknown as MediaTrackConstraints) : false,
+    video: kind !== 'audio' ? (source as unknown as MediaTrackConstraints) : false,
   });
 }
 export function stopStream(stream: MediaStream | null): void {

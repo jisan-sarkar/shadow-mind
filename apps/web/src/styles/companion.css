@@ -1,0 +1,398 @@
+.app-shell {
+  min-height: 100dvh;
+  display: grid;
+  grid-template-columns: 216px minmax(0, 1fr);
+}
+.app-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  position: sticky;
+  top: 0;
+  height: 100dvh;
+  padding: 24px 12px 16px;
+  border-inline-end: 1px solid var(--line);
+  background: var(--surface);
+}
+.app-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink);
+  text-decoration: none;
+  padding: 0 8px;
+  font-weight: 650;
+}
+.app-sidebar nav {
+  display: grid;
+  gap: 4px;
+}
+.app-sidebar nav a {
+  color: var(--subtle);
+  padding: 8px 12px;
+  min-height: 40px;
+  border: 1px solid transparent;
+  border-radius: var(--control-radius);
+  display: flex;
+  align-items: center;
+  text-decoration: none;
+  font-size: 0.9rem;
+}
+.app-sidebar nav a:hover,
+.app-sidebar nav a[aria-current],
+.app-sidebar nav a[data-current='true'] {
+  color: var(--ink);
+  background: var(--raised);
+}
+.app-sidebar nav a[aria-current],
+.app-sidebar nav a[data-current='true'] {
+  border-color: var(--line);
+  font-weight: 650;
+}
+.app-hosting {
+  color: var(--subtle);
+  margin-block-start: auto;
+  padding-inline: 12px;
+}
+.app-content,
+.management-shell {
+  min-width: 0;
+}
+.app-content a:not([class]) {
+  color: var(--accent);
+}
+.management-shell {
+  width: min(100% - 32px, 1120px);
+  margin: 24px auto;
+  gap: 16px;
+}
+.app-content h1 {
+  font-size: 1.625rem;
+  font-weight: 650;
+  line-height: 1.23;
+}
+.app-content :is(input:not([type='checkbox'], [type='radio']), select, textarea) {
+  color: var(--ink);
+  background: var(--panel);
+  border: 1px solid var(--control-border);
+  border-radius: var(--control-radius);
+  font: inherit;
+  min-width: 0;
+  max-width: 100%;
+  padding: 6px 8px;
+}
+.app-content .pair-form input {
+  padding-inline: 14px;
+}
+.section-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.section-tabs button[aria-pressed='true'],
+.history-actions button[aria-pressed='true'] {
+  background: var(--raised);
+  border-color: var(--accent);
+  color: var(--ink);
+  font-weight: 600;
+}
+.context-page .knowledge-settings {
+  display: grid;
+  gap: 12px;
+}
+.context-page .knowledge-settings [hidden] {
+  display: none;
+}
+.context-page .knowledge-settings h2 {
+  font-size: 1.2rem;
+}
+.context-page .knowledge-settings :is(details, fieldset, form, .knowledge-item) {
+  min-width: 0;
+}
+.context-page .knowledge-settings fieldset {
+  border: 1px solid var(--line);
+  padding: 12px;
+  border-radius: 8px;
+}
+.context-page .knowledge-settings :is(label, .knowledge-item) {
+  margin-block: 8px;
+}
+.context-page .knowledge-settings :is(.knowledge-item, details[open] > :not(summary)) {
+  max-width: 780px;
+}
+.context-page .knowledge-settings .knowledge-item {
+  display: grid;
+  gap: 4px;
+  border-block-start: 1px solid var(--line);
+  padding-block: 12px;
+}
+.context-page .knowledge-settings .knowledge-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-block: 8px;
+}
+.context-page .knowledge-settings .knowledge-toggle {
+  display: flex;
+  align-items: flex-start;
+}
+.context-page .knowledge-settings pre {
+  overflow: auto;
+  max-height: 18rem;
+  white-space: pre-wrap;
+}
+@media (min-width: 768px) and (max-width: 1023px) {
+  .app-shell {
+    grid-template-columns: 148px minmax(0, 1fr);
+  }
+  .app-brand {
+    font-size: 0.85rem;
+  }
+}
+@media (max-width: 767px) {
+  .app-shell {
+    --mobile-nav-height: 50px;
+    display: block;
+    padding-block-end: calc(var(--mobile-nav-height) + env(safe-area-inset-bottom, 0px));
+  }
+  .app-sidebar {
+    z-index: 4;
+    position: fixed;
+    inset: auto 0 0;
+    height: auto;
+    padding: 3px 4px max(3px, env(safe-area-inset-bottom, 0px));
+    border: 0;
+    border-top: 1px solid var(--line);
+  }
+  .app-sidebar nav {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 2px;
+  }
+  .app-sidebar nav a {
+    padding: 4px 1px;
+    min-height: 42px;
+    justify-content: center;
+    font-size: 0.75rem;
+  }
+  .app-sidebar .app-brand,
+  .app-hosting {
+    display: none;
+  }
+  .app-content .pair-screen {
+    min-height: calc(100dvh - var(--mobile-nav-height));
+  }
+  .app-content .live-shell {
+    height: calc(100dvh - var(--mobile-nav-height));
+  }
+}
+@media (max-height: 430px) {
+  .app-sidebar {
+    overflow-y: auto;
+  }
+}
+
+.settings-layout {
+  display: grid;
+  grid-template-columns: 190px minmax(0, 740px);
+  gap: 24px;
+  align-items: start;
+}
+.settings-layout > nav {
+  display: grid;
+  gap: 4px;
+}
+.settings-layout nav a {
+  padding: 8px 10px;
+  text-decoration: none;
+  border-radius: 6px;
+  color: var(--ink);
+  font-size: 0.9rem;
+}
+.settings-layout nav a[aria-current],
+.settings-layout nav a:hover {
+  background: var(--raised);
+}
+.settings-content,
+.settings-content section,
+.settings-content .field,
+.settings-content fieldset,
+.data-settings-panels,
+.settings-status {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.settings-content h2 {
+  font-size: 1.25rem;
+}
+.settings-content :is(.key-field, .key-meta, .actions, .provider-row, .capabilities) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.settings-content .key-field input {
+  flex: 1;
+}
+.settings-content :is(.key-meta, .capabilities) {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.settings-content form {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.settings-content fieldset {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 12px;
+}
+.settings-content .appearance-preview {
+  margin-block-start: 12px;
+}
+@media (max-width: 767px) {
+  .settings-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+  .settings-layout > nav {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding-block-end: 8px;
+    border-block-end: 1px solid var(--line);
+  }
+  .settings-layout nav a {
+    min-height: 42px;
+    display: flex;
+    align-items: center;
+  }
+}
+
+.workspace-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+  padding-block-start: 12px;
+}
+.app-content .pair-dialog {
+  background: var(--surface);
+  border-radius: 12px;
+}
+.app-content .live-shell {
+  width: min(100% - 32px, 880px);
+  border-radius: 10px;
+}
+.app-content .live-shell .feed {
+  padding-block-end: 24px;
+}
+@media (max-width: 520px) {
+  .app-content .live-shell {
+    width: 100%;
+    border-radius: 0;
+  }
+}
+.history-search label {
+  max-width: 42rem;
+}
+.history-filter-details summary {
+  cursor: pointer;
+}
+.usage-details {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+  gap: 8px 12px;
+}
+.usage-details div {
+  display: grid;
+  gap: 2px;
+}
+.usage-details dt {
+  color: var(--muted);
+  font-size: 0.83rem;
+}
+.usage-details dd {
+  margin: 0;
+  font-weight: 550;
+}
+
+.app-content .live-shell {
+  background: transparent;
+  border-color: transparent;
+}
+.workspace-practice-link {
+  font-size: 0.86rem;
+  color: var(--accent);
+  padding: 4px;
+}
+.settings-content .appearance-preview {
+  font-size: var(--answer-size);
+}
+
+.session-options-content {
+  display: grid;
+  gap: 8px;
+  padding: 8px 0;
+}
+.session-options[open] {
+  flex-basis: 100%;
+}
+.session-options summary {
+  cursor: pointer;
+}
+
+@media (max-width: 480px) {
+  html {
+    scroll-padding-block-end: 56px;
+  }
+  .app-content .live-shell .topbar {
+    min-height: 52px;
+  }
+  .app-content .live-shell {
+    grid-template-rows: auto auto minmax(11.5rem, 1fr) auto;
+    min-height: min-content;
+  }
+  .app-content .live-shell .session-controls {
+    gap: 4px 8px;
+    padding: 6px 10px;
+    font-size: 0.82rem;
+  }
+  .app-content
+    .live-shell
+    :is(.session-controls button, .session-controls summary, .ask-bar button) {
+    min-height: 36px;
+    padding: 4px 8px;
+    font-size: 0.82rem;
+  }
+  .app-content .live-shell .answer {
+    padding-block: 8px;
+  }
+  .app-content .live-shell .feed {
+    padding-block-end: 8px;
+  }
+  .app-content .live-shell .ask-composer {
+    gap: 5px;
+    padding: 7px 10px;
+  }
+  .app-content .live-shell .ask-composer textarea {
+    min-height: 42px;
+  }
+}
+
+.history-settings-fields {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.history-settings-fields > button {
+  justify-self: start;
+}
+
+.settings-status details > :not(summary) {
+  margin-block-start: 10px;
+}

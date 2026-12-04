@@ -10,14 +10,14 @@ export class CaptureManager {
   #worklet: AudioWorkletNode | null = null;
   #epoch = 0;
   async start(
-    streamId: string,
+    input: string | MediaStream,
     submit: (chunk: AudioChunk) => Promise<void>,
     failed: (error?: unknown) => void,
     activity?: (levels: number[]) => void,
   ): Promise<void> {
     this.stop();
     const epoch = this.#epoch;
-    const stream = await openTabStream(streamId, 'audio');
+    const stream = typeof input === 'string' ? await openTabStream(input, 'audio') : input;
     if (epoch !== this.#epoch) {
       stopStream(stream);
       throw new Error('Capture cancelled');

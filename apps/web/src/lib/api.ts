@@ -4,14 +4,16 @@ import {
   apiErrorResponseSchema,
   pairingCodeSchema,
   viewerSessionResponseSchema,
+  tokenSchema,
 } from '@shadow-mind/shared';
 import type { ViewerSessionResponse } from '@shadow-mind/shared';
 
 export async function pairSession(
   code: string,
   signal: AbortSignal,
+  handoff = false,
 ): Promise<ViewerSessionResponse> {
-  if (!pairingCodeSchema.safeParse(code).success)
+  if (!(handoff ? tokenSchema : pairingCodeSchema).safeParse(code).success)
     throw new Error('Enter a valid six-digit pairing code.');
   if (
     location.protocol !== 'https:' &&
@@ -28,13 +30,16 @@ export async function pairSession(
   else signal.addEventListener('abort', abort, { once: true });
   const timeout = setTimeout(abort, 8000);
   try {
-    const response = await fetch(API_PATHS.pair, {
+    const response = await fetch(handoff ? API_PATHS.handoff : API_PATHS.pair, {
       method: 'POST',
       credentials: 'omit',
       cache: 'no-store',
       redirect: 'error',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ version: PROTOCOL_VERSION, pairingCode: code }),
+      body: JSON.stringify({
+        version: PROTOCOL_VERSION,
+        ...(handoff ? { code } : { pairingCode: code }),
+      }),
       signal: controller.signal,
     });
     const data: unknown = await response.json();
@@ -51,4 +56,17 @@ export async function pairSession(
     clearTimeout(timeout);
     signal.removeEventListener('abort', abort);
   }
+}
+
+export async function endSession(token: string): Promise<void> {
+  const response = await fetch(API_PATHS.endSession, {
+    method: 'POST',
+    credentials: 'omit',
+    cache: 'no-store',
+    redirect: 'error',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+    body: '{}',
+    signal: AbortSignal.timeout(4000),
+  });
+  if (response.status !== 204 && response.status !== 401) throw new Error('Session cleanup failed');
 }

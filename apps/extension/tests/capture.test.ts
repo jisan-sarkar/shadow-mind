@@ -19,6 +19,7 @@ describe('authorized media utilities', () => {
     expect(allowedTab('https://meet.google.com/')).toBe(false);
     expect(allowedTab('https://meet.google.com/landing')).toBe(false);
     expect(allowedTab('https://meet.google.com.example.com/')).toBe(false);
+    expect(allowedTab('https://operator:secret@meet.google.com/abc-defg-hij')).toBe(false);
     expect(allowedTab('http://meet.google.com/')).toBe(false);
     expect(allowedTab(undefined)).toBe(false);
   });
@@ -81,8 +82,9 @@ describe('capture resource cleanup', () => {
       }),
     };
     const track = { readyState: 'live', stop, addEventListener: vi.fn() };
+    const getUserMedia = vi.fn(async () => ({ getTracks: () => [track] }));
     vi.stubGlobal('navigator', {
-      mediaDevices: { getUserMedia: async () => ({ getTracks: () => [track] }) },
+      mediaDevices: { getUserMedia },
     });
     vi.stubGlobal('chrome', { runtime: { getURL: (path: string) => path } });
     vi.stubGlobal(
@@ -114,6 +116,10 @@ describe('capture resource cleanup', () => {
         async () => {},
         () => {},
       );
+      expect(getUserMedia).toHaveBeenCalledExactlyOnceWith({
+        audio: { mandatory: { chromeMediaSource: 'tab', chromeMediaSourceId: 'synthetic-stream' } },
+        video: false,
+      });
       expect(sourceConnect.mock.calls).toEqual([[destination], [worklet]]);
       expect(worklet.connect).toHaveBeenCalledExactlyOnceWith(destination);
       expect(() => manager.stop()).not.toThrow();

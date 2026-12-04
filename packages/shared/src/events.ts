@@ -1,5 +1,9 @@
+import { analysisInputSchema } from './analysis-input.js';
+import { askActionSchema, maxAskText } from './ask.js';
+import { knowledgeCredentialSchema } from './knowledge.js';
 import { z } from 'zod';
 import { liveCapabilitiesSchema, liveDeltaSchema, liveSnapshotSchema } from './live.js';
+import { liveControlActionSchema, liveControlsSchema } from './live-controls.js';
 import { LIMITS, PROTOCOL_VERSION } from './constants.js';
 import { coachingActionSchema, coachingRoundSchema } from './coaching.js';
 import { practiceAnswersSchema, practiceTrackSchema } from './practice.js';
@@ -38,6 +42,28 @@ export const clientEventSchema = z.discriminatedUnion('type', [
   z.strictObject({ ...request, type: z.literal('pairing.watch') }),
   z.strictObject({ ...request, type: z.literal('pairing.renew') }),
   z.strictObject({ ...request, type: z.literal('viewer.ready') }),
+  z.strictObject({ ...request, type: z.literal('live.overlay'), ready: z.boolean() }),
+  z.strictObject({ ...request, type: z.literal('live.controls'), action: liveControlActionSchema }),
+  z.strictObject({ ...request, type: z.literal('ask.action'), action: askActionSchema }),
+  z.strictObject({
+    ...request,
+    type: z.literal('input.analyze'),
+    input: analysisInputSchema,
+    authorizedUse: z.literal(true),
+  }),
+  z.strictObject({ ...request, type: z.literal('live.handoff') }),
+  z.strictObject({
+    ...request,
+    type: z.literal('live.input-ready'),
+    input: z.enum(['audio', 'vision']),
+    activation: idSchema,
+  }),
+  z.strictObject({
+    ...request,
+    type: z.literal('live.input-failed'),
+    input: z.enum(['audio', 'vision']),
+    revision: sequenceSchema,
+  }),
   z.strictObject({
     ...request,
     type: z.literal('capture.state'),
@@ -47,6 +73,8 @@ export const clientEventSchema = z.discriminatedUnion('type', [
     activation: idSchema.optional(),
     sourceChange: z.literal(true).optional(),
     speechOnly: z.literal(true).optional(),
+    withCaptions: z.literal(true).optional(),
+    authorizationRevision: sequenceSchema.optional(),
   }),
   z.strictObject({
     ...request,
@@ -67,11 +95,13 @@ export const clientEventSchema = z.discriminatedUnion('type', [
   z.strictObject({
     ...request,
     type: z.literal('vision.set'),
+    authorizationRevision: sequenceSchema.optional(),
     activation: idSchema.nullable(),
   }),
   z.strictObject({
     ...request,
     type: z.literal('vision.share'),
+    purpose: z.enum(['context', 'shortcut']).optional(),
     activation: idSchema,
     authorizedUse: z.literal(true),
     frame: visualFrameSchema,
@@ -80,6 +110,17 @@ export const clientEventSchema = z.discriminatedUnion('type', [
     ...request,
     type: z.literal('profile.set'),
     text: z.string().trim().min(1).max(4000).nullable(),
+  }),
+  z.strictObject({
+    ...request,
+    type: z.literal('knowledge.select'),
+    credential: knowledgeCredentialSchema,
+    profileId: idSchema.nullable(),
+  }),
+  z.strictObject({
+    ...request,
+    type: z.literal('history.attach'),
+    credential: knowledgeCredentialSchema,
   }),
   z.strictObject({ ...request, type: z.literal('input.manual'), text: textSchema }),
   z.strictObject({
@@ -99,10 +140,18 @@ export const serverEventSchema = z.discriminatedUnion('type', [
     ...request,
     type: z.literal('auth.ok'),
     role: roleSchema,
+    controls: liveControlsSchema.optional(),
     snapshot: sessionSnapshotSchema,
   }),
   z.strictObject({ ...request, type: z.literal('pong') }),
-  z.strictObject({ ...request, type: z.literal('ack') }),
+  z.strictObject({ ...request, type: z.literal('ack'), analysisId: idSchema.optional() }),
+  z.strictObject({
+    ...request,
+    type: z.literal('ask.transcript'),
+    text: z.string().max(maxAskText),
+  }),
+  z.strictObject({ version, type: z.literal('live.controls'), controls: liveControlsSchema }),
+  z.strictObject({ ...request, type: z.literal('live.handoff'), code: tokenSchema }),
   z.strictObject({
     version,
     type: z.literal('live.snapshot'),
@@ -186,6 +235,14 @@ const roleEvents = {
     'pairing.watch',
     'pairing.renew',
     'live.enable',
+    'live.overlay',
+    'live.sync',
+    'live.controls',
+    'live.handoff',
+    'live.input-ready',
+    'live.input-failed',
+    'input.analyze',
+    'ask.action',
     'capture.state',
     'input.audio',
     'input.caption',
@@ -193,6 +250,8 @@ const roleEvents = {
     'vision.set',
     'vision.share',
     'profile.set',
+    'knowledge.select',
+    'history.attach',
     'assistant.cancel',
   ],
   viewer: [
@@ -204,6 +263,9 @@ const roleEvents = {
     'coach.action',
     'live.sync',
     'viewer.ready',
+    'ask.action',
+    'live.controls',
+    'profile.set',
     'assistant.cancel',
   ],
 } as const satisfies Record<Role, readonly ClientEventType[]>;

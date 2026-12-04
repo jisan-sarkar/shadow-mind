@@ -1,8 +1,9 @@
+import { highlightCode, safeAnswerLink } from '@shadow-mind/shared/answer-markdown';
 import { useState } from 'react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
-function CodeBlock({ text }: { text: string }) {
+function CodeBlock({ text, language }: { text: string; language: string }) {
   const [notice, setNotice] = useState('');
   async function copy() {
     try {
@@ -19,7 +20,17 @@ function CodeBlock({ text }: { text: string }) {
       </button>
       <span role="status">{notice}</span>
       <pre tabIndex={0}>
-        <code>{text}</code>
+        <code>
+          {highlightCode(text, language).map((node, index) =>
+            typeof node === 'string' ? (
+              node
+            ) : (
+              <span className={node.className} key={index}>
+                {node.children.join('')}
+              </span>
+            ),
+          )}
+        </code>
       </pre>
     </div>
   );
@@ -33,6 +44,8 @@ export default function AnswerContent({ text }: { text: string }) {
         remarkPlugins={[remarkGfm]}
         allowedElements={[
           'p',
+          'a',
+          'del',
           'strong',
           'em',
           'ul',
@@ -62,6 +75,16 @@ export default function AnswerContent({ text }: { text: string }) {
           h2: ({ children }) => <h3>{children}</h3>,
           h5: ({ children }) => <h4>{children}</h4>,
           h6: ({ children }) => <h4>{children}</h4>,
+          a: ({ href, children }) => {
+            const safe = safeAnswerLink(href);
+            return safe ? (
+              <a href={safe} target="_blank" rel="noopener noreferrer">
+                {children}
+              </a>
+            ) : (
+              <>{children}</>
+            );
+          },
           pre: ({ children }) => <>{children}</>,
           table: ({ children }) => (
             <div className="table-scroll" role="region" aria-label="Answer table" tabIndex={0}>
@@ -70,7 +93,10 @@ export default function AnswerContent({ text }: { text: string }) {
           ),
           code: ({ children, className }) =>
             className || String(children).includes('\n') ? (
-              <CodeBlock text={String(children).replace(/\n$/, '')} />
+              <CodeBlock
+                text={String(children).replace(/\n$/, '')}
+                language={className?.replace(/^language-/, '') ?? ''}
+              />
             ) : (
               <code>{children}</code>
             ),

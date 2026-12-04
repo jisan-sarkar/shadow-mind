@@ -1,0 +1,491 @@
+import { useEffect, useId, useRef, useState } from 'react';
+import {
+  LIMITS,
+  defaultAnswerPreferences,
+  maxAskText,
+  maxAttachments,
+  maxDocuments,
+} from '@shadow-mind/shared';
+import type { AnswerPreferences, AskAction, Conversation, LiveSnapshot } from '@shadow-mind/shared';
+import {
+  documentAccept,
+  encodeDocument,
+  encodeImage,
+  imageAccept,
+  isImage,
+  validateFile,
+} from './files';
+import { recordQuestion } from './voice';
+
+export type AskRequest = (action: AskAction) => Promise<{ analysisId?: string; text?: string }>;
+
+export function AnswerMode({
+  preferences = defaultAnswerPreferences,
+  change,
+  request,
+  disabled,
+  conversation,
+}: {
+  preferences?: AnswerPreferences | undefined;
+  change: (preferences: AnswerPreferences) => Promise<unknown>;
+  request: AskRequest;
+  disabled?: boolean | undefined;
+  conversation?: Conversation | undefined;
+}) {
+  const [notice, setNotice] = useState('');
+  const pending = useRef(false);
+  const [busy, setBusy] = useState(false);
+  async function run(action: () => Promise<unknown>) {
+    if (pending.current) return;
+    pending.current = true;
+    setBusy(true);
+    setNotice('');
+    try {
+      await action();
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'Could not update answer mode.');
+    } finally {
+      pending.current = false;
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="ask-mode">
+      <label>
+        Answer mode{' '}
+        <select
+          value={preferences.mode}
+          disabled={disabled || busy}
+          onChange={(event) => {
+            const mode = event.currentTarget.value === 'on-demand' ? 'on-demand' : 'automatic';
+            void run(() => change({ ...preferences, mode }));
+          }}
+        >
+          <option value="automatic">Automatic</option>
+          <option value="on-demand">On-demand</option>
+        </select>
+      </label>
+      {preferences.mode === 'on-demand' && (
+        <button
+          type="button"
+          disabled={disabled || busy}
+          onClick={() => void run(() => request({ type: 'generate', authorizedUse: true }))}
+        >
+          Generate Answer
+        </button>
+      )}
+      {preferences.mode === 'on-demand' && conversation?.candidate && (
+        <p dir="auto" className="question-preview">
+          <strong>Latest question</strong> {conversation.candidate.text}
+        </p>
+      )}
+      {conversation?.waiting && !conversation.candidate && (
+        <small role="status">Waiting for question completion…</small>
+      )}
+      {notice && <small role="status">{notice}</small>}
+    </div>
+  );
+}
+
+export function AskComposer({
+  request,
+  live,
+  disabled,
+  screenshot,
+  selectText,
+  externalImages = 0,
+  selection,
+  clearSelection,
+  initialDraft = '',
+  saveDraft,
+  focusSignal,
+  compact,
+}: {
+  request: AskRequest;
+  live: LiveSnapshot | null;
+  disabled?: boolean | undefined;
+  screenshot?: (() => Promise<unknown>) | undefined;
+  selectText?: (() => Promise<unknown>) | undefined;
+  externalImages?: number | undefined;
+  selection?: string | undefined;
+  clearSelection?: (() => Promise<unknown>) | undefined;
+  initialDraft?: string | undefined;
+  saveDraft?: ((text: string) => void) | undefined;
+  focusSignal?: number | undefined;
+  compact?: boolean | undefined;
+}) {
+  const [draft, setDraft] = useState(initialDraft);
+  const [files, setFiles] = useState<File[]>([]);
+  const [preview, setPreview] = useState<{ name: string; url?: string; text?: string }>();
+  const [consent, setConsent] = useState(false);
+  const [submitted, setSubmitted] = useState<string>();
+  const [pending, setPending] = useState(false);
+  const [recording, setRecording] = useState<'permission' | 'recording' | 'transcribing'>();
+  const [started, setStarted] = useState(0);
+  const [elapsed, setElapsed] = useState(0);
+  const [notice, setNotice] = useState('');
+  const stopVoice = useRef<(() => void) | undefined>(undefined);
+  const voice = useRef<AbortController | undefined>(undefined);
+  const operation = useRef(false);
+  const draftValue = useRef(initialDraft);
+  const picker = useRef<HTMLInputElement>(null);
+  const textarea = useRef<HTMLTextAreaElement>(null);
+  const heading = useId();
+  const active =
+    live?.cards.find(
+      ({ status, source }) =>
+        status === 'streaming' && (source === 'ask' || source === 'on-demand'),
+    ) ?? live?.cards.find(({ status }) => status === 'streaming');
+  const submittedCard = live?.cards.find(({ id }) => id === submitted);
+  const hasInput = Boolean(draft.trim() || files.length || externalImages || selection);
+  const blocked = Boolean(disabled || pending || recording || submitted);
+  useEffect(() => {
+    if (focusSignal) textarea.current?.focus();
+  }, [focusSignal]);
+  useEffect(() => () => voice.current?.abort(), []);
+  useEffect(() => {
+    if (disabled) voice.current?.abort();
+  }, [disabled]);
+  useEffect(() => {
+    if (!started) return;
+    const timer = setInterval(() => setElapsed(Math.floor((Date.now() - started) / 1000)), 250);
+    return () => clearInterval(timer);
+  }, [started]);
+  useEffect(() => {
+    if (!submittedCard || submittedCard.status === 'streaming') return;
+    if (submittedCard.status === 'completed') {
+      setDraft('');
+      draftValue.current = '';
+      saveDraft?.('');
+      setFiles([]);
+      setPreview(undefined);
+    } else {
+      setNotice(
+        submittedCard.status === 'cancelled'
+          ? 'Generation stopped. Your draft is available.'
+          : 'Generation did not complete. Your draft is available to retry.',
+      );
+    }
+    setSubmitted(undefined);
+  }, [submittedCard, saveDraft]);
+
+  function edit(text: string) {
+    draftValue.current = text;
+    setDraft(text);
+    saveDraft?.(text);
+  }
+  async function run(fn: () => Promise<unknown>) {
+    if (operation.current) return;
+    operation.current = true;
+    setPending(true);
+    setNotice('');
+    try {
+      await fn();
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'Could not send the request.');
+    } finally {
+      operation.current = false;
+      setPending(false);
+    }
+  }
+  function selectFiles(newFiles: File[]) {
+    try {
+      for (const file of newFiles) validateFile(file);
+      const combined = [...files, ...newFiles];
+      const images = combined.filter(isImage).length + externalImages;
+      if (
+        images > maxAttachments ||
+        combined.filter((file) => !isImage(file)).length > maxDocuments
+      )
+        throw new Error('Attach up to three images and two documents.');
+      setFiles(combined);
+      setNotice('');
+    } catch (error) {
+      setNotice((error as Error).message);
+    }
+  }
+  function submit() {
+    if (blocked || !hasInput || !consent) return;
+    void run(async () => {
+      const images = [];
+      const documents = [];
+      if (files.length) setNotice('Preparing attachments…');
+      for (const file of files) {
+        if (isImage(file)) images.push(await encodeImage(file));
+        else documents.push(await encodeDocument(file));
+      }
+      const input = {
+        text:
+          draft.trimEnd() || (externalImages || selection ? 'Analyze the attached material.' : ''),
+        images,
+        documents,
+      };
+      if (new TextEncoder().encode(JSON.stringify(input)).length > LIMITS.maxWireBytes - 256)
+        throw new Error(
+          'These attachments exceed the combined upload limit. Remove a file and retry.',
+        );
+      setNotice('Submitting to the configured AI provider…');
+      const reply = await request({ type: 'submit', input, authorizedUse: true });
+      if (reply.analysisId) setSubmitted(reply.analysisId);
+      setNotice('');
+    });
+  }
+  async function voiceQuestion() {
+    if (voice.current || operation.current || disabled || !consent) return;
+    const controller = new AbortController();
+    voice.current = controller;
+    setRecording('permission');
+    setNotice('');
+    try {
+      const pcm = await recordQuestion(controller.signal, (stop) => {
+        stopVoice.current = stop;
+        setRecording('recording');
+        setStarted(Date.now());
+      });
+      controller.signal.throwIfAborted();
+      setStarted(0);
+      setRecording('transcribing');
+      const { text } = await request({ type: 'voice', pcm, authorizedUse: true });
+      controller.signal.throwIfAborted();
+      if (!text) throw new Error('No speech was recognized.');
+      const combined = [draftValue.current, text].filter(Boolean).join('\n');
+      if (combined.length > maxAskText)
+        throw new Error('Shorten your draft before inserting the transcription.');
+      edit(combined);
+      textarea.current?.focus();
+    } catch (error) {
+      if (!controller.signal.aborted)
+        setNotice(
+          error instanceof DOMException && error.name === 'NotAllowedError'
+            ? 'Microphone permission was denied. Allow microphone access and try again.'
+            : error instanceof Error
+              ? error.message
+              : 'Voice transcription failed.',
+        );
+    } finally {
+      voice.current = undefined;
+      stopVoice.current = undefined;
+      setStarted(0);
+      setElapsed(0);
+      setRecording(undefined);
+    }
+  }
+
+  return (
+    <form
+      className={compact ? 'ask-composer ask-compact' : 'ask-composer'}
+      aria-labelledby={heading + '-label'}
+      onSubmit={(event) => {
+        event.preventDefault();
+        submit();
+      }}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape' && preview) {
+          event.stopPropagation();
+          setPreview(undefined);
+        }
+      }}
+    >
+      <label htmlFor={heading} id={heading + '-label'} className="ask-heading">
+        Ask AI
+      </label>
+      {files.length > 0 && (
+        <ul className="ask-files" aria-label="Attached files">
+          {files.map((file, index) => (
+            <li key={`${file.name}:${file.lastModified}:${index}`}>
+              <button
+                type="button"
+                disabled={blocked}
+                onClick={async () => {
+                  if (isImage(file)) {
+                    try {
+                      const image = await encodeImage(file);
+                      setPreview({ name: file.name, url: `data:image/jpeg;base64,${image.data}` });
+                    } catch (error) {
+                      setNotice(
+                        error instanceof Error ? error.message : 'Image preview unavailable.',
+                      );
+                    }
+                  } else
+                    setPreview({
+                      name: file.name,
+                      text: /\.(pdf|docx)$/i.test(file.name)
+                        ? 'Text is extracted securely when you send this file.'
+                        : await file.slice(0, 1500).text(),
+                    });
+                }}
+              >
+                {file.name} · {Math.max(1, Math.ceil(file.size / 1024))} KiB
+              </button>
+              <button
+                type="button"
+                disabled={blocked}
+                aria-label={`Remove ${file.name}`}
+                onClick={() => {
+                  setFiles(files.filter((_, position) => position !== index));
+                  setPreview(undefined);
+                }}
+              >
+                ×
+              </button>
+            </li>
+          ))}
+          <li>
+            <button
+              type="button"
+              disabled={blocked}
+              onClick={() => {
+                setFiles([]);
+                setPreview(undefined);
+              }}
+            >
+              Clear files
+            </button>
+          </li>
+        </ul>
+      )}
+      {selection && (
+        <div className="ask-selection">
+          <span>Selected text · {selection.length} characters</span>{' '}
+          <button
+            type="button"
+            disabled={blocked}
+            onClick={() => void run(async () => clearSelection?.())}
+          >
+            Remove selection
+          </button>
+        </div>
+      )}
+      {externalImages > 0 && (
+        <small>
+          {externalImages} captured screenshot{externalImages === 1 ? '' : 's'} attached
+        </small>
+      )}
+      {preview && (
+        <section className="ask-preview" aria-label={preview.name}>
+          {preview.url ? <img src={preview.url} alt={preview.name} /> : <pre>{preview.text}</pre>}
+          <button type="button" onClick={() => setPreview(undefined)}>
+            Close preview
+          </button>
+        </section>
+      )}
+      <textarea
+        id={heading}
+        ref={textarea}
+        rows={Math.min(4, Math.max(2, draft.split('\n').length))}
+        placeholder="Ask anything about your current session…"
+        maxLength={maxAskText}
+        value={draft}
+        disabled={Boolean(submitted)}
+        onChange={({ currentTarget }) => edit(currentTarget.value)}
+        onKeyDown={(event) => {
+          if (
+            event.key !== 'Enter' ||
+            event.shiftKey ||
+            event.nativeEvent.isComposing ||
+            event.keyCode === 229
+          )
+            return;
+          event.preventDefault();
+          submit();
+        }}
+      />
+      <label className="ask-consent">
+        <input
+          type="checkbox"
+          checked={consent}
+          onChange={({ currentTarget }) => setConsent(currentTarget.checked)}
+        />
+        Everyone has consented and this session permits AI assistance. Submitted content and voice
+        are sent to the configured provider.
+      </label>
+      <div className="ask-bar">
+        <input
+          hidden
+          type="file"
+          multiple
+          ref={picker}
+          accept={`${documentAccept},${imageAccept}`}
+          onChange={({ currentTarget }) => {
+            selectFiles(Array.from(currentTarget.files ?? []));
+            currentTarget.value = '';
+          }}
+        />
+        <button type="button" disabled={blocked} onClick={() => picker.current?.click()}>
+          Attach file
+        </button>
+        {screenshot && (
+          <button
+            type="button"
+            disabled={blocked || !consent || externalImages >= maxAttachments}
+            onClick={() => void run(screenshot)}
+          >
+            Screenshot
+          </button>
+        )}
+        {selectText && (
+          <button type="button" disabled={blocked || !consent} onClick={() => void run(selectText)}>
+            Attach selection
+          </button>
+        )}
+        {!recording && (
+          <button type="button" disabled={blocked || !consent} onClick={() => void voiceQuestion()}>
+            Record question
+          </button>
+        )}
+        {recording === 'recording' && (
+          <button
+            type="button"
+            onClick={() => {
+              setStarted(0);
+              setRecording('transcribing');
+              stopVoice.current?.();
+            }}
+          >
+            Stop recording
+          </button>
+        )}
+        {recording && (
+          <button type="button" onClick={() => voice.current?.abort()}>
+            {recording === 'transcribing' ? 'Discard transcription' : 'Cancel voice'}
+          </button>
+        )}
+        {active && (
+          <button
+            type="button"
+            disabled={pending}
+            onClick={() => void run(() => request({ type: 'stop', answerId: active.id }))}
+          >
+            Stop Generation
+          </button>
+        )}
+        <button
+          type="submit"
+          className="primary"
+          disabled={
+            blocked ||
+            !hasInput ||
+            !consent ||
+            Boolean(
+              live?.cards.some(
+                ({ status, source }) =>
+                  status === 'streaming' && (source === 'ask' || source === 'on-demand'),
+              ),
+            )
+          }
+        >
+          Send
+        </button>
+      </div>
+      <small role="status">
+        {recording === 'recording'
+          ? `Recording microphone · ${elapsed}s`
+          : recording === 'permission'
+            ? 'Waiting for microphone permission…'
+            : recording === 'transcribing'
+              ? 'Transcribing voice question…'
+              : notice}
+      </small>
+    </form>
+  );
+}

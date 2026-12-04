@@ -36,7 +36,7 @@ function tokens(text: string): string[] {
 }
 
 export function refersToSharedVisual(text: string): boolean {
-  return /\b(?:this image|(?:this|the) (?:screenshot|shared (?:image|code|function|diagram|equation|error)|(?:image|code|function|diagram|equation|error) (?:shown|on screen)))\b/i.test(
+  return /\b(?:on (?:the|my|your) screen|(?:this|that) (?:code|function|diagram|equation|error|image)|(?:this|the) (?:screenshot|shared (?:image|code|function|diagram|equation|error)|(?:image|code|function|diagram|equation|error) (?:shown|on screen)))\b/i.test(
     text,
   );
 }

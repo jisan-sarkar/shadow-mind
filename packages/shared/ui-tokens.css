@@ -1,47 +1,87 @@
 :root {
-  font-family: system-ui, sans-serif;
-  --bg: #f4f6fa;
+  color-scheme: light;
+  font-family:
+    system-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    sans-serif;
+  --bg: #f6f7fa;
   --panel: #fff;
-  --ink: #172033;
-  --muted: #4b596c;
-  --border: #d4dce6;
-  --control-border: #7c8899;
-  --accent: #2b54bf;
+  --ink: #182032;
+  --muted: #526078;
+  --border: #cbd2df;
+  --control-border: #77849a;
+  --accent: #4947a7;
+  --accent-hover: #39378e;
+  --accent-active: #302e7b;
+  --warning: #92400e;
   --on-accent: #fff;
-  --focus: #2b54bf;
-  --soft: #edf2fc;
-  --danger: #a32432;
-  --success: #17683e;
+  --focus: #4947a7;
+  --soft: #edf0f6;
+  --danger: #b91c1c;
+  --success: #166534;
 }
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --bg: #111724;
-  --panel: #172131;
-  --ink: #eef2f8;
-  --muted: #aebbd0;
-  --border: #46556b;
-  --control-border: #8391a5;
-  --accent: #a9bbff;
-  --on-accent: #111724;
-  --focus: #bdcaff;
-  --soft: #23344e;
-  --danger: #ffacb3;
-  --success: #9be2b6;
+  --bg: #141821;
+  --panel: #1d222e;
+  --ink: #e5e7eb;
+  --muted: #a3adbd;
+  --border: #353b49;
+  --control-border: #68748a;
+  --accent: #a5b4fc;
+  --accent-hover: #bac5ff;
+  --accent-active: #8e9de8;
+  --warning: #fbbf24;
+  --on-accent: #171b29;
+  --focus: #bac5ff;
+  --soft: #282e3c;
+  --danger: #f87171;
+  --success: #4ade80;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
     color-scheme: dark;
-    --bg: #111724;
-    --panel: #172131;
-    --ink: #eef2f8;
-    --muted: #aebbd0;
-    --border: #46556b;
-    --control-border: #8391a5;
-    --accent: #a9bbff;
-    --on-accent: #111724;
-    --focus: #bdcaff;
-    --soft: #23344e;
-    --danger: #ffacb3;
-    --success: #9be2b6;
+    --bg: #141821;
+    --panel: #1d222e;
+    --ink: #e5e7eb;
+    --muted: #a3adbd;
+    --border: #353b49;
+    --control-border: #68748a;
+    --accent: #a5b4fc;
+    --accent-hover: #bac5ff;
+    --accent-active: #8e9de8;
+    --warning: #fbbf24;
+    --on-accent: #171b29;
+    --focus: #bac5ff;
+    --soft: #282e3c;
+    --danger: #f87171;
+    --success: #4ade80;
   }
+}
+
+:root {
+  --answer-size: 1rem;
+  --control-radius: 8px;
+  --space-2: 8px;
+  --space-3: 12px;
+}
+:root[data-answer-size='small'] {
+  --answer-size: 0.875rem;
+}
+:root[data-answer-size='large'] {
+  --answer-size: 1.125rem;
+}
+.code-comment {
+  color: var(--muted);
+  font-style: italic;
+}
+.code-keyword {
+  color: var(--accent);
+  font-weight: 650;
+}
+.code-number,
+.code-string {
+  color: var(--success);
 }

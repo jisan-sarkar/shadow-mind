@@ -30,14 +30,23 @@ export function identifyProvider(baseUrl: string): AiProvider | undefined {
 }
 
 export const providerCatalog = {
+  defaultModel(provider: AiProvider): string {
+    return catalog[provider].language;
+  },
   language(
     provider: AiProvider,
     apiKey: string,
     timeoutMs: number,
     model?: string,
+    endpoint?: string,
   ): LanguageProvider {
     const entry = catalog[provider];
-    const settings = { apiKey, timeoutMs, baseUrl: entry.baseUrl, model: model ?? entry.language };
+    const settings = {
+      apiKey,
+      timeoutMs,
+      baseUrl: endpoint ?? entry.baseUrl,
+      model: model ?? entry.language,
+    };
     if (provider === 'gemini') return new GeminiProvider(settings);
     if (provider === 'claude') return new ClaudeProvider(settings);
     return new CompatibleLanguageProvider(settings, undefined, provider !== 'openai');
