@@ -1,0 +1,78 @@
+/* Extension-only interaction tokens. The companion retains its own theme preferences. */
+:root {
+  color-scheme: dark;
+  --control-hover: #313849;
+  --control-active: #222735;
+  --selection: #343b53;
+  --surface: var(--panel);
+  --motion-fast: 140ms;
+}
+
+button,
+input,
+textarea,
+select,
+summary,
+a {
+  transition:
+    background-color var(--motion-fast) ease,
+    border-color var(--motion-fast) ease,
+    color var(--motion-fast) ease;
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+  max-inline-size: 100%;
+  min-inline-size: 0;
+}
+
+input,
+textarea,
+select {
+  accent-color: var(--accent);
+}
+
+textarea,
+select {
+  color: var(--ink);
+  background-color: var(--panel);
+  border: 1px solid var(--control-border);
+  border-radius: var(--control-radius);
+}
+
+button[aria-busy='true'] {
+  cursor: progress;
+}
+
+button[aria-pressed='true'] {
+  border-color: var(--accent);
+}
+
+button:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible,
+summary:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--control-border) var(--bg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button,
+  input,
+  textarea,
+  select,
+  summary,
+  a {
+    transition: none;
+  }
+}

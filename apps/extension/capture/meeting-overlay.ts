@@ -68,27 +68,19 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
       'all:initial!important;position:fixed!important;z-index:2147483646!important;display:none!important;';
     const root = host.attachShadow({ mode: 'closed' });
     const style = document.createElement('style');
-    const dark = `
-      color-scheme: dark;
-      --panel: #1d222e; --ink: #e5e7eb; --muted: #a3adbd; --border: #353b49;
-      --control-border: #68748a; --control: #282e3c; --hover: #313849; --focus: #bac5ff;
-      --accent: #a5b4fc; --success: #4ade80;
-    `;
     style.textContent = `
       * { box-sizing: border-box; }
       section {
-        color-scheme: light;
-        --panel: #fff; --ink: #182032; --muted: #526078; --border: #cbd2df;
-        --control-border: #77849a; --control: #edf0f6; --hover: #e2e7f1; --focus: #4947a7;
-        --accent: #4947a7; --success: #166534;
+        color-scheme: dark;
+        --panel: #1d222e; --ink: #e5e7eb; --muted: #a3adbd; --border: #353b49;
+        --control-border: #68748a; --control: #282e3c; --hover: #313849; --focus: #bac5ff;
+        --accent: #a5b4fc; --success: #4ade80; --pressed: #222735; --selected: #343b53;
         --answer-size: 1rem;
         display: flex; flex-direction: column; gap: 6px;
         block-size: 100%; min-width: 0; overflow: auto; overscroll-behavior: contain;
         padding: 10px; border: 1px solid var(--border); border-radius: 10px;
         background: var(--panel); color: var(--ink); font: 14px/1.45 system-ui, sans-serif;
       }
-      section[data-theme="dark"] { ${dark} }
-      @media (prefers-color-scheme: dark) { section[data-theme="system"] { ${dark} } }
       section[data-answer-size="small"] { --answer-size: .875rem; }
       section[data-answer-size="large"] { --answer-size: 1.125rem; }
       header, nav, footer { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; flex: none; }
@@ -96,10 +88,12 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
       header span, small, .meta { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
       button { font: inherit; border: 1px solid var(--control-border); border-radius: 6px;
         color: inherit; background: var(--control); min-height: 32px;
-        padding: 3px 6px; cursor: pointer; overflow-wrap: anywhere; }
+        padding: 3px 6px; cursor: pointer; overflow-wrap: anywhere;
+        transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease; }
       button:hover:not(:disabled) { background: var(--hover); }
       button:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
-      button[aria-pressed="true"] { border-color: var(--accent); }
+      button[aria-pressed="true"] { border-color: var(--accent); background: var(--selected); }
+      button:active:not(:disabled) { background: var(--pressed); }
       button:disabled { opacity: .65; cursor: default; }
       button[aria-busy="true"] { cursor: progress; }
       .composer { flex: 0 0 auto; margin: 0 8px; font: inherit; }
@@ -114,7 +108,8 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
       .ask-actions, .attachments { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
       .attachments img { width: 46px; height: 32px; object-fit: contain; }
       .answer-actions button { margin: 3px; }
-      select { font: inherit; color: inherit; color-scheme: light dark; background: transparent; }
+      select { font: inherit; color: inherit; color-scheme: dark; background: var(--panel); max-width: 100%; }
+      @media (prefers-reduced-motion: reduce) { button { transition: none; } }
       .move { touch-action: none; cursor: move; user-select: none; }
       .resize { touch-action: none; cursor: nwse-resize; user-select: none; margin-inline-start: auto; }
       .feed { flex: 1; min-width: 0; min-height: min(50px, 20vh); overflow: auto;
@@ -526,7 +521,7 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
   }
   if (panel.prefs?.overlaySize !== data.appearance?.overlaySize) delete scope.shadowMindGeometry;
   panel.prefs = data.appearance;
-  panel.section.dataset.theme = data.appearance?.theme ?? 'system';
+  panel.section.dataset.theme = 'dark';
   panel.section.dataset.answerSize = data.appearance?.answerSize ?? 'medium';
   if (!data.visible) maskPrevious(panel.host);
   panel.host.style.setProperty('display', data.visible ? 'block' : 'none', 'important');

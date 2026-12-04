@@ -21,7 +21,7 @@ import {
 } from '@shadow-mind/shared';
 import type { AnswerPreferences, AiSettings } from '@shadow-mind/shared';
 import { aiSettingsClient } from '../../lib/ai-settings';
-import { themes, useExtensionTheme } from '../../lib/theme';
+import { useExtensionTheme } from '../../lib/theme';
 import { SERVER_URL } from '../../lib/api';
 import { popupCommand } from '../../lib/messaging';
 import type { SessionStatus } from '../../session/session-state';
@@ -144,7 +144,7 @@ export default function App() {
       setAnswerSettingsNotice('Could not save answer preferences.');
     }
   }
-  const { appearance, theme, selectTheme, selectAppearance } = useExtensionTheme();
+  const { appearance, selectAppearance } = useExtensionTheme();
   const [appearanceNotice, setAppearanceNotice] = useState('');
   function appearanceError() {
     setAppearanceNotice('Could not save appearance.');
@@ -210,26 +210,9 @@ export default function App() {
             <section aria-labelledby="appearance">
               <h2 id="appearance">Appearance</h2>
               <p>
-                Applies to the extension popup and in-tab overlay. Set the companion’s appearance
-                separately.
+                The extension uses a consistent dark appearance. Text and overlay sizes apply to the
+                popup and in-tab overlay.
               </p>
-              <fieldset>
-                <legend>Theme</legend>
-                <div className="themes">
-                  {themes.map((choice) => (
-                    <label key={choice}>
-                      <input
-                        type="radio"
-                        name="theme"
-                        value={choice}
-                        checked={theme === choice}
-                        onChange={() => void selectTheme(choice).catch(appearanceError)}
-                      />
-                      {choice[0]!.toUpperCase() + choice.slice(1)}
-                    </label>
-                  ))}
-                </div>
-              </fieldset>
               <label htmlFor="answer-size">Answer font size</label>
               <select
                 id="answer-size"
@@ -259,7 +242,12 @@ export default function App() {
               <div className="actions">
                 <button
                   type="button"
-                  onClick={() => void selectAppearance(defaultAppearance).catch(appearanceError)}
+                  onClick={() =>
+                    void selectAppearance({
+                      answerSize: defaultAppearance.answerSize,
+                      overlaySize: defaultAppearance.overlaySize,
+                    }).catch(appearanceError)
+                  }
                 >
                   Reset appearance
                 </button>

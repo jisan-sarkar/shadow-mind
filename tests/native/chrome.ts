@@ -532,9 +532,14 @@ try {
 
   await settings.setViewportSize({ width: 360, height: 740 });
   await settingsNav.getByRole('link', { name: 'Appearance' }).click();
-  await settings.getByRole('radio', { name: 'Light' }).click();
+  await settings.evaluate(async () => {
+    await chrome.storage.local.set({
+      appearance: { theme: 'light', answerSize: 'medium', overlaySize: 'medium' },
+    });
+  });
+  await expect(settings.getByRole('radio', { name: 'Light' })).toHaveCount(0);
   await settings.getByLabel('Answer font size').selectOption('large');
-  await expect(settings.locator('html')).toHaveAttribute('data-theme', 'light');
+  await expect(settings.locator('html')).toHaveAttribute('data-theme', 'dark');
   await settingsNav.getByRole('link', { name: 'Capture' }).click();
   await expect(settings.getByRole('heading', { name: 'Appearance' })).toHaveCount(0);
   await settings.getByRole('combobox', { name: 'Screenshot quality' }).selectOption('detailed');
@@ -560,7 +565,7 @@ try {
     await settings.screenshot({ path: resolve(shots, 'settings-capture.png') });
   }
   await settingsNav.getByRole('link', { name: 'Appearance' }).click();
-  await expect(settings.getByRole('radio', { name: 'Light' })).toBeChecked();
+  await expect(settings.locator('html')).toHaveAttribute('data-theme', 'dark');
   await settings.setViewportSize({ width: 320, height: 740 });
   await expectNoHorizontalOverflow(settings);
   await settings.setViewportSize(desktopViewport);
@@ -606,7 +611,7 @@ try {
   await archiveSettings.close();
   await settings.close();
   popup = await openPopup();
-  await expect.poll(() => popup('document.documentElement.dataset.theme')).toBe('light');
+  await expect.poll(() => popup('document.documentElement.dataset.theme')).toBe('dark');
   await expect
     .poll(() =>
       popup(
@@ -1289,7 +1294,7 @@ try {
       name: 'Settings categories',
     });
     await restartedSettingsNav.getByRole('link', { name: 'Appearance' }).click();
-    await expect(afterRestart.getByRole('radio', { name: 'Light' })).toBeChecked();
+    await expect(afterRestart.locator('html')).toHaveAttribute('data-theme', 'dark');
     await expect(afterRestart.getByLabel('Answer font size')).toHaveValue('large');
     if (shots)
       await afterRestart.screenshot({
@@ -1297,7 +1302,7 @@ try {
         fullPage: true,
       });
     await afterRestart.getByRole('button', { name: 'Reset appearance', exact: true }).click();
-    await expect(afterRestart.getByRole('radio', { name: 'System' })).toBeChecked();
+    await expect(afterRestart.locator('html')).toHaveAttribute('data-theme', 'dark');
     await expect(afterRestart.getByLabel('Answer font size')).toHaveValue('medium');
     await restartedSettingsNav.getByRole('link', { name: 'AI configuration' }).click();
     await afterRestart.getByLabel('Backend admin token').fill(settingsAdmin);
