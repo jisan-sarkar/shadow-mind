@@ -108,7 +108,10 @@ try {
     .poll(
       async () => {
         if (vite.exitCode !== null) throw new Error('UI fixture server exited');
-        return globalThis.fetch(fixture).then((response) => response.ok).catch(() => false);
+        return globalThis
+          .fetch(fixture)
+          .then((response) => response.ok)
+          .catch(() => false);
       },
       { timeout: 20_000 },
     )
@@ -147,10 +150,14 @@ try {
       await actual.evaluate((width) => {
         globalThis.document.body.style.width = width + 'px';
       }, width);
-      await control.getByRole('button', { name: referenceState === 'idle' ? 'ready' : state, exact: true }).click();
+      await control
+        .getByRole('button', { name: referenceState === 'idle' ? 'ready' : state, exact: true })
+        .click();
       await original.evaluate((state) => {
         // The immutable prototype's existing review controls drive its own render functions.
-        globalThis.eval("hasProfiles=false;customProfiles=[];lastProfile='general';profileChoice='general'");
+        globalThis.eval(
+          "hasProfiles=false;customProfiles=[];lastProfile='general';profileChoice='general'",
+        );
         globalThis.previewPopupState(state);
       }, referenceState);
 
@@ -172,7 +179,9 @@ try {
         await popup.locator('.pre-select').click();
         await popup.getByRole('option', { name: 'Example profile' }).click();
         await original.evaluate(() => {
-          globalThis.eval("customProfiles=[{id:'custom-fixture',name:'Example profile',description:'Synthetic custom context.',instructions:''}]");
+          globalThis.eval(
+            "customProfiles=[{id:'custom-fixture',name:'Example profile',description:'Synthetic custom context.',instructions:''}]",
+          );
           globalThis.batch02Choose('custom-fixture');
         });
       }
@@ -190,13 +199,16 @@ try {
           globalThis.scrollTo(0, 0);
         });
       }
-      await actual.locator('.pre-session').evaluate((element) => { element.scrollTop = 0; });
+      await actual.locator('.pre-session').evaluate((element) => {
+        element.scrollTop = 0;
+      });
       const differences = [];
       for (const [a, b] of selectors) {
         const left = await inspect(approved.locator(a), frame);
         const right = await inspect(actual.locator(b), popup);
         if (left === null && right === null) continue;
-        if (JSON.stringify(left) !== JSON.stringify(right)) differences.push({ selector: a, reference: left, actual: right });
+        if (JSON.stringify(left) !== JSON.stringify(right))
+          differences.push({ selector: a, reference: left, actual: right });
       }
       const prefix = `v617-before-connection-${state}-${width}`;
       const images = await Promise.all(
@@ -204,13 +216,22 @@ try {
           locator.screenshot({
             animations: 'disabled',
             caret: 'hide',
-            ...(shots ? { path: resolve(shots, prefix + (index ? '-actual.png' : '-reference.png')) } : {}),
+            ...(shots
+              ? { path: resolve(shots, prefix + (index ? '-actual.png' : '-reference.png')) }
+              : {}),
           }),
         ),
       );
       const pixelMatch = images[0].equals(images[1]);
       results.push({ width, state, pixelMatch, differences });
-      if (!pixelMatch || differences.length) failures.push(prefix + ': ' + differences.length + ' geometry/style differences; pixel match: ' + pixelMatch);
+      if (!pixelMatch || differences.length)
+        failures.push(
+          prefix +
+            ': ' +
+            differences.length +
+            ' geometry/style differences; pixel match: ' +
+            pixelMatch,
+        );
     }
   }
 
@@ -232,7 +253,9 @@ try {
   await expect(list).toBeHidden();
   await expect(trigger).toBeFocused();
   await expect(trigger).toContainText('Software development');
-  await expect(popup.locator('.pre-helper')).toContainText('Coding, debugging and technical discussions.');
+  await expect(popup.locator('.pre-helper')).toContainText(
+    'Coding, debugging and technical discussions.',
+  );
   await popup.getByRole('button', { name: 'Create session' }).click();
   await expect(actual.locator('output')).toHaveText('Create: software');
   await trigger.click();
