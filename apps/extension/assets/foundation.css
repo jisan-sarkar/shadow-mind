@@ -1,9 +1,10 @@
 /* Extension-only interaction tokens. The companion retains its own theme preferences. */
 :root {
   color-scheme: dark;
-  --control-hover: #313849;
-  --control-active: #222735;
+  --control-hover: var(--soft);
+  --control-active: #343b4b;
   --selection: #343b53;
+  --placeholder: #8792a4;
   --surface: var(--panel);
   --motion-fast: 140ms;
   --space-1: 4px;
@@ -12,16 +13,19 @@
   --space-6: 32px;
 }
 
-button,
-input,
-textarea,
-select,
-summary,
-a {
+button {
   transition:
     background-color var(--motion-fast) ease,
     border-color var(--motion-fast) ease,
     color var(--motion-fast) ease;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.5;
 }
 
 button,
@@ -29,31 +33,114 @@ input,
 textarea,
 select {
   font: inherit;
+  color: var(--ink);
   max-inline-size: 100%;
   min-inline-size: 0;
 }
 
-input,
-textarea,
-select {
+button {
+  min-height: 38px;
+  padding: 8px 12px;
+  border: 1px solid var(--control-border);
+  border-radius: var(--control-radius);
+  background: var(--panel);
+  font-weight: 550;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+button:hover:not(:disabled) {
+  background: var(--control-hover);
+  border-color: var(--control-border);
+}
+
+button:active:not(:disabled) {
+  background: var(--control-active);
+}
+
+button:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+  font-weight: 650;
+}
+
+button.primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+  color: var(--on-accent);
+}
+
+button.primary:active:not(:disabled) {
+  background: var(--accent-active);
+  border-color: var(--accent-active);
+  color: var(--on-accent);
+}
+
+button.primary:disabled {
+  background: var(--border);
+  border-color: var(--border);
+  color: var(--placeholder);
+  opacity: 1;
+}
+
+button.quiet {
+  background: transparent;
+  border-color: transparent;
+  color: var(--muted);
+}
+
+button.quiet:hover:not(:disabled) {
+  background: var(--soft);
+  border-color: transparent;
+  color: var(--ink);
+}
+
+button.danger {
+  background: transparent;
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+button.danger:hover:not(:disabled) {
+  background: #f8717114;
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+input[type='checkbox'],
+input[type='radio'] {
   accent-color: var(--accent);
 }
 
+input:not([type='checkbox'], [type='radio']),
 textarea,
 select {
-  color: var(--ink);
-  background-color: var(--panel);
+  width: 100%;
+  min-height: 40px;
+  padding: 9px 11px;
+  background: var(--bg);
   border: 1px solid var(--control-border);
   border-radius: var(--control-radius);
 }
 
+textarea {
+  min-height: 76px;
+  resize: vertical;
+}
+
 input::placeholder,
 textarea::placeholder {
-  color: var(--muted);
+  color: var(--placeholder);
   opacity: 1;
 }
 
-button[aria-busy='true'] {
+button[aria-busy='true']:not(:disabled) {
   cursor: progress;
 }
 
@@ -66,7 +153,8 @@ input:focus-visible,
 textarea:focus-visible,
 select:focus-visible,
 summary:focus-visible,
-a:focus-visible {
+a:focus-visible,
+[tabindex]:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
