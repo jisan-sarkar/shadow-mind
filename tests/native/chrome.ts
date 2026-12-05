@@ -1506,6 +1506,14 @@ try {
   for (const width of [320, 360, 380, 420, 440]) {
     await compactPopup.setViewportSize({ width, height: 598 });
     await expectNoHorizontalOverflow(compactPopup);
+    await compactPopup.locator('main').evaluate((element) => {
+      element.scrollTop = 0;
+    });
+    await expect(
+      compactPopup.getByRole('button', { name: 'End Session', exact: true }),
+    ).toBeInViewport({ ratio: 1 });
+    await expect(compactPopup.getByRole('form', { name: 'Ask AI' })).toBeInViewport();
+    await expect(answerViewport).toBeInViewport();
     await compactPopup.setViewportSize({ width, height: 230 });
     await expectNoHorizontalOverflow(compactPopup);
     await compactPopup

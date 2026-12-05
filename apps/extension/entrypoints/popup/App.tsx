@@ -584,6 +584,56 @@ export default function App() {
     visionState === 'active' ? () => void run({ type: 'capture-answer' }) : undefined;
   const connectedLayout =
     status.phase === 'ready' && status.viewerMode === 'live' && !consent && screen === 'session';
+  const configurationPrompt = (
+    <>
+        {status.phase !== 'idle' &&
+          configurationNotice &&
+          !active &&
+          !providerIssue &&
+          !status.providerIssue && (
+            <div className="stack configure-ai">
+              <p className="notice" role="status">
+                {configurationNotice}
+              </p>
+              <button className="quiet" type="button" onClick={openSettings}>
+                Open Settings
+              </button>
+            </div>
+          )}
+    </>
+  );
+  const sessionNotices = (
+    <>
+        {checkingProvider && (
+          <p className="notice" role="status">
+            Checking AI provider availability…
+          </p>
+        )}
+        {status.phase !== 'idle' &&
+          (error ? (
+            <p className="notice" role="alert">
+              {error}
+            </p>
+          ) : (
+            !consent &&
+            status.notice && (
+              <p className="notice" role="status">
+                {status.notice}
+              </p>
+            )
+          ))}
+        {status.phase !== 'idle' && showProviderSettings && (
+          <div className="stack configure-ai">
+            {status.viewerMode && (
+              <p className="muted">After saving a provider change, start a new session.</p>
+            )}
+            <button type="button" className="quiet" onClick={openSettings}>
+              Open Settings
+            </button>
+          </div>
+        )}
+    </>
+  );
   return (
     <main className={connectedLayout ? 'popup connected-popup' : 'popup'}>
       <header>
@@ -713,20 +763,7 @@ export default function App() {
           </button>
         </section>
       )}
-      {status.phase !== 'idle' &&
-        configurationNotice &&
-        !active &&
-        !providerIssue &&
-        !status.providerIssue && (
-          <div className="stack configure-ai">
-            <p className="notice" role="status">
-              {configurationNotice}
-            </p>
-            <button className="quiet" type="button" onClick={openSettings}>
-              Open Settings
-            </button>
-          </div>
-        )}
+      {!connectedLayout && configurationPrompt}
       <p className="sr-only" aria-live="polite" aria-atomic="true">
         {announcement || ''}
       </p>
@@ -1015,108 +1052,112 @@ export default function App() {
         </section>
       ) : status.viewerMode === 'live' ? (
         <section className="stack live-popup" aria-label="Session controls">
-          <div className="row live-session-row">
-            <p className="live-session-state" data-paused={Boolean(masterPaused)} role="status">
-              {masterPaused ? 'Session paused' : 'Session active'}
-            </p>
-            <button
-              className="master-control"
-              type="button"
-              disabled={
-                !status.mediaEnabled || (busy && Boolean(masterPaused || running.current?.pausing))
-              }
-              onClick={() => {
-                if (masterPaused?.audio || masterPaused?.vision) void askLive('resume');
-                else
-                  void run({
-                    type: 'control',
-                    action: { type: masterPaused ? 'resume' : 'pause' },
-                  });
-              }}
-            >
-              {masterPaused ? 'Resume session' : 'Pause session'}
-            </button>
-          </div>
-          <AnalysisTools
-            status={status}
-            busy={busy}
-            shortcut={shortcut}
-            run={run}
-            compact
-            captureControls={(['audio', 'vision'] as const).map((input) => {
-              const state = input === 'audio' ? audioState : visionState;
-              const label = input === 'audio' ? 'Audio' : 'Video';
-              return (
-                <div className="input-control" key={input}>
-                  <button
-                    type="button"
-                    disabled={busy || !status.mediaEnabled || Boolean(masterPaused)}
-                    aria-pressed={state === 'active'}
-                    title={
-                      input === 'audio'
-                        ? 'Collect audio from the approved tab'
-                        : 'Sample visuals from the approved tab'
-                    }
-                    onClick={() =>
-                      state === 'active'
-                        ? void run({ type: 'control', action: { type: input, enabled: false } })
-                        : void askLive(input)
-                    }
-                  >
-                    <MediaIcon input={input} />
-                    {label} ·{' '}
-                    {state === 'authorization'
-                      ? 'Authorize'
-                      : state === 'active'
-                        ? 'On'
-                        : state === 'off'
-                          ? 'Off'
-                          : state}
-                  </button>
-                  {state === 'authorization' && !masterPaused && (
+          <div className="live-toolbar">
+            <div className="row live-session-row">
+              <p className="live-session-state" data-paused={Boolean(masterPaused)} role="status">
+                {masterPaused ? 'Session paused' : 'Session active'}
+              </p>
+              <button
+                className="master-control"
+                type="button"
+                disabled={
+                  !status.mediaEnabled || (busy && Boolean(masterPaused || running.current?.pausing))
+                }
+                onClick={() => {
+                  if (masterPaused?.audio || masterPaused?.vision) void askLive('resume');
+                  else
+                    void run({
+                      type: 'control',
+                      action: { type: masterPaused ? 'resume' : 'pause' },
+                    });
+                }}
+              >
+                {masterPaused ? 'Resume session' : 'Pause session'}
+              </button>
+            </div>
+            <AnalysisTools
+              status={status}
+              busy={busy}
+              shortcut={shortcut}
+              run={run}
+              compact
+              captureControls={(['audio', 'vision'] as const).map((input) => {
+                const state = input === 'audio' ? audioState : visionState;
+                const label = input === 'audio' ? 'Audio' : 'Video';
+                return (
+                  <div className="input-control" key={input}>
                     <button
-                      className="quiet"
                       type="button"
-                      disabled={busy}
+                      disabled={busy || !status.mediaEnabled || Boolean(masterPaused)}
+                      aria-pressed={state === 'active'}
+                      title={
+                        input === 'audio'
+                          ? 'Collect audio from the approved tab'
+                          : 'Sample visuals from the approved tab'
+                      }
                       onClick={() =>
-                        void run({ type: 'control', action: { type: input, enabled: false } })
+                        state === 'active'
+                          ? void run({ type: 'control', action: { type: input, enabled: false } })
+                          : void askLive(input)
                       }
                     >
-                      Cancel {label}
+                      <MediaIcon input={input} />
+                      {label} ·{' '}
+                      {state === 'authorization'
+                        ? 'Authorize'
+                        : state === 'active'
+                          ? 'On'
+                          : state === 'off'
+                            ? 'Off'
+                            : state}
                     </button>
-                  )}
-                </div>
-              );
-            })}
-            captureAnswer={captureFrame}
-          />
-          <p className="capture-source">
-            {masterPaused
-              ? 'Capture suspended'
-              : audioState === 'active'
-                ? status.source === 'captions'
-                  ? 'Using visible captions'
-                  : status.captionsActive
-                    ? 'Using tab audio and captions'
-                    : 'Using tab audio'
-                : visionState === 'active'
-                  ? 'Using approved tab video'
-                  : 'No continuous capture'}
-          </p>
-          {viewControls}
-          {status.controls?.requestedView && (
-            <p role="status">
-              {status.controls.requestedView === 'overlay'
-                ? 'Select In-Tab Overlay from the approved meeting tab.'
-                : 'Connecting to Web Companion…'}
+                    {state === 'authorization' && !masterPaused && (
+                      <button
+                        className="quiet"
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          void run({ type: 'control', action: { type: input, enabled: false } })
+                        }
+                      >
+                        Cancel {label}
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+              captureAnswer={captureFrame}
+            />
+            <p className="capture-source">
+              {masterPaused
+                ? 'Capture suspended'
+                : audioState === 'active'
+                  ? status.source === 'captions'
+                    ? 'Using visible captions'
+                    : status.captionsActive
+                      ? 'Using tab audio and captions'
+                      : 'Using tab audio'
+                  : visionState === 'active'
+                    ? 'Using approved tab video'
+                    : 'No continuous capture'}
             </p>
-          )}
-          {(status.takingScreenshot || status.vision === 'processing') && (
-            <p role="status">Processing screenshot…</p>
-          )}
-          <div className="live-preferences">
-            {selectProfile}
-            {answerMode}
+            {viewControls}
+            {status.controls?.requestedView && (
+              <p role="status">
+                {status.controls.requestedView === 'overlay'
+                  ? 'Select In-Tab Overlay from the approved meeting tab.'
+                  : 'Connecting to Web Companion…'}
+              </p>
+            )}
+            {(status.takingScreenshot || status.vision === 'processing') && (
+              <p role="status">Processing screenshot…</p>
+            )}
+            <div className="live-preferences">
+              {selectProfile}
+              {answerMode}
+            </div>
+            {configurationPrompt}
+            {sessionNotices}
           </div>
           {recentAnswers}
           {composerPanel}
@@ -1209,34 +1250,7 @@ export default function App() {
           {openCompanion}
         </section>
       )}
-      {checkingProvider && (
-        <p className="notice" role="status">
-          Checking AI provider availability…
-        </p>
-      )}
-      {status.phase !== 'idle' &&
-        (error ? (
-          <p className="notice" role="alert">
-            {error}
-          </p>
-        ) : (
-          !consent &&
-          status.notice && (
-            <p className="notice" role="status">
-              {status.notice}
-            </p>
-          )
-        ))}
-      {status.phase !== 'idle' && showProviderSettings && (
-        <div className="stack configure-ai">
-          {status.viewerMode && (
-            <p className="muted">After saving a provider change, start a new session.</p>
-          )}
-          <button type="button" className="quiet" onClick={openSettings}>
-            Open Settings
-          </button>
-        </div>
-      )}
+      {!connectedLayout && sessionNotices}
     </main>
   );
 }

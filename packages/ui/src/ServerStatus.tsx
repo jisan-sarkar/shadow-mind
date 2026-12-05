@@ -73,7 +73,7 @@ export function ServerStatus({
       <details>
         <summary>Troubleshooting and about</summary>
         {version && <p>Extension version {version}</p>}
-        <p>Diagnostics contain only application, version, protocol and connection status.</p>
+        <p>Diagnostics contain application and protocol versions, connection status and test time.</p>
         <div className="actions">
           <button type="button" disabled={status === 'testing'} onClick={diagnostics}>
             Download diagnostics

@@ -645,10 +645,34 @@ button kbd {
 }
 .connected-popup .live-popup {
   display: flex;
-  flex: 1 0 auto;
+  flex: 1 1 0;
   flex-direction: column;
   min-height: 0;
-  gap: 7px;
+  gap: 6px;
+}
+.live-toolbar {
+  display: grid;
+  flex: 0 1 auto;
+  min-height: 74px;
+  max-height: 43%;
+  gap: 5px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: 2px;
+}
+.connected-popup .live-toolbar {
+  align-content: start;
+}
+.connected-popup .live-toolbar .configure-ai {
+  margin-bottom: 0;
+}
+.connected-popup .live-toolbar .notice {
+  margin-top: 0;
+}
+.connected-popup .live-toolbar .configure-ai .quiet {
+  min-height: 26px;
+  padding-block: 3px;
 }
 .live-session-state {
   display: flex;
@@ -707,13 +731,13 @@ button kbd {
   display: none;
 }
 .live-popup .secondary-inputs {
-  justify-content: flex-end;
-  gap: 4px;
+  justify-content: space-between;
+  gap: 2px;
 }
 .live-popup .secondary-inputs button {
   min-height: 28px;
-  padding: 3px 5px;
-  font-size: 12px;
+  padding: 3px;
+  font-size: 11px;
 }
 .capture-source {
   color: var(--muted);
@@ -753,14 +777,20 @@ button kbd {
 .live-preferences .question-preview {
   font-size: 12px;
 }
-.connected-popup .live-popup > :not(.conversation-feed) {
+.connected-popup .popup-footer {
   flex: none;
 }
+.connected-popup #popup-ask-panel {
+  flex: 0 1 auto;
+  min-height: 96px;
+  max-height: 34%;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+}
 .connected-popup .conversation-feed {
-  flex: 1 0 148px;
-  height: 148px;
-  min-height: 148px;
-  max-height: 260px;
+  flex: 1 1 0;
+  min-height: 88px;
   overflow: hidden;
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -815,7 +845,7 @@ button kbd {
   gap: 5px;
 }
 .connected-popup .ask-composer textarea {
-  min-height: 40px;
+  min-height: 36px;
   border: 0;
   background: transparent;
   font-size: 13px;
@@ -825,7 +855,8 @@ button kbd {
   font-size: 13px;
 }
 .connected-popup .ask-consent {
-  font-size: 12px;
+  font-size: 11px;
+  line-height: 1.4;
   color: var(--muted);
 }
 .connected-popup .ask-bar {
@@ -833,8 +864,8 @@ button kbd {
 }
 .connected-popup .ask-bar button {
   min-height: 29px;
-  padding: 4px 6px;
-  font-size: 12px;
+  padding: 4px;
+  font-size: 11px;
 }
 .connected-popup .ask-bar button[type='submit'] {
   margin-inline-start: auto;
@@ -876,5 +907,17 @@ button kbd {
 @media (max-height: 480px) {
   [data-popup-tab] .connected-popup {
     height: auto;
+  }
+  [data-popup-tab] .connected-popup .live-popup {
+    flex: 1 0 auto;
+  }
+  [data-popup-tab] .live-toolbar,
+  [data-popup-tab] .connected-popup #popup-ask-panel {
+    max-height: none;
+    overflow: visible;
+  }
+  [data-popup-tab] .connected-popup .conversation-feed {
+    flex: none;
+    height: 165px;
   }
 }
