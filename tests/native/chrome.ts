@@ -1819,9 +1819,11 @@ try {
   await expect.poll(() => sessions.size).toBe(0);
   await analysisViewer.close();
   popup = await openPopup();
-  const historyTab = context.waitForEvent('page');
-  await click('Session history');
-  const history = await historyTab;
+  // The approved disconnected/ended header places history in More actions.
+  // Wait for the real menu action and page together, so a failed click cannot
+  // leave an unhandled page-event rejection during browser cleanup.
+  await click('More actions');
+  const [history] = await Promise.all([context.waitForEvent('page'), click('Session history')]);
   await history.getByRole('searchbox', { name: 'Search sessions' }).fill(askText);
   const match = history.locator('li').filter({ hasText: askText });
   await match.getByRole('link').click();
