@@ -1081,7 +1081,9 @@ export default function App() {
           ) : null}
           <button
             className={setupRequired ? undefined : 'primary'}
-            disabled={busy || serverStatus !== 'reachable' || providerConfiguration !== 'configured'}
+            disabled={
+              busy || serverStatus !== 'reachable' || providerConfiguration !== 'configured'
+            }
             onClick={() => {
               if (!library) return act('connect');
               void run({
