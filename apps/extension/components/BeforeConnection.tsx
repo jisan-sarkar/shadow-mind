@@ -20,20 +20,20 @@ type IconName =
   | 'menu';
 
 const paths: Record<IconName, string> = {
-  spark: 'M12 2l2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5L12 2z',
+  spark: 'M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2z',
   folder: 'M3 6h7l2 2h9v12H3z',
   chevron: 'M6 9l6 6 6-6',
   check: 'm5 12 4 4L19 6',
-  external: 'M13 5h6v6m0-6-9 9M10 5H5v14h14v-5',
+  external: 'M14 4h6v6m0-6-9 9M18 13v6H5V6h6',
   arrow: 'M4 12h16m-6-6 6 6-6 6',
-  shield: 'M12 3 4 6v6c0 5 3 7 8 9 5-2 8-4 8-9V6z',
+  shield: 'M12 3l8 3v6c0 5-8 9-8 9s-8-4-8-9V6z',
   alert: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20m0-15v6m0 4h.01',
-  refresh: 'M20 11a8 8 0 1 0-2 6m2-12v6h-6',
+  refresh: 'M20 7v5h-5M20 12a8 8 0 0 0-14-5L4 9M4 17v-5h5M4 12a8 8 0 0 0 14 5l2-2',
   history: 'M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5m4-1v5l3 2',
   wrench: 'M14 6a5 5 0 0 0-6 6l-6 6 4 4 6-6a5 5 0 0 0 6-6l-3 3-4-4 3-3',
   help: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20m-3-13a3 3 0 1 1 5 2c-1.5 1-2 1.5-2 3m0 4h.01',
   settings:
-    'M9.5 3.5h5l.5 2.4 1.5.9 2.4-.8 2.5 4.3-1.9 1.6v1.8l1.9 1.6-2.5 4.3-2.4-.8-1.5.9-.5 2.3h-5L9 19.7l-1.5-.9-2.4.8-2.5-4.3 1.9-1.6v-1.8L2.6 10l2.5-4.3 2.4.8L9 5.9z',
+    'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM9 3h6l.8 2.5 2.6 1.5 2.6-.6 2 3.5-1.8 2v2.2l1.8 2-2 3.5-2.6-.6-2.6 1.5L15 23H9l-.8-2.5-2.6-1.5-2.6.6-2-3.5 1.8-2v-2.2L1 10l2-3.5 2.6.6 2.6-1.5Z',
   menu: 'M5 12h.01M12 12h.01M19 12h.01',
 };
 
@@ -45,13 +45,12 @@ function Icon({ name }: { name: IconName }) {
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth={name === 'menu' ? 3 : 1.75}
+      strokeWidth="1.75"
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
     >
       <path d={paths[name]} />
-      {name === 'settings' && <circle cx="12" cy="12.8" r="3" />}
     </svg>
   );
 }
@@ -73,6 +72,7 @@ export function BeforeConnection({
   onProfile,
   onCreate,
   onSettings,
+  onConfigure,
   onTroubleshooting,
   onHistory,
   onManageProfiles,
@@ -84,11 +84,12 @@ export function BeforeConnection({
   readiness: Readiness;
   server: 'checking' | 'reachable' | 'unavailable';
   configuration: 'checking' | 'configured' | 'missing' | 'unavailable' | 'disabled';
-  library?: KnowledgeCatalog;
+  library: KnowledgeCatalog | undefined;
   profileId: string | null;
   onProfile: (id: string | null) => void;
   onCreate: () => void;
   onSettings: () => void;
+  onConfigure: () => void;
   onTroubleshooting: () => void;
   onHistory: () => void;
   onManageProfiles: () => void;
@@ -162,7 +163,9 @@ export function BeforeConnection({
   }
 
   function handleOptions(event: KeyboardEvent<HTMLDivElement>) {
-    const items = Array.from(options.current?.querySelectorAll<HTMLElement>('[role="option"]') ?? []);
+    const items = Array.from(
+      options.current?.querySelectorAll<HTMLElement>('[role="option"]') ?? [],
+    );
     const index = items.indexOf(document.activeElement as HTMLElement);
     let next = -1;
     if (event.key === 'ArrowDown') next = Math.min(index + 1, items.length - 1);
@@ -175,7 +178,8 @@ export function BeforeConnection({
       return;
     } else if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
       const now = Date.now();
-      const query = (now - typed.current.at > 700 ? '' : typed.current.text) + event.key.toLowerCase();
+      const query =
+        (now - typed.current.at > 700 ? '' : typed.current.text) + event.key.toLowerCase();
       typed.current = { text: query, at: now };
       next = profiles.findIndex(({ name }) => name.toLowerCase().startsWith(query));
     } else if (event.key === 'Tab') {
@@ -238,7 +242,11 @@ export function BeforeConnection({
         <div>
           <span>Server connection</span>
           <span className={server === 'reachable' ? 'good' : server === 'unavailable' ? 'bad' : ''}>
-            {server === 'reachable' ? 'Available' : server === 'unavailable' ? 'Unavailable' : 'Checking…'}
+            {server === 'reachable'
+              ? 'Available'
+              : server === 'unavailable'
+                ? 'Unavailable'
+                : 'Checking…'}
           </span>
         </div>
         <div>
@@ -248,14 +256,38 @@ export function BeforeConnection({
           </span>
         </div>
       </div>
-      <nav id="pre-menu" className="pre-menu" aria-label="More actions" data-readiness-panel="menu" hidden={panel !== 'menu'}>
-        <button type="button" onClick={() => { setPanel(null); onHistory(); }}>
+      <nav
+        id="pre-menu"
+        className="pre-menu"
+        aria-label="More actions"
+        data-readiness-panel="menu"
+        hidden={panel !== 'menu'}
+      >
+        <button
+          type="button"
+          onClick={() => {
+            setPanel(null);
+            onHistory();
+          }}
+        >
           <Icon name="history" /> Session history
         </button>
-        <button type="button" onClick={() => { setPanel(null); onTroubleshooting(); }}>
+        <button
+          type="button"
+          onClick={() => {
+            setPanel(null);
+            onTroubleshooting();
+          }}
+        >
           <Icon name="wrench" /> Troubleshooting
         </button>
-        <button type="button" onClick={() => { setPanel(null); onTroubleshooting(); }}>
+        <button
+          type="button"
+          onClick={() => {
+            setPanel(null);
+            onTroubleshooting();
+          }}
+        >
           <Icon name="help" /> About &amp; Help
         </button>
       </nav>
@@ -306,17 +338,34 @@ export function BeforeConnection({
                 hidden={panel !== 'profiles'}
                 onKeyDown={handleOptions}
               >
-                {profiles.map(({ id, name }) => (
-                  <div key={id} role="option" aria-selected={chosen.id === id} tabIndex={-1}
-                    onClick={() => choose(id)} className="pre-option">
-                    <Icon name={id ? 'folder' : 'spark'} />
-                    <span>{name}</span>
-                    {chosen.id === id && <Icon name="check" />}
+                <div className="pre-group" role="presentation">
+                  Starter profiles
+                </div>
+                {profiles.map(({ id, name }, index) => (
+                  <div key={id} role="presentation">
+                    {index === 1 && (
+                      <div className="pre-group" role="presentation">
+                        Your profiles
+                      </div>
+                    )}
+                    <div
+                      role="option"
+                      aria-selected={chosen.id === id}
+                      tabIndex={-1}
+                      onClick={() => choose(id)}
+                      className="pre-option"
+                    >
+                      <Icon name={id ? 'folder' : 'spark'} />
+                      <span>{name}</span>
+                      {chosen.id === id && <Icon name="check" />}
+                    </div>
                   </div>
                 ))}
               </div>
               <p id="pre-profile-help" className="pre-helper" aria-live="polite">
-                {chosen.id ? 'Use the selected saved context profile.' : 'Start without additional profile context.'}
+                {chosen.id
+                  ? 'Use the selected saved context profile.'
+                  : 'Start without additional profile context.'}
               </p>
             </div>
             <div className="pre-actions">
@@ -340,7 +389,7 @@ export function BeforeConnection({
               </div>
             </div>
             <div className="pre-actions">
-              <button type="button" className="primary" onClick={onSettings}>
+              <button type="button" className="primary" onClick={onConfigure}>
                 Configure AI <Icon name="arrow" />
               </button>
               {companion}
@@ -362,11 +411,17 @@ export function BeforeConnection({
               <p>
                 {readiness === 'offline'
                   ? 'Shadow Mind couldn’t connect to your server. Check that it’s running and try again.'
-                  : 'Your server is reachable, but the AI provider is unavailable. Check your configuration and try again.'}
+                  : configuration === 'disabled'
+                    ? 'Your server is reachable, but AI assistance is disabled. Check your configuration and try again.'
+                    : 'Your server is reachable, but AI configuration could not be checked. Check your configuration and try again.'}
               </p>
             </div>
             <div className="pre-error">
-              {readiness === 'offline' && <strong><Icon name="alert" /> Connection failed</strong>}
+              {readiness === 'offline' && (
+                <strong>
+                  <Icon name="alert" /> Connection failed
+                </strong>
+              )}
               <p>Your saved AI configuration and preferences are unchanged.</p>
             </div>
             <div className="pre-actions">
@@ -375,7 +430,9 @@ export function BeforeConnection({
                   <Icon name="refresh" /> Retry connection
                 </button>
               ) : (
-                <button type="button" className="primary" onClick={onSettings}>Configure AI</button>
+                <button type="button" className="primary" onClick={onConfigure}>
+                  Configure AI
+                </button>
               )}
               <button type="button" className="quiet pre-secondary" onClick={onTroubleshooting}>
                 Troubleshooting <Icon name="wrench" />
@@ -383,7 +440,11 @@ export function BeforeConnection({
             </div>
           </>
         )}
-        {error && <p className="pre-helper" role="alert">{error}</p>}
+        {error && (
+          <p className="pre-helper" role="alert">
+            {error}
+          </p>
+        )}
       </section>
     </main>
   );
