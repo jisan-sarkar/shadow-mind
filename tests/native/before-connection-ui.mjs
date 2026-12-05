@@ -45,6 +45,15 @@ const states = [
   ['profiles', 'idle'],
   ['selected-software', 'idle'],
   ['custom-profile', 'idle'],
+  ['custom-list', 'idle'],
+  ['setup-details', 'setup'],
+  ['checking-details', 'checking'],
+  ['offline-details', 'failed'],
+  ['ai-unavailable-details', 'ai-unavailable'],
+  ['selected-interview', 'idle'],
+  ['selected-meetings', 'idle'],
+  ['selected-learning', 'idle'],
+  ['selected-presentations', 'idle'],
 ];
 const selectors = [
   ['.popup-frame', '.pre-session'],
@@ -150,9 +159,13 @@ try {
       await actual.evaluate((width) => {
         globalThis.document.body.style.width = width + 'px';
       }, width);
-      await control
-        .getByRole('button', { name: referenceState === 'idle' ? 'ready' : state, exact: true })
-        .click();
+      const fixtureState =
+        referenceState === 'idle'
+          ? 'ready'
+          : referenceState === 'failed'
+            ? 'offline'
+            : referenceState;
+      await control.getByRole('button', { name: fixtureState, exact: true }).click();
       await original.evaluate((state) => {
         // The immutable prototype's existing review controls drive its own render functions.
         globalThis.eval(
@@ -161,8 +174,8 @@ try {
         globalThis.previewPopupState(state);
       }, referenceState);
 
-      if (state === 'details') {
-        await popup.getByRole('button', { name: 'Ready. View readiness details' }).click();
+      if (state === 'details' || state.endsWith('-details')) {
+        await popup.locator('.pre-status').click();
         await original.evaluate(() => globalThis.batch02Toggle('Details'));
       } else if (state === 'menu') {
         await popup.getByRole('button', { name: 'More actions' }).click();
@@ -170,34 +183,51 @@ try {
       } else if (state === 'profiles') {
         await popup.locator('.pre-select').click();
         await original.evaluate(() => globalThis.batch02Toggle('Options'));
-      } else if (state === 'selected-software') {
+      } else if (state.startsWith('selected-')) {
+        const id = state.slice('selected-'.length);
+        const name = await original.evaluate((id) => globalThis.profileInfo(id).name, id);
         await popup.locator('.pre-select').click();
-        await popup.getByRole('option', { name: 'Software development' }).click();
-        await original.evaluate(() => globalThis.batch02Choose('software'));
-      } else if (state === 'custom-profile') {
+        await popup.getByRole('option', { name, exact: true }).click();
+        await original.evaluate((id) => globalThis.batch02Choose(id), id);
+      } else if (state === 'custom-profile' || state === 'custom-list') {
         await control.getByRole('button', { name: 'Toggle custom profile' }).click();
         await popup.locator('.pre-select').click();
-        await popup.getByRole('option', { name: 'Example profile' }).click();
         await original.evaluate(() => {
           globalThis.eval(
             "customProfiles=[{id:'custom-fixture',name:'Example profile',description:'Synthetic custom context.',instructions:''}]",
           );
-          globalThis.batch02Choose('custom-fixture');
+          globalThis.renderPopup();
         });
+        if (state === 'custom-profile') {
+          await popup.getByRole('option', { name: 'Example profile' }).click();
+          await original.evaluate(() => globalThis.batch02Choose('custom-fixture'));
+        } else {
+          await original.evaluate(() => globalThis.batch02Toggle('Options'));
+        }
       }
 
       // Extract the actual rendered reference element, excluding its review wrapper.
       const html = await original.locator('.popup-frame').evaluate((element) => element.outerHTML);
       await approved.setContent(`<!doctype html><html data-theme="dark"><head><style>${styles}
-        body { margin: 0 !important; background: var(--bg) !important; }
-        #capture { width: ${width}px; }
-      </style></head><body><div id="capture">${html}</div></body></html>`);
+        body { margin: 0 !important; background: var(--bg) !important; width: ${width}px !important; }
+      </style></head><body><div id="root">${html}</div></body></html>`);
+      // Review controls are outside the product. Remove their layout from the capture
+      // without altering the actual component or its production styles.
+      await control.evaluate((element) => {
+        element.hidden = true;
+      });
       for (const page of [approved, actual]) {
         await page.mouse.move(viewport.width - 1, viewport.height - 1);
         await page.evaluate(() => {
           globalThis.document.activeElement?.blur();
           globalThis.scrollTo(0, 0);
         });
+        await page.evaluate(
+          () =>
+            new Promise((done) =>
+              globalThis.requestAnimationFrame(() => globalThis.requestAnimationFrame(done)),
+            ),
+        );
       }
       await actual.locator('.pre-session').evaluate((element) => {
         element.scrollTop = 0;
@@ -223,6 +253,9 @@ try {
         ),
       );
       const pixelMatch = images[0].equals(images[1]);
+      await control.evaluate((element) => {
+        element.hidden = false;
+      });
       results.push({ width, state, pixelMatch, differences });
       if (!pixelMatch || differences.length)
         failures.push(
@@ -269,6 +302,32 @@ try {
   await popup.getByRole('button', { name: 'Session history' }).click();
   await expect(actual.locator('output')).toHaveText('Session history');
   await expect(popup.locator('.pre-menu')).toBeHidden();
+  for (const action of ['Troubleshooting', 'About & Help']) {
+    await popup.getByRole('button', { name: 'More actions' }).click();
+    await popup.getByRole('button', { name: action, exact: true }).click();
+    await expect(actual.locator('output')).toHaveText(action);
+    await expect(popup.locator('.pre-menu')).toBeHidden();
+  }
+  for (const action of ['Settings', 'Manage profiles', 'Open Web Companion']) {
+    await popup.getByRole('button', { name: action, exact: true }).click();
+    await expect(actual.locator('output')).toHaveText(action);
+  }
+  await trigger.click();
+  await actual.keyboard.press('Tab');
+  await expect(list).toBeHidden();
+  await trigger.click();
+  await popup.getByRole('heading', { name: 'Start a session' }).click();
+  await expect(list).toBeHidden();
+  await control.getByRole('button', { name: 'Toggle custom profile' }).click();
+  await trigger.click();
+  await expect(list.getByText('Your profiles', { exact: true })).toBeVisible();
+  await actual.keyboard.press('End');
+  await expect(list.getByRole('option', { name: 'Example profile' })).toBeFocused();
+  await actual.keyboard.press('Space');
+  await expect(trigger).toContainText('Example profile');
+  await control.getByRole('button', { name: 'setup', exact: true }).click();
+  await popup.getByRole('button', { name: 'Configure AI' }).click();
+  await expect(actual.locator('output')).toHaveText('Configure AI');
   await control.getByRole('button', { name: 'offline', exact: true }).click();
   await popup.getByRole('button', { name: 'Retry connection' }).click();
   await expect(popup.getByRole('heading', { name: 'Checking connection…' })).toBeVisible();
