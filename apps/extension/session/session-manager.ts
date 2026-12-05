@@ -1580,7 +1580,10 @@ export class SessionManager {
           this.#patch({ askDraft: command.draft });
         return this.status;
       case 'ask-focus':
-        this.#patch({ askFocus: (this.#state.askFocus ?? 0) + 1 });
+        this.#patch({
+          askFocus: (this.#state.askFocus ?? 0) + 1,
+          ...(this.#state.independentLive && { workspaceOpened: true }),
+        });
         this.#renderOverlay();
         return this.status;
       case 'clear-selection':
