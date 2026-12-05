@@ -1112,6 +1112,11 @@ try {
     await website.goto(`${viewerOrigin}/live`);
     await pairWebsite(website, liveCode);
     popup = await openPopup();
+    // Companion pairing can precede the extension's status notification.
+    // Wait for the actual connected surface on every supported meeting origin.
+    await expect
+      .poll(popupText, { timeout: 15000, message: 'Connected popup readiness: ' + hostname })
+      .toContain('Session active');
     if (hostname === 'meet.google.com') {
       await expect.poll(popupText).toContain('Session active');
       await toolbarShot('active-capture-off-automatic');
@@ -1160,7 +1165,18 @@ try {
       }
     });
     const beforeCaptions = speechCalls;
-    await authorize('Audio · Off');
+    try {
+      await authorize('Audio · Off');
+    } catch (error) {
+      console.error('Authorization state on ' + hostname, await popupText());
+      console.error(
+        'Visible authorization controls',
+        await popup(
+          `[...document.querySelectorAll('button')].filter(button => button.getClientRects().length).map(button => ({label: button.getAttribute('aria-label') ?? button.textContent.trim(), disabled: button.disabled}))`,
+        ),
+      );
+      throw error;
+    }
     await expect.poll(indicators).toEqual(capturing);
     await expect.poll(popupText).toContain('Using tab audio and captions');
     await meeting.waitForTimeout(1250);

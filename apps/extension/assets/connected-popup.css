@@ -654,3 +654,11 @@
     padding-inline: 5px;
   }
 }
+
+/* The narrow connected capture row retains the approved horizontal inset. */
+@media (max-width: 360px) {
+  .b04-popup .capture-grid > button,
+  .b04-popup .capture-grid .input-control > button:first-child {
+    padding: 3px 2px;
+  }
+}

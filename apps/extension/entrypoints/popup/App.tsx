@@ -1500,7 +1500,11 @@ export default function App() {
               captureAnswer={captureFrame}
               afterCapture={
                 <>
-                  {!masterPaused && <p className="sr-only" role="status">Session active</p>}
+                  {!masterPaused && (
+                    <p className="sr-only" role="status">
+                      Session active
+                    </p>
+                  )}
                   {masterPaused && (
                     <p className="b04-paused" role="status">
                       <ConnectedIcon name="pause" /> Session paused · Capture suspended
@@ -1584,9 +1588,7 @@ export default function App() {
               time={duration(now - (status.startedAt ?? now))}
               levels={levels}
               disabled={busy || !status.mediaEnabled}
-              onToggle={() =>
-                active ? act('pause') : void ask(status.lastInput ?? 'captions')
-              }
+              onToggle={() => (active ? act('pause') : void ask(status.lastInput ?? 'captions'))}
             />
             {active && (
               <p className="sr-only" role="status">
@@ -1594,9 +1596,14 @@ export default function App() {
               </p>
             )}
             {active && status.source === 'captions' && (
-              <p className="capture-source">{heard ? 'Captions received' : 'Waiting for captions'}</p>
+              <p className="capture-source">
+                {heard ? 'Captions received' : 'Waiting for captions'}
+              </p>
             )}
-            {active && status.source === 'captions' && !heard && status.inputSince &&
+            {active &&
+              status.source === 'captions' &&
+              !heard &&
+              status.inputSince &&
               now - (status.activityAt ?? status.inputSince) >= 8000 && (
                 <button className="quiet" disabled={busy} onClick={() => void ask('tab_audio')}>
                   Switch to tab audio

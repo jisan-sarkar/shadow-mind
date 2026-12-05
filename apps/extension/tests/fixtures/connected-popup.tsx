@@ -80,55 +80,63 @@ function Fixture() {
           <div className="live-toolbar">
             {manual ? (
               <ManualCaptureStrip
-                source={state === 'manual-captions' ? 'captions' : state === 'manual-selection' ? 'selection' : state === 'manual-frame' ? 'frame' : 'tab_audio'}
+                source={
+                  state === 'manual-captions'
+                    ? 'captions'
+                    : state === 'manual-selection'
+                      ? 'selection'
+                      : state === 'manual-frame'
+                        ? 'frame'
+                        : 'tab_audio'
+                }
                 active={!paused}
                 paused={paused}
                 time="00:00"
-                levels={Array.from({length: 30}, (_, index) => (5 + (index * 7) % 16 - 3) / 28)}
+                levels={Array.from({ length: 30 }, (_, index) => (5 + ((index * 7) % 16) - 3) / 28)}
                 disabled={false}
                 onToggle={() => setAction(paused ? 'Resume authorization' : 'Pause')}
               />
             ) : (
-            <AnalysisTools
-              status={status}
-              busy={paused}
-              compact
-              run={async (command) => {
-                setAction(command.type);
-                if (command.type === 'allow-analysis') setAllowed(true);
-                return undefined;
-              }}
-              captureControls={
-                <>
-                  <div className="input-control">
-                    <CaptureTile
-                      input="audio"
-                      state={state === 'audio' || state === 'both' ? 'active' : 'off'}
-                      paused={paused}
-                      disabled={false}
-                      onToggle={() => setAction('Audio authorization')}
-                    />
-                  </div>
-                  <div className="input-control">
-                    <CaptureTile
-                      input="video"
-                      state={state === 'video' || state === 'both' ? 'active' : 'off'}
-                      paused={paused}
-                      disabled={false}
-                      onToggle={() => setAction('Video authorization')}
-                    />
-                  </div>
-                </>
-              }
-              masterControl={
-                <MasterTile
-                  paused={paused}
-                  disabled={false}
-                  onToggle={() => setAction(paused ? 'Resume authorization' : 'Pause')}
-                />
-              }
-              afterCapture={toolbarTail}
-            />
+              <AnalysisTools
+                status={status}
+                busy={paused}
+                compact
+                run={async (command) => {
+                  setAction(command.type);
+                  if (command.type === 'allow-analysis') setAllowed(true);
+                  return undefined;
+                }}
+                captureControls={
+                  <>
+                    <div className="input-control">
+                      <CaptureTile
+                        input="audio"
+                        state={state === 'audio' || state === 'both' ? 'active' : 'off'}
+                        paused={paused}
+                        disabled={false}
+                        onToggle={() => setAction('Audio authorization')}
+                      />
+                    </div>
+                    <div className="input-control">
+                      <CaptureTile
+                        input="video"
+                        state={state === 'video' || state === 'both' ? 'active' : 'off'}
+                        paused={paused}
+                        disabled={false}
+                        onToggle={() => setAction('Video authorization')}
+                      />
+                    </div>
+                  </>
+                }
+                masterControl={
+                  <MasterTile
+                    paused={paused}
+                    disabled={false}
+                    onToggle={() => setAction(paused ? 'Resume authorization' : 'Pause')}
+                  />
+                }
+                afterCapture={toolbarTail}
+              />
             )}
             {manual && toolbarTail}
           </div>

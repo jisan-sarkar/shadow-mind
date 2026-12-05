@@ -203,7 +203,9 @@ try {
           globalThis.scrollTo(0, 0);
         });
       }
-      const markup = await original.locator('.popup-frame').evaluate((element) => element.outerHTML);
+      const markup = await original
+        .locator('.popup-frame')
+        .evaluate((element) => element.outerHTML);
       const candidate = await actual.evaluate(() => {
         const live = globalThis.document.querySelector('.b04-popup');
         const clone = live.cloneNode(true);
@@ -233,71 +235,110 @@ try {
         </head><body><div id="root">${markup}</div></body></html>`;
       await approved.setContent(shell(markup, styles));
       await captured.setContent(shell(candidate.html, candidate.css));
-      const mode = ['on-demand', 'detected', 'expanded'].includes(state) ? 'on-demand' : 'automatic';
+      const mode = ['on-demand', 'detected', 'expanded'].includes(state)
+        ? 'on-demand'
+        : 'automatic';
       for (const page of [approved, actual, captured])
         await expect(page.getByRole('combobox', { name: 'Answer mode' })).toHaveValue(mode);
-      for (const page of [approved, captured]) await page.mouse.move(viewport.width - 1, viewport.height - 1);
+      for (const page of [approved, captured])
+        await page.mouse.move(viewport.width - 1, viewport.height - 1);
       const differences = [];
       for (const [referenceSelector, candidateSelector] of regions) {
         const left = approved.locator(referenceSelector).first();
         const right = captured.locator(candidateSelector).first();
         const live = actual.locator(candidateSelector).first();
-        const visible = await Promise.all([left, right, live].map((locator) => locator.isVisible()));
+        const visible = await Promise.all(
+          [left, right, live].map((locator) => locator.isVisible()),
+        );
         if (visible.every((value) => !value)) continue;
         if (!visible.every(Boolean)) {
           differences.push({ region: referenceSelector, visibility: visible });
           continue;
         }
         const prefix = `v617-connected-${state}-${width}-${referenceSelector.replace(/[^a-zA-Z0-9]/g, '')}`;
-        const images = await Promise.all([left, right, live].map((locator, index) =>
-          locator.screenshot({
-            animations: 'disabled',
-            caret: 'hide',
-            ...(shots ? { path: resolve(shots, prefix + ['-reference.png', '-actual.png', '-live.png'][index]) } : {}),
-          }),
-        ));
+        const images = await Promise.all(
+          [left, right, live].map((locator, index) =>
+            locator.screenshot({
+              animations: 'disabled',
+              caret: 'hide',
+              ...(shots
+                ? {
+                    path: resolve(
+                      shots,
+                      prefix + ['-reference.png', '-actual.png', '-live.png'][index],
+                    ),
+                  }
+                : {}),
+            }),
+          ),
+        );
         const expected = await inspect(left, left);
         const actualProperties = await inspect(right, right);
         const liveProperties = await inspect(live, live);
         const pixelMatch = images[0].equals(images[1]);
-        if (!pixelMatch || JSON.stringify(expected) !== JSON.stringify(actualProperties) || JSON.stringify(actualProperties) !== JSON.stringify(liveProperties))
+        if (
+          !pixelMatch ||
+          JSON.stringify(expected) !== JSON.stringify(actualProperties) ||
+          JSON.stringify(actualProperties) !== JSON.stringify(liveProperties)
+        )
           differences.push({
             region: referenceSelector,
             pixelMatch,
             expected,
             actual: actualProperties,
             live: liveProperties,
-            descendants: await Promise.all([left, right, live].map((locator) =>
-              locator.evaluate((root) => {
-                const origin = root.getBoundingClientRect();
-                return [...root.querySelectorAll('button, select, svg, strong, small, span, i')]
-                  .filter((element) => element.getClientRects().length)
-                  .map((element) => {
-                    const r = element.getBoundingClientRect();
-                    const c = globalThis.getComputedStyle(element);
-                    return {
-                      tag: element.tagName,
-                      text: element.textContent.trim(),
-                      path: element.querySelector('path')?.getAttribute('d'),
-                      bounds: [r.x - origin.x, r.y - origin.y, r.width, r.height],
-                      properties: Object.fromEntries([
-                        'fontSize', 'fontWeight', 'lineHeight', 'color', 'backgroundColor',
-                        'borderColor', 'borderRadius', 'padding', 'margin', 'gap',
-                        'display', 'opacity', 'alignItems', 'justifyContent',
-                      ].map((key) => [key, c[key]])),
-                    };
-                  });
-              }),
-            )),
+            descendants: await Promise.all(
+              [left, right, live].map((locator) =>
+                locator.evaluate((root) => {
+                  const origin = root.getBoundingClientRect();
+                  return [...root.querySelectorAll('button, select, svg, strong, small, span, i')]
+                    .filter((element) => element.getClientRects().length)
+                    .map((element) => {
+                      const r = element.getBoundingClientRect();
+                      const c = globalThis.getComputedStyle(element);
+                      return {
+                        tag: element.tagName,
+                        text: element.textContent.trim(),
+                        path: element.querySelector('path')?.getAttribute('d'),
+                        bounds: [r.x - origin.x, r.y - origin.y, r.width, r.height],
+                        properties: Object.fromEntries(
+                          [
+                            'fontSize',
+                            'fontWeight',
+                            'lineHeight',
+                            'color',
+                            'backgroundColor',
+                            'borderColor',
+                            'borderRadius',
+                            'padding',
+                            'margin',
+                            'gap',
+                            'display',
+                            'opacity',
+                            'alignItems',
+                            'justifyContent',
+                          ].map((key) => [key, c[key]]),
+                        ),
+                      };
+                    });
+                }),
+              ),
+            ),
           });
       }
       results.push({ state, width, differences });
-      if (differences.length) failures.push(state + '-' + width + ': ' + differences.length + ' differing regions');
+      if (differences.length)
+        failures.push(state + '-' + width + ': ' + differences.length + ' differing regions');
       // Reading area is a real layout allocation, not simulated answer content.
       const feed = await popup.locator('.conversation-feed').boundingBox();
       const frame = await popup.boundingBox();
-      assert(feed && frame && feed.height >= 110, 'Connected popup must reserve at least 110px for answers');
-      await control.evaluate((element) => { element.hidden = false; });
+      assert(
+        feed && frame && feed.height >= 110,
+        'Connected popup must reserve at least 110px for answers',
+      );
+      await control.evaluate((element) => {
+        element.hidden = false;
+      });
     }
   }
   await actual.setViewportSize({ width: 320, height: 900 });
