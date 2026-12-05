@@ -794,7 +794,14 @@ export default defineBackground(() => {
           action: ask.data,
           meeting: { tabId: sender.tab.id, documentId: sender.documentId, url: sender.url },
         }).then(
-          (reply) => respond(reply.ok ? true : reply.message),
+          (reply) =>
+            respond(
+              reply.ok
+                ? ask.data.type === 'submit' && reply.analysisId
+                  ? { analysisId: reply.analysisId }
+                  : true
+                : reply.message,
+            ),
           () => respond(false),
         );
         return true;

@@ -1198,6 +1198,16 @@ try {
         return JSON.stringify(root).includes('Can you answer from the overlay?');
       })
       .toBe(true);
+    await expect
+      .poll(async () => {
+        const result = await analysisOverlay.send('Runtime.callFunctionOn', {
+          objectId: resolved.object.objectId!,
+          functionDeclaration: "function () { return this.querySelector('textarea').value; }",
+          returnByValue: true,
+        });
+        return result.result.value;
+      })
+      .toBe('');
     if (shots) await meeting.screenshot({ path: resolve(shots, 'phase4-overlay.png') });
   } finally {
     await analysisOverlay.detach();
@@ -1536,7 +1546,12 @@ try {
   await create.click();
   await expect(unavailablePopup.getByRole('heading', { name: 'Connection failed' })).toBeVisible();
   await expect(create).toBeEnabled();
-  await expect(unavailablePopup.getByRole('button', { name: 'Settings' })).toBeEnabled();
+  await expect(
+    unavailablePopup.getByRole('button', { name: 'Settings', exact: true }),
+  ).toBeEnabled();
+  await expect(
+    unavailablePopup.getByRole('button', { name: 'Connection settings', exact: true }),
+  ).toBeEnabled();
   console.log('Packaged popup recovered from an unavailable backend.');
 } finally {
   process.off('disconnect', stopBrowser);
