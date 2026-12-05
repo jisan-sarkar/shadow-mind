@@ -1,4 +1,9 @@
-import { API_PATHS, PROTOCOL_VERSION, createSessionResponseSchema } from '@shadow-mind/shared';
+import {
+  API_PATHS,
+  PROTOCOL_VERSION,
+  createLiveSessionResponseSchema,
+  createSessionResponseSchema,
+} from '@shadow-mind/shared';
 import { privateServerOrigin } from './server-origin';
 
 // Only the two documented loopback entry points are accepted for development.
@@ -43,11 +48,11 @@ const socketUrl = new URL(API_PATHS.websocket, SERVER_URL);
 socketUrl.protocol = socketUrl.protocol === 'https:' ? 'wss:' : 'ws:';
 export const SOCKET_URL = socketUrl.toString();
 
-export async function createSession(signal: AbortSignal) {
+async function requestSession(signal: AbortSignal, intent: 'pair' | 'live') {
   const response = await fetch(`${SERVER_URL}${API_PATHS.sessions}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ version: PROTOCOL_VERSION, intent: 'pair' }),
+    body: JSON.stringify({ version: PROTOCOL_VERSION, intent }),
     credentials: 'omit',
     cache: 'no-store',
     redirect: 'error',
@@ -56,7 +61,15 @@ export async function createSession(signal: AbortSignal) {
   if (response.status === 403) throw new Error('FORBIDDEN');
   if (response.status === 429) throw new Error('RATE_LIMITED');
   if (!response.ok) throw new Error('Session creation failed');
-  return createSessionResponseSchema.parse(await response.json());
+  return response.json() as Promise<unknown>;
+}
+
+export async function createSession(signal: AbortSignal) {
+  return createSessionResponseSchema.parse(await requestSession(signal, 'pair'));
+}
+
+export async function createLiveSession(signal: AbortSignal) {
+  return createLiveSessionResponseSchema.parse(await requestSession(signal, 'live'));
 }
 
 export async function endSession(token: string): Promise<void> {
