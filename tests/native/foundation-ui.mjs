@@ -99,6 +99,7 @@ const properties = [
   'minHeight',
   'opacity',
   'cursor',
+  'outlineColor',
   'outlineStyle',
   'outlineWidth',
   'outlineOffset',
@@ -106,8 +107,49 @@ const properties = [
   'textDecorationLine',
   'transitionDuration',
   'transitionProperty',
+  'boxShadow',
+  'borderLeftWidth',
+  'borderRightWidth',
+  'borderBottomWidth',
 ];
 const interactive = ['normal', 'primary', 'danger', 'quiet', 'icon'];
+const focusableFields = ['text', 'select', 'textarea', 'checkbox', 'radio', 'link'];
+const designTokens = [
+  '--bg',
+  '--panel',
+  '--soft',
+  '--ink',
+  '--muted',
+  '--border',
+  '--control-border',
+  '--accent',
+  '--accent-hover',
+  '--accent-active',
+  '--on-accent',
+  '--focus',
+  '--success',
+  '--warning',
+  '--danger',
+  '--space-1',
+  '--space-2',
+  '--space-3',
+  '--space-4',
+  '--space-6',
+  '--space-8',
+  '--radius',
+  '--control-radius',
+  '--panel-radius',
+  '--dialog-radius',
+  '--font-body',
+  '--font-label',
+  '--font-support',
+  '--font-component',
+  '--font-section',
+  '--font-page',
+  '--control-height',
+  '--compact-height',
+  '--primary-height',
+];
 const controls = [
   ...interactive,
   'disabled',
@@ -125,7 +167,30 @@ if (shots) await mkdir(shots, { recursive: true });
 
 const browser = await chromium.launch();
 const records = [];
+const contracts = [];
 const mismatches = [];
+async function compareContract(pages, name, selector, keys) {
+  const values = await Promise.all(
+    pages.map((page) =>
+      page.locator(selector).evaluate((element, properties) => {
+        const style = element.ownerDocument.defaultView.getComputedStyle(element);
+        return Object.fromEntries(
+          properties.map((key) => [
+            key,
+            key.startsWith('--') ? style.getPropertyValue(key).trim() : style[key],
+          ]),
+        );
+      }, keys),
+    ),
+  );
+  const differences = Object.fromEntries(
+    keys
+      .filter((key) => values[0][key] !== values[1][key])
+      .map((key) => [key, [values[0][key], values[1][key]]]),
+  );
+  contracts.push({ name, differences });
+  if (Object.keys(differences).length) mismatches.push(name + ': ' + JSON.stringify(differences));
+}
 try {
   for (const surface of ['popup', 'settings', 'overlay']) {
     const pages = [];
@@ -184,22 +249,35 @@ try {
           }),
         );
       }
+      await compareContract(pages, prefix + ' design tokens', '#fixture', designTokens);
+      await compareContract(pages, prefix + ' outline icon', '#icon svg', [
+        'width',
+        'height',
+        'stroke',
+        'strokeWidth',
+        'strokeLinecap',
+        'strokeLinejoin',
+        'flexShrink',
+      ]);
       const pixelMatch = images[0].equals(images[1]);
       if (!pixelMatch) mismatches.push(prefix + ': default screenshot differs');
       for (const id of controls) {
         const states = interactive.includes(id)
           ? ['default', 'hover', 'active', 'focus']
-          : ['default'];
+          : focusableFields.includes(id)
+            ? ['default', 'focus']
+            : ['default'];
         for (const state of states) {
           const values = [];
           for (const page of pages) {
             const control = page.locator('#' + id);
             await page.mouse.move(0, 690);
             await page.evaluate(() => {
-            const root =
-              globalThis.document.querySelector('#overlay-host')?.shadowRoot ?? globalThis.document;
-            root.activeElement?.blur();
-          });
+              const root =
+                globalThis.document.querySelector('#overlay-host')?.shadowRoot ??
+                globalThis.document;
+              root.activeElement?.blur();
+            });
             if (state === 'hover') await control.hover();
             else if (state === 'active') {
               await control.hover();
@@ -227,13 +305,75 @@ try {
         }
       }
     }
+    for (const page of pages) {
+      await page.mouse.move(0, 690);
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
+    }
+    for (const id of interactive) {
+      await compareContract(pages, surface + ' ' + id + ' motion', '#' + id, [
+        'transitionDuration',
+        'transitionProperty',
+        'transitionTimingFunction',
+      ]);
+    }
+    if (surface === 'settings') {
+      // Match common compound-control properties, not the future Settings page layout.
+      for (const [i, page] of pages.entries()) {
+        const ref = i === 0;
+        const css = ref ? reference : settings;
+        const nav = ref
+          ? '<div class="settings-sidebar"><button id="nav-normal" class="nav-link">Capture</button><button id="nav-selected" class="nav-link active">Preferences</button></div>'
+          : '<nav class="options-nav"><a href="#capture" id="nav-normal">Capture</a><a href="#preferences" id="nav-selected" aria-current="page">Preferences</a></nav>';
+        const joined = ref
+          ? '<div class="field"><div class="key-field"><input id="key-input" type="password" placeholder="Enter API key"><button id="key-toggle" class="b07-key-toggle">Show</button></div></div>'
+          : '<div class="field"><div class="key-field ai-key-field"><input id="key-input" type="password" placeholder="Enter API key"><button id="key-toggle" class="ai-admin-key-toggle">Show</button></div></div>';
+        const card = ref
+          ? '<button id="provider-normal" class="provider-card">Provider</button><button id="provider-selected" class="provider-card active">Provider</button>'
+          : '<button id="provider-normal" class="ai-provider-card" aria-pressed="false">Provider</button><button id="provider-selected" class="ai-provider-card" aria-pressed="true">Provider</button>';
+        await page.emulateMedia({ reducedMotion: 'reduce' });
+        await page.setContent(
+          `<!doctype html><html data-theme="dark"><head><style>${css}\n${layout}</style></head>
+          <body><div id="fixture" class="${ref ? 'settings-document' : 'options-content'}">${nav}${joined}${card}</div></body></html>`,
+        );
+      }
+      const common = [
+        'fontSize',
+        'fontWeight',
+        'lineHeight',
+        'padding',
+        'minHeight',
+        'borderRadius',
+        'borderTopColor',
+        'borderTopWidth',
+        'backgroundColor',
+        'color',
+        'boxShadow',
+      ];
+      for (const width of [420, 320]) {
+        for (const page of pages) await page.setViewportSize({ width, height: 700 });
+        for (const id of [
+          'nav-normal',
+          'nav-selected',
+          'key-input',
+          'key-toggle',
+          'provider-normal',
+          'provider-selected',
+        ]) {
+          await compareContract(pages, 'settings ' + width + ' ' + id, '#' + id, [
+            ...common,
+            ...(id.startsWith('key-') ? ['borderLeftWidth', 'minWidth', 'height'] : ['gap']),
+          ]);
+        }
+      }
+    }
     for (const page of pages) await page.close();
   }
   log('V6.17 foundation control-state comparisons:', records.length);
+  log('V6.17 foundation additional contract groups:', contracts.length);
   if (shots)
     await writeFile(
       resolve(shots, 'v617-foundation-measurements.json'),
-      JSON.stringify(records, null, 2),
+      JSON.stringify({ records, contracts }, null, 2),
     );
   assert.equal(mismatches.length, 0, mismatches.join('\n'));
   log('V6.17 foundation: shared control cascade and default control-sheet screenshots match.');
