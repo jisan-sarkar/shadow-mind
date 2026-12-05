@@ -1954,6 +1954,24 @@ try {
   await compactPopup.goto(`chrome-extension://${extensionId}/popup.html`);
   await expect(compactPopup.getByRole('group', { name: 'Answer view' })).toBeVisible();
   await expect(compactPopup.locator('html')).toHaveCSS('color-scheme', 'dark');
+  // The production share surface must not fabricate a usable invitation.
+  await compactPopup.setViewportSize({ width: 420, height: 598 });
+  await compactPopup.getByRole('button', { name: 'Share session', exact: true }).click();
+  const shareDialog = compactPopup.getByRole('dialog', { name: 'Share session' });
+  await expect(shareDialog).toBeVisible();
+  await expect(shareDialog.getByRole('button', { name: 'Copy session link' })).toBeDisabled();
+  await expect(shareDialog.getByLabel('QR code unavailable')).toBeVisible();
+  await pageShot(compactPopup, 'v617-production-share-unavailable');
+  await compactPopup.keyboard.press('Escape');
+  await expect(shareDialog).toBeHidden();
+  await compactPopup.getByRole('button', { name: 'Session actions' }).click();
+  await compactPopup.getByRole('button', { name: 'Session link & QR' }).click();
+  await expect(compactPopup.getByRole('heading', { name: 'Session ready' })).toBeVisible();
+  await expect(compactPopup.getByRole('button', { name: 'Copy session link' })).toBeDisabled();
+  await pageShot(compactPopup, 'v617-production-session-ready');
+  await compactPopup.getByRole('button', { name: 'Continue in popup' }).click();
+  await expect(compactPopup.getByRole('group', { name: 'Answer view' })).toBeVisible();
+  await compactPopup.setViewportSize({ width: 320, height: 230 });
   await compactPopup.evaluate(() => {
     const settings = new BroadcastChannel('shadow-mind-settings');
     settings.postMessage({
