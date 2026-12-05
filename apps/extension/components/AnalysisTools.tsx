@@ -15,6 +15,7 @@ export function AnalysisTools({
   captureAnswer,
   masterControl,
   afterCapture,
+  readingArea,
 }: {
   status: SessionStatus;
   busy: boolean;
@@ -25,6 +26,7 @@ export function AnalysisTools({
   captureAnswer?: (() => void) | undefined;
   masterControl?: ReactNode;
   afterCapture?: ReactNode;
+  readingArea?: ReactNode;
 }) {
   const [grant, setGrant] = useState(false);
   const [preview, setPreview] = useState<{ id: string; url: string }>();
@@ -46,7 +48,10 @@ export function AnalysisTools({
   }
   if (!status.mediaEnabled && !compact) return null;
   return (
-    <section className="analysis-tools stack" aria-label="On-demand analysis">
+    <section
+      className={'analysis-tools stack' + (readingArea ? ' b04-analysis-workspace' : '')}
+      aria-label={readingArea ? 'Connected workspace' : 'On-demand analysis'}
+    >
       <div
         className={compact ? 'analysis-actions capture-grid' : 'analysis-actions'}
         role={compact ? 'group' : undefined}
@@ -67,6 +72,7 @@ export function AnalysisTools({
         {masterControl}
       </div>
       {afterCapture}
+      {readingArea}
       <div className="analysis-actions secondary-inputs" hidden={!status.mediaEnabled}>
         {captureAnswer && (
           <button

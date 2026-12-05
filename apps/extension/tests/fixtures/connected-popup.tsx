@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { ConversationFeed } from '@shadow-mind/ui';
 import {
   CaptureTile,
   ConnectedFooter,
@@ -136,11 +137,12 @@ function Fixture() {
                   />
                 }
                 afterCapture={toolbarTail}
+                readingArea={<ConversationFeed id="fixture-session">{null}</ConversationFeed>}
               />
             )}
             {manual && toolbarTail}
           </div>
-          <div className="conversation-feed" aria-label="Reserved reading area" />
+          {manual && <ConversationFeed id="fixture-session">{null}</ConversationFeed>}
           <ConnectedFooter profile="General assistance" onEnd={() => setAction('End session')} />
         </section>
       </main>

@@ -1498,6 +1498,7 @@ export default function App() {
                 />
               }
               captureAnswer={captureFrame}
+              readingArea={recentAnswers}
               afterCapture={
                 <>
                   {!masterPaused && (
@@ -1571,7 +1572,6 @@ export default function App() {
               </button>
             </p>
           )}
-          {recentAnswers}
           {composerPanel}
           <ConnectedFooter
             profile={connectedProfile?.name ?? 'General assistance'}
