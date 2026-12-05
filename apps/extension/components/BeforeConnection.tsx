@@ -130,7 +130,9 @@ export function BeforeConnection({
       if (!(event.target instanceof Node)) return;
       if (
         !trigger.current?.contains(event.target) &&
-        !root.current?.querySelector('[data-readiness-panel="' + panel + '"]')?.contains(event.target)
+        !root.current
+          ?.querySelector('[data-readiness-panel="' + panel + '"]')
+          ?.contains(event.target)
       )
         setPanel(null);
     };
@@ -251,7 +253,9 @@ export function BeforeConnection({
         </div>
         <div>
           <span>AI configuration</span>
-          <span className={aiLabel === 'Configured' ? 'good' : aiLabel === 'Required' ? 'warn' : ''}>
+          <span
+            className={aiLabel === 'Configured' ? 'good' : aiLabel === 'Required' ? 'warn' : ''}
+          >
             {aiLabel}
           </span>
         </div>
