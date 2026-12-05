@@ -81,14 +81,23 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
       * { box-sizing: border-box; }
       section {
         color-scheme: dark;
-        --panel: #1d222e; --ink: #e5e7eb; --muted: #a3adbd; --border: #353b49;
+        --bg: #141821; --panel: #1d222e; --soft: #282e3c;
+        --ink: #e5e7eb; --muted: #a3adbd; --border: #353b49;
         --control-border: #68748a; --control: #282e3c; --hover: #282e3c; --focus: #bac5ff;
-        --accent: #a5b4fc; --success: #4ade80; --pressed: #343b4b; --selected: #343b53;
+        --accent: #a5b4fc; --accent-hover: #bac5ff; --accent-active: #8e9de8;
+        --on-accent: #171b29; --success: #4ade80; --danger: #f87171;
+        --pressed: #343b4b; --selected: #253b35;
+        --radius: 8px; --control-radius: 8px; --panel-radius: 12px; --dialog-radius: 16px;
+        --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px;
+        --space-6: 24px; --space-8: 32px;
+        --font-body: 14px; --font-label: 13px; --font-support: 12px;
+        --font-component: 16px; --font-section: 18px; --font-page: 24px;
+        --control-height: 42px; --compact-height: 32px; --primary-height: 42px;
         --answer-size: 1rem;
         --warning: #fbbf24; --canvas: #141821;
         display: flex; flex-direction: column; gap: 6px;
         block-size: 100%; min-width: 0; overflow: auto; overscroll-behavior: contain;
-        padding: 10px; border: 1px solid var(--control-border); border-radius: 10px;
+        padding: 10px; border: 1px solid var(--control-border); border-radius: 12px;
         background: var(--panel); color: var(--ink); font: 14px/1.5 system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
         box-shadow: 0 8px 24px #0005;
         scrollbar-width: thin; scrollbar-color: var(--control-border) var(--panel);
@@ -109,37 +118,78 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
       .session-tools summary, .composer summary, .answer-actions summary, .answer-sources summary {
         color: var(--muted); cursor: pointer; padding: 3px 2px; overflow-wrap: anywhere; }
       summary:hover { color: var(--ink); }
-      summary:focus-visible, textarea:focus-visible, select:focus-visible {
-        outline: 2px solid var(--focus); outline-offset: 2px; }
+      :where(button, a, input, select, textarea, summary, [tabindex]):focus-visible {
+        outline: 2px solid var(--focus) !important; outline-offset: 2px !important; }
       .session-tools nav { padding-block: 6px; }
       footer { border-top: 1px solid var(--border); padding-top: 4px; }
-      footer button { font-size: 12px; }
-      header button { font-size: 12px; min-height: 28px; }
-      .notice { color: var(--muted); font-size: 12px; }
+      footer button { font-size: 12px; min-height: 30px; padding: 4px 6px; }
+      header button { font-size: 12px; min-height: 30px; padding: 4px 6px; }
+      .session-tools button, .ask-actions button, .answer-actions button {
+        min-height: 32px; font-size: 12px; padding: 4px 7px;
+      }
+      .notice { color: var(--muted); font-size: 12px; line-height: 1.5; border-radius: 8px; }
       .empty-feed { display: block; padding: 10px 4px; }
       section[data-answer-size="small"] { --answer-size: .875rem; }
       section[data-answer-size="large"] { --answer-size: 1.125rem; }
       header, nav, footer { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; flex: none; }
       header strong { margin-inline-end: auto; }
       header span, small, .meta { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
-      button { font: inherit; font-weight: 550; border: 1px solid var(--control-border); border-radius: 8px;
-        color: var(--ink); background: var(--panel); min-height: 32px;
-        padding: 3px 6px; cursor: pointer; overflow-wrap: anywhere; box-shadow: none;
+      button, input, select, textarea {
+        font: inherit; color: var(--ink); min-width: 0; max-width: 100%;
+      }
+      button { font-weight: 550; border: 1px solid var(--control-border); border-radius: 8px;
+        background: var(--panel); min-height: 38px; padding: 8px 12px;
+        cursor: pointer; overflow-wrap: anywhere; box-shadow: none;
         transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease; }
-      button:hover:not(:disabled) { background: var(--hover); }
-      button:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-      button[aria-pressed="true"] { border-color: var(--accent); background: var(--selected); }
+      button:hover:not(:disabled) { background: var(--soft); border-color: var(--control-border); }
       button:active:not(:disabled) { background: var(--pressed); }
       button:disabled { opacity: .48; cursor: not-allowed; }
-      button[aria-busy="true"] { cursor: progress; }
+      button[aria-busy="true"]:not(:disabled) { cursor: progress; }
+      button.primary, .composer .send-answer {
+        background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 650;
+      }
+      button.primary:hover:not(:disabled), .composer .send-answer:hover:not(:disabled) {
+        background: var(--accent-hover); border-color: var(--accent-hover); color: var(--on-accent);
+      }
+      button.primary:active:not(:disabled), .composer .send-answer:active:not(:disabled) {
+        background: var(--accent-active); border-color: var(--accent-active); color: var(--on-accent);
+      }
+      button.primary:disabled, .composer .send-answer:disabled {
+        background: var(--border); border-color: var(--border); color: #8792a4; opacity: 1;
+      }
+      button.quiet, button.icon {
+        border-color: transparent; background: transparent; color: var(--muted);
+      }
+      button.quiet:hover:not(:disabled), button.icon:hover:not(:disabled) {
+        background: var(--soft); border-color: transparent; color: var(--ink);
+      }
+      button.danger { border-color: var(--danger); color: var(--danger); background: transparent; }
+      button.danger:hover:not(:disabled) {
+        background: #f8717114; border-color: var(--danger); color: var(--danger);
+      }
+      button.icon {
+        display: grid; place-items: center; width: 32px; height: 32px;
+        min-width: 32px; min-height: 32px; padding: 0;
+      }
+      button svg:not(.brand-mark) {
+        flex-shrink: 0; width: 18px; height: 18px; stroke-linecap: round; stroke-linejoin: round;
+      }
+      .session-tools button[aria-pressed="true"] {
+        color: var(--success); border-color: var(--success); background: var(--selected);
+      }
+      input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
+      input:not([type="checkbox"], [type="radio"]), select, textarea {
+        width: 100%; min-height: 40px; padding: 9px 11px;
+        border: 1px solid var(--control-border); border-radius: 8px;
+        background: var(--bg); outline: none;
+      }
+      textarea { min-height: 76px; resize: vertical; }
+      input::placeholder, textarea::placeholder { color: #8792a4; opacity: 1; }
+      a { color: var(--accent); text-decoration: none; }
+      a:hover { text-decoration: underline; }
       .composer { flex: 0 0 auto; margin: 0; font: inherit; border: 1px solid var(--border);
         border-radius: 8px; padding: 4px 7px; }
       .composer[open] { display: grid; flex: 0 1 auto; gap: 4px; min-height: 3rem; max-height: 45%; overflow: auto; }
-      .composer textarea::placeholder { color: #8792a4; opacity: 1; }
-      .composer .send-answer { background: var(--accent); border-color: var(--accent); color: #171b29; font-weight: 650; }
-      .composer .send-answer:hover:not(:disabled) { background: var(--focus); border-color: var(--focus); }
-      .composer .send-answer:active:not(:disabled) { background: #8e9de8; border-color: #8e9de8; }
-      .composer .send-answer:disabled { background: var(--border); border-color: var(--border); color: #8792a4; opacity: 1; }
       .composer textarea { box-sizing: border-box; width: 100%; min-height: 2.8em; max-height: 6.5em;
         resize: vertical; font: inherit; color: inherit; background: transparent;
         border: 1px solid var(--border); border-radius: 8px; padding: 4px; }
@@ -150,7 +200,7 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
       .ask-actions, .attachments { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
       .attachments img { width: 46px; height: 32px; object-fit: contain; }
       .answer-actions button { margin: 3px; }
-      select { font: inherit; color: inherit; color-scheme: dark; background: var(--panel); max-width: 100%; }
+      .session-tools select { min-height: 34px; padding: 4px 7px; font-size: 12px; }
       @media (prefers-reduced-motion: reduce) {
         *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; transition: none !important; }
       }
@@ -172,7 +222,7 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
       article + article { border-top: 1px solid var(--border); margin-top: 10px; padding-top: 8px; }
       h2 { font-size: 14px; margin: 0 0 3px; }
       h3, h4, h5, h6 { font-size: 1em; }
-      p { margin: 3px 0; }
+      p { margin: 3px 0; overflow-wrap: anywhere; }
       .markdown { font-size: var(--answer-size); overflow-wrap: anywhere; }
       .markdown pre { overflow: auto; max-width: 100%; padding: 6px; border-radius: 6px; background: var(--control); }
       .markdown table { display: block; max-width: 100%; overflow: auto; border-collapse: collapse; }
