@@ -53,7 +53,12 @@ const invitation = {
   url,
   note: 'Local demo only. Remote joining requires the live backend.',
   qr: (
-    <svg viewBox="0 0 37 37" role="img" aria-label="QR code for the synthetic invitation" shapeRendering="crispEdges">
+    <svg
+      viewBox="0 0 37 37"
+      role="img"
+      aria-label="QR code for the synthetic invitation"
+      shapeRendering="crispEdges"
+    >
       <rect width="37" height="37" fill="white" />
       <path d={qrPath} fill="#141821" />
     </svg>
@@ -72,7 +77,10 @@ function Fixture() {
           state={state === 'creating' ? 'Creating…' : state === 'failed' ? 'Failed' : 'Session active'}
           details={[
             ['Server', 'Available'],
-            ['Session', state === 'creating' ? 'Creating' : state === 'failed' ? 'Not created' : 'Active'],
+            [
+              'Session',
+              state === 'creating' ? 'Creating' : state === 'failed' ? 'Not created' : 'Active',
+            ],
             ['Extension', state === 'ready' ? 'Connected' : 'Not connected'],
             ['Continuous capture', 'Off'],
           ]}
@@ -113,9 +121,7 @@ function Fixture() {
         </button>
         <output aria-live="polite">{action}</output>
       </section>
-      {share && (
-        <SessionShareDialog invitation={invitation} onClose={() => setShare(false)} />
-      )}
+      {share && <SessionShareDialog invitation={invitation} onClose={() => setShare(false)} />}
     </>
   );
 }
