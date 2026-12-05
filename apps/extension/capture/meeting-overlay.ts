@@ -36,6 +36,7 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
     jump: HTMLButtonElement;
     prefs: OverlayRender['appearance'];
     collapsed: boolean;
+    setCollapsed: (collapsed: boolean) => void;
     fit: () => void;
     dispose: () => void;
     playback?: { id: string; stop: () => void };
@@ -244,18 +245,21 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
     }
     const close = button('Close', (control) => request(control, 'close'));
     close.setAttribute('aria-label', 'Close overlay');
-    const minimize = button('Minimize', (control) => {
+    const minimize = button('Minimize', () => setCollapsed(!created.collapsed));
+    function setCollapsed(collapsed: boolean) {
       maskPrevious(host);
-      created.collapsed = !created.collapsed;
-      control.textContent = created.collapsed ? 'Expand' : 'Minimize';
-      control.setAttribute('aria-expanded', String(!created.collapsed));
-      section.dataset.collapsed = String(created.collapsed);
-      sessionTools.hidden = footer.hidden = composer.hidden = created.collapsed;
-      body.hidden = created.collapsed || created.showingTranscript;
-      transcript.hidden = created.collapsed || !created.showingTranscript;
-      questionPreview.hidden = created.collapsed || !questionPreview.textContent;
+      created.collapsed = collapsed;
+      minimize.textContent = collapsed ? 'Expand' : 'Minimize';
+      minimize.setAttribute('aria-expanded', String(!collapsed));
+      section.dataset.collapsed = String(collapsed);
+      sessionTools.hidden = footer.hidden = composer.hidden = collapsed;
+      body.hidden = collapsed || created.showingTranscript;
+      transcript.hidden = collapsed || !created.showingTranscript;
+      questionPreview.hidden = collapsed || !questionPreview.textContent;
+      stop.hidden =
+        collapsed || !created.current.live?.cards.some(({ status }) => status === 'streaming');
       fit();
-    });
+    }
     minimize.setAttribute('aria-expanded', 'true');
     const move = button('Move');
     const resize = button('Resize');
@@ -547,6 +551,7 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
       jump,
       prefs: data.appearance,
       collapsed: false,
+      setCollapsed,
       fit,
       dispose: () => {
         created.playback?.stop();
@@ -563,10 +568,10 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
     mark.textContent = '◇';
     mark.setAttribute('aria-hidden', 'true');
     header.append(mark, title, move, minimize, close);
-    nav.append(pause, audio, video, analyze, screenshot, mode, generate, stop, reset);
+    nav.append(pause, audio, video, analyze, screenshot, mode, generate, reset);
     footer.append(transcriptButton, jump, resize);
     section.append(header, statusRow, sessionTools, feedback, questionPreview);
-    section.append(body, transcript, composer, footer);
+    section.append(body, transcript, stop, composer, footer);
     root.append(style, section);
     document.documentElement.append(host);
     observer.observe(document.documentElement, { childList: true });
@@ -598,7 +603,8 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
   panel.mode.disabled = paused;
   panel.generate.hidden = panel.mode.value !== 'on-demand';
   panel.generate.disabled = paused;
-  panel.stop.hidden = !data.live?.cards.some(({ status }) => status === 'streaming');
+  panel.stop.hidden =
+    panel.collapsed || !data.live?.cards.some(({ status }) => status === 'streaming');
   panel.send.disabled =
     paused ||
     !panel.authorized.checked ||
@@ -636,10 +642,9 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
   }
   if (data.askFocus && data.askFocus !== panel.focus) {
     panel.focus = data.askFocus;
-    if (!panel.collapsed) {
-      panel.composer.open = true;
-      panel.textarea.focus({ preventScroll: true });
-    }
+    if (panel.collapsed) panel.setCollapsed(false);
+    panel.composer.open = true;
+    panel.textarea.focus({ preventScroll: true });
   }
   const conversation = data.live?.conversation;
   const candidate = panel.mode.value === 'on-demand' ? conversation?.candidate?.text : undefined;

@@ -49,6 +49,7 @@ jobs:
             }
           '
       - name: Install pinned dependencies
+        id: dependencies
         run: |
           corepack enable
           pnpm --version
@@ -63,18 +64,38 @@ jobs:
         run: pnpm test
       - name: Lint
         run: pnpm lint
-      - name: Check formatting
-        run: pnpm format:check
       - name: Install Chromium for browser tests
         run: pnpm exec playwright install --with-deps chromium
       - name: Verify the supervised Chromium launch
+        id: browser
         run: node --test scripts/workspace.test.mjs
         env:
           SHADOW_MIND_CHECK_DEV_BROWSER: '1'
       - name: Synthetic browser integration tests
         run: pnpm test:e2e
       - name: Native Chromium extension integration tests
-        run: pnpm test:native
+        id: native
+        if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
+        run: |
+          mkdir -p "$SHADOW_MIND_UI_SHOTS"
+          pnpm test:native
+        env:
+          SHADOW_MIND_UI_SHOTS: ${{ runner.temp }}/shadow-mind-ui-shots
+      - name: Save synthetic UI screenshots
+        if: ${{ !cancelled() && steps.native.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: shadow-mind-ui-shots
+          path: ${{ runner.temp }}/shadow-mind-ui-shots/*.png
+          if-no-files-found: warn
+      - name: Check formatting
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+        run: |
+          if ! pnpm format:check; then
+            pnpm format > /dev/null
+            git diff -- .
+            exit 1
+          fi
       - name: Smoke test the loopback Compose stack
         run: pnpm test:compose
       - name: Prepare and verify the Chrome package

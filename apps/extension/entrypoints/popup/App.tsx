@@ -551,8 +551,9 @@ export default function App() {
   const setupRequired =
     configurationNotice === providerIssueMessage['missing-configuration'] ||
     Boolean(displayedProviderIssue && needsProviderSettings(displayedProviderIssue));
+  const connectionFailed = Boolean(error || status.outcome === 'failed');
   const idleKind =
-    error || status.outcome === 'failed'
+    connectionFailed
       ? 'failed'
       : status.outcome === 'ended' || status.outcome === 'cleanup-unconfirmed'
         ? 'ended'
@@ -568,9 +569,9 @@ export default function App() {
     setup: 'Setup required',
     ready: 'Ready to assist',
   }[idleKind];
-  const captureFrame =
-    visionState === 'active' ? () => void run({ type: 'capture-answer' }) : undefined;
-  const connectedLayout = status.viewerMode === 'live' && !consent && screen === 'session';
+  const captureFrame = visionState === 'active' ? () => void run({ type: 'capture-answer' }) : undefined;
+  const connectedLayout =
+    status.phase === 'ready' && status.viewerMode === 'live' && !consent && screen === 'session';
   return (
     <main className={connectedLayout ? 'popup connected-popup' : 'popup'}>
       <header>
@@ -679,13 +680,9 @@ export default function App() {
                 <div className="row" key={id}>
                   <dt>{commands[id].name}</dt>
                   <dd>
-                    {assignedKeys === undefined
-                      ? 'Checking…'
-                      : assignedKeys === null
-                        ? 'Unavailable'
-                        : assignedKeys[id]
-                          ? <kbd>{assignedKeys[id]}</kbd>
-                          : 'Unassigned'}
+                    {assignedKeys === undefined && 'Checking…'}
+                    {assignedKeys === null && 'Unavailable'}
+                    {assignedKeys && (assignedKeys[id] ? <kbd>{assignedKeys[id]}</kbd> : 'Unassigned')}
                   </dd>
                 </div>
               ))}
@@ -706,7 +703,8 @@ export default function App() {
       {status.phase !== 'idle' &&
         configurationNotice &&
         !active &&
-        !(providerIssue || status.providerIssue) && (
+        !providerIssue &&
+        !status.providerIssue && (
           <div className="stack configure-ai">
             <p className="notice" role="status">
               {configurationNotice}
@@ -766,7 +764,7 @@ export default function App() {
           <h2>{idleTitle}</h2>
           <p
             className="lifecycle-description"
-            role={error || status.outcome === 'failed' ? 'alert' : 'status'}
+            role={connectionFailed ? 'alert' : 'status'}
           >
             {idleNotice ||
               (setupRequired

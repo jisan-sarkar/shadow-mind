@@ -1389,7 +1389,9 @@ try {
   await expect(compactPopup.getByRole('group', { name: 'Capture sources' })).toBeVisible();
   await compactPopup.getByRole('button', { name: 'Keyboard shortcuts' }).click();
   await expect(compactPopup.getByRole('region', { name: 'Quick commands' })).toBeVisible();
-  await compactPopup.getByRole('button', { name: 'Close', exact: true }).click();
+  await compactPopup.keyboard.press('Escape');
+  await expect(compactPopup.getByRole('region', { name: 'Quick commands' })).toHaveCount(0);
+  await expect(compactPopup.getByRole('button', { name: 'Keyboard shortcuts' })).toBeFocused();
   for (const width of [320, 360, 380, 420, 440]) {
     await compactPopup.setViewportSize({ width, height: 598 });
     await expectNoHorizontalOverflow(compactPopup);
@@ -1462,6 +1464,9 @@ try {
   await expect(unavailablePopup.getByText('Could not connect.', { exact: false })).toBeVisible();
   await expect(unavailablePopup.getByRole('heading', { name: 'Connection failed' })).toBeVisible();
   await unavailablePopup.reload();
+  await expect(unavailablePopup.getByRole('heading', { name: 'Connection failed' })).toBeVisible();
+  await expect(create).toBeEnabled();
+  await create.click();
   await expect(unavailablePopup.getByRole('heading', { name: 'Connection failed' })).toBeVisible();
   await expect(create).toBeEnabled();
   await expect(unavailablePopup.getByRole('button', { name: 'Settings' })).toBeEnabled();
