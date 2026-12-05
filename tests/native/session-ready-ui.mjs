@@ -254,7 +254,7 @@ try {
         await popup.getByRole('button', { name: 'End session', exact: true }).click();
         await original.evaluate(() => globalThis.endSession());
         refSelector = '#modal .modal';
-        actualSelector = '.v617-end-dialog';
+        actualSelector = '.v617-end-panel';
         mappings = [
           ['h2', 'h2'],
           ['p', 'p'],
@@ -280,7 +280,12 @@ try {
       );
       const candidate = await actual.evaluate(
         (selector) => ({
-          html: globalThis.document.querySelector(selector).outerHTML,
+          html: (() => {
+            const element = globalThis.document.querySelector(selector);
+            return element.matches('.v617-end-panel')
+              ? element.parentElement.outerHTML
+              : element.outerHTML;
+          })(),
           css: Array.from(globalThis.document.styleSheets)
             .map((sheet) => {
               if (sheet.ownerNode?.nodeName !== 'STYLE')

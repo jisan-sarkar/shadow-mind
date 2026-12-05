@@ -542,20 +542,22 @@ export function SessionEndDialog({
         onCancel();
       }}
     >
-      <h2 id={id}>End session for everyone?</h2>
-      <p id={descriptionId}>
-        Capture will stop, all connected viewers will disconnect, and the invitation will expire.
-        Temporary session content will be cleared. Saved preferences and retained history are
-        unchanged.
-      </p>
-      <div className="v617-end-actions">
-        <button type="button" autoFocus onClick={onCancel}>
-          Cancel
-        </button>
-        <button className="primary v617-destructive" type="button" onClick={onConfirm}>
-          End session
-        </button>
-      </div>
+      <section className="v617-end-panel">
+        <h2 id={id}>End session for everyone?</h2>
+        <p id={descriptionId}>
+          Capture will stop, all connected viewers will disconnect, and the invitation will expire.
+          Temporary session content will be cleared. Saved preferences and retained history are
+          unchanged.
+        </p>
+        <div className="v617-end-actions">
+          <button type="button" autoFocus onClick={onCancel}>
+            Cancel
+          </button>
+          <button className="primary v617-destructive" type="button" onClick={onConfirm}>
+            End session
+          </button>
+        </div>
+      </section>
     </dialog>
   );
 }
