@@ -75,6 +75,10 @@ jobs:
         run: node tests/native/foundation-ui.mjs
         env:
           SHADOW_MIND_UI_SHOTS: ${{ runner.temp }}/shadow-mind-ui-shots
+      - name: V6.17 Batch 02 before-connection parity
+        run: node tests/native/before-connection-ui.mjs
+        env:
+          SHADOW_MIND_UI_SHOTS: ${{ runner.temp }}/shadow-mind-ui-shots
       - name: Synthetic browser integration tests
         run: pnpm test:e2e
       - name: V6.17 isolated session UI checks
@@ -97,6 +101,7 @@ jobs:
           path: |
             ${{ runner.temp }}/shadow-mind-ui-shots/*.png
             ${{ runner.temp }}/shadow-mind-ui-shots/v617-foundation-measurements.json
+            ${{ runner.temp }}/shadow-mind-ui-shots/v617-before-connection-measurements.json
           if-no-files-found: warn
       - name: Check formatting
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
