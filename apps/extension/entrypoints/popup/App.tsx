@@ -687,8 +687,9 @@ export default function App() {
   if (
     status.phase === 'idle' &&
     !starting &&
-    !status.outcome &&
-    !connectionFailed
+    (!status.outcome ||
+      status.outcome === 'cancelled' ||
+      (status.outcome === 'failed' && serverStatus === 'unavailable'))
   ) {
     const readiness: Readiness =
       serverStatus === 'unavailable'
@@ -730,7 +731,11 @@ export default function App() {
         onManageProfiles={() =>
           void openHistory('context').catch(() => setError('Could not open context profiles.'))
         }
-        onRetry={() => setReadinessRetry((retry) => retry + 1)}
+        onRetry={() => {
+          setError('');
+          setProviderIssue(undefined);
+          setReadinessRetry((retry) => retry + 1);
+        }}
         companionUrl={LIVE_VIEWER_URL}
         busy={busy}
         error={error}
@@ -975,7 +980,7 @@ export default function App() {
           ) : null}
           <button
             className={setupRequired ? undefined : 'primary'}
-            disabled={busy || serverStatus !== 'reachable'}
+            disabled={busy || serverStatus !== 'reachable' || providerConfiguration !== 'configured'}
             onClick={() => {
               if (!library) return act('connect');
               void run({
@@ -984,7 +989,7 @@ export default function App() {
               });
             }}
           >
-            Create Session
+            Create session
           </button>
           {!setupRequired && idleKind === 'failed' && (
             <button className="quiet" type="button" onClick={openSettings}>
