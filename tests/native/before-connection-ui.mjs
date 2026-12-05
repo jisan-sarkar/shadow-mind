@@ -245,12 +245,17 @@ try {
       });
       const candidate = await actual.evaluate(() => ({
         html: globalThis.document.querySelector('.pre-session').outerHTML,
+        // Preserve Vite's injected stylesheet source, not CSSOM's serialization.
+        // CSSOM can discard variable-dependent shorthand declarations (the spinner
+        // border is one example). Fail explicitly if the fixture starts loading
+        // CSS from a source that cannot be reproduced by this capture method.
         css: Array.from(globalThis.document.styleSheets)
-          .map((sheet) =>
-            Array.from(sheet.cssRules)
-              .map((rule) => rule.cssText)
-              .join('\n'),
-          )
+          .map((sheet) => {
+            if (sheet.ownerNode?.nodeName !== 'STYLE') {
+              throw new Error('Expected an inline fixture stylesheet');
+            }
+            return sheet.ownerNode.textContent;
+          })
           .join('\n'),
       }));
       await captured.setContent(shell(candidate.html, candidate.css));

@@ -15,6 +15,12 @@
   background: var(--bg);
 }
 
+/* The approved reference specifies thin scrollbars on scroll containers,
+   not on every descendant. Override the global foundation rule only here. */
+.popup.pre-session:not(.v617-session) *:not(.pre-options) {
+  scrollbar-width: auto;
+}
+
 .popup.pre-session .pre-header {
   min-height: 56px;
   padding: 8px 12px;
