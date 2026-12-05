@@ -361,9 +361,10 @@ export function AiConfiguration({
             <h3>Enable provider controls in this page</h3>
           </div>
           <p>
-            This backend currently manages its provider through environment variables. To choose
-            Groq, OpenAI, Gemini or Claude and manage API keys here, the server operator must enable
-            encrypted managed settings.
+            Provider editing is not enabled on this backend. Its provider is controlled by server
+            environment settings (or has not been configured yet). To choose Groq, OpenAI, Gemini or
+            Claude and manage API keys here, the server operator must enable encrypted managed
+            settings.
           </p>
           <ol>
             <li>
@@ -620,7 +621,7 @@ export function AiConfiguration({
                     </div>
                   </div>
                   <div className="field">
-                    <label htmlFor="speech-provider">Speech provider</label>
+                    <label htmlFor="speech-provider">Speech recognition provider</label>
                     <select
                       id="speech-provider"
                       value={speech ?? ''}

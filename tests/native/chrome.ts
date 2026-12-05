@@ -634,11 +634,15 @@ try {
   );
   await settings.getByLabel('Backend admin token').fill(settingsAdmin);
   await settings.getByRole('button', { name: 'Unlock settings' }).click();
-  await expect(settings.getByLabel('AI provider')).toHaveValue('groq');
-  await expect(settings.getByLabel('AI provider')).toBeFocused();
+  const providerGroup = settings.getByRole('group', { name: 'AI provider' });
+  const groqCard = providerGroup.getByRole('button', { name: /GroqCloud/ });
+  await expect(groqCard).toHaveAttribute('aria-pressed', 'true');
+  await expect(groqCard).toBeFocused();
   await pageShot(settings, 'settings-ai-configuration-unlocked');
-  for (const provider of ['openai', 'gemini', 'groq', 'claude']) {
-    await settings.getByLabel('AI provider').selectOption(provider);
+  for (const provider of [/OpenAI/, /Google Gemini/, /GroqCloud/, /Anthropic Claude/]) {
+    const card = providerGroup.getByRole('button', { name: provider });
+    await card.click();
+    await expect(card).toHaveAttribute('aria-pressed', 'true');
     await expectNoHorizontalOverflow(settings);
   }
   await expect(settings.getByLabel('Speech recognition provider')).toBeVisible();
@@ -663,7 +667,7 @@ try {
   const companionAi = await companionAiTab;
   await companionAi.getByLabel('Backend admin token').fill(settingsAdmin);
   await companionAi.getByRole('button', { name: 'Unlock settings' }).click();
-  await expect(companionAi.getByLabel('AI provider')).toBeVisible();
+  await expect(companionAi.getByRole('group', { name: 'AI provider' })).toBeVisible();
   if (shots) await companionAi.screenshot({ path: resolve(shots, 'phase9-ai-settings.png') });
   await companionAi.close();
 
