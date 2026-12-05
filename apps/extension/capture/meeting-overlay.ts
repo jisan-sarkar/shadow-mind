@@ -174,6 +174,9 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
       button svg:not(.brand-mark) {
         flex-shrink: 0; width: 18px; height: 18px; stroke-linecap: round; stroke-linejoin: round;
       }
+      .session-tools button[aria-pressed] {
+        display: flex; align-items: center; gap: 4px; padding: 5px; text-align: left;
+      }
       .session-tools button[aria-pressed="true"] {
         color: var(--success); border-color: var(--success); background: var(--selected);
       }
@@ -193,7 +196,8 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
       .composer textarea { box-sizing: border-box; width: 100%; min-height: 2.8em; max-height: 6.5em;
         resize: vertical; font: inherit; color: inherit; background: transparent;
         border: 1px solid var(--border); border-radius: 8px; padding: 4px; }
-      .composer label { font-size: .8em; }
+      .field label { font-size: 11px; font-weight: 650; color: var(--ink); }
+      .composer label { font-size: 12px; line-height: 1.4; }
       .transcript-row { margin-block: 5px; white-space: pre-wrap; overflow-wrap: anywhere; }
       .transcript-row em { opacity: .8; }
       .question-preview { font-size: .85em; overflow-wrap: anywhere; }
