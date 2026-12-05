@@ -279,6 +279,16 @@ try {
           ),
         ),
       );
+      if (state === 'view' || state === 'menu') {
+        // The complete menu clip includes a fractional trailing row of feed.
+        // Verify the underlay allocation rather than discarding that row.
+        const baselineFeed = approved.locator('.conversation-panel');
+        const candidateFeed = captured.locator('.conversation-feed');
+        const baselineBounds = await baselineFeed.boundingBox();
+        const candidateBounds = await candidateFeed.boundingBox();
+        assert.deepEqual(candidateBounds, baselineBounds, 'Menu underlay allocation must match');
+        await expect(captured.locator('.b04-feed-empty strong')).toHaveText('No answers yet');
+      }
       for (const [referenceSelector, candidateSelector] of regions) {
         const left = approved.locator(referenceSelector).first();
         const right = captured.locator(candidateSelector).first();

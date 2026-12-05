@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { ConversationFeed } from '@shadow-mind/ui';
 import {
   CaptureTile,
+  ConnectedEmptyFeed,
   ConnectedFooter,
   ConnectedHeader,
   ConnectedIcon,
@@ -44,6 +45,16 @@ function Fixture() {
   const manual = state.startsWith('manual-');
   const paused = state === 'paused' || state === 'manual-paused';
   const status = { ...initialStatus(true), analysisAllowed: allowed };
+  const readingArea = (
+    <ConversationFeed id="fixture-session">
+      <section className="recent-answers" aria-label="Recent answers">
+        <div className="row" />
+        <div className="recent-scroll">
+          <ConnectedEmptyFeed />
+        </div>
+      </section>
+    </ConversationFeed>
+  );
   const toolbarTail = (
     <>
       {paused && (
@@ -137,12 +148,20 @@ function Fixture() {
                   />
                 }
                 afterCapture={toolbarTail}
-                readingArea={<ConversationFeed id="fixture-session">{null}</ConversationFeed>}
+                readingArea={readingArea}
               />
             )}
             {manual && toolbarTail}
           </div>
-          {manual && <ConversationFeed id="fixture-session">{null}</ConversationFeed>}
+          {manual && readingArea}
+          {/* This isolated Batch 04 fixture reserves the approved idle composer
+              allocation. The actual composer remains a separate Batch 05 gate.
+              The retained secondary-input row already occupies 30px plus a 6px gap. */}
+          <div
+            aria-hidden="true"
+            style={{ flex: 'none', height: manual ? 77 : 47 }}
+            data-fixture-composer-reservation
+          />
           <ConnectedFooter profile="General assistance" onEnd={() => setAction('End session')} />
         </section>
       </main>

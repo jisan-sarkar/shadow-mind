@@ -5,6 +5,7 @@ import { createElement, memo, useLayoutEffect, useRef, useState } from 'react';
 import { answerMarkdown } from '@shadow-mind/shared/answer-markdown';
 import type { AnswerNode } from '@shadow-mind/shared/answer-markdown';
 import type { LiveSnapshot } from '@shadow-mind/shared';
+import { ConnectedEmptyFeed } from './ConnectedPopup';
 
 function elements(nodes: AnswerNode[]) {
   return nodes.map((node, key): React.ReactNode => {
@@ -158,7 +159,7 @@ export default function RecentAnswers({
             ))}
           </ol>
         ) : (
-          <p className="muted">Answers appear when you ask AI or a question is detected.</p>
+          <ConnectedEmptyFeed />
         )}
       </div>
     </section>

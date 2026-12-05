@@ -557,3 +557,15 @@ export function ManualCaptureStrip({
     </div>
   );
 }
+
+export function ConnectedEmptyFeed() {
+  return (
+    <div className="b04-feed-empty">
+      <span>
+        <ConnectedIcon name="spark" />
+      </span>
+      <strong>No answers yet</strong>
+      <p>Ask AI or turn on an authorized input.</p>
+    </div>
+  );
+}
