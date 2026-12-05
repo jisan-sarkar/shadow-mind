@@ -82,14 +82,14 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
       section {
         color-scheme: dark;
         --panel: #1d222e; --ink: #e5e7eb; --muted: #a3adbd; --border: #353b49;
-        --control-border: #68748a; --control: #282e3c; --hover: #313849; --focus: #bac5ff;
-        --accent: #a5b4fc; --success: #4ade80; --pressed: #222735; --selected: #343b53;
+        --control-border: #68748a; --control: #282e3c; --hover: #282e3c; --focus: #bac5ff;
+        --accent: #a5b4fc; --success: #4ade80; --pressed: #343b4b; --selected: #343b53;
         --answer-size: 1rem;
         --warning: #fbbf24; --canvas: #141821;
         display: flex; flex-direction: column; gap: 6px;
         block-size: 100%; min-width: 0; overflow: auto; overscroll-behavior: contain;
         padding: 10px; border: 1px solid var(--control-border); border-radius: 10px;
-        background: var(--panel); color: var(--ink); font: 14px/1.5 system-ui, sans-serif;
+        background: var(--panel); color: var(--ink); font: 14px/1.5 system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
         box-shadow: 0 8px 24px #0005;
         scrollbar-width: thin; scrollbar-color: var(--control-border) var(--panel);
       }
@@ -110,7 +110,7 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
         color: var(--muted); cursor: pointer; padding: 3px 2px; overflow-wrap: anywhere; }
       summary:hover { color: var(--ink); }
       summary:focus-visible, textarea:focus-visible, select:focus-visible {
-        outline: 2px solid var(--focus); outline-offset: -2px; }
+        outline: 2px solid var(--focus); outline-offset: 2px; }
       .session-tools nav { padding-block: 6px; }
       footer { border-top: 1px solid var(--border); padding-top: 4px; }
       footer button { font-size: 12px; }
@@ -122,26 +122,27 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
       header, nav, footer { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; flex: none; }
       header strong { margin-inline-end: auto; }
       header span, small, .meta { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
-      button { font: inherit; border: 1px solid var(--control-border); border-radius: 6px;
-        color: inherit; background: var(--control); min-height: 32px;
-        padding: 3px 6px; cursor: pointer; overflow-wrap: anywhere;
+      button { font: inherit; font-weight: 550; border: 1px solid var(--control-border); border-radius: 8px;
+        color: var(--ink); background: var(--panel); min-height: 32px;
+        padding: 3px 6px; cursor: pointer; overflow-wrap: anywhere; box-shadow: none;
         transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease; }
       button:hover:not(:disabled) { background: var(--hover); }
-      button:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+      button:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
       button[aria-pressed="true"] { border-color: var(--accent); background: var(--selected); }
       button:active:not(:disabled) { background: var(--pressed); }
-      button:disabled { opacity: .65; cursor: default; }
+      button:disabled { opacity: .48; cursor: not-allowed; }
       button[aria-busy="true"] { cursor: progress; }
       .composer { flex: 0 0 auto; margin: 0; font: inherit; border: 1px solid var(--border);
         border-radius: 8px; padding: 4px 7px; }
       .composer[open] { display: grid; flex: 0 1 auto; gap: 4px; min-height: 3rem; max-height: 45%; overflow: auto; }
-      .composer textarea::placeholder { color: var(--muted); opacity: 1; }
-      .composer .send-answer { background: var(--accent); color: #171b29; font-weight: 600; }
-      .composer .send-answer:hover:not(:disabled) { background: var(--focus); }
-      .composer .send-answer:active:not(:disabled) { background: #8e9de8; }
+      .composer textarea::placeholder { color: #8792a4; opacity: 1; }
+      .composer .send-answer { background: var(--accent); border-color: var(--accent); color: #171b29; font-weight: 650; }
+      .composer .send-answer:hover:not(:disabled) { background: var(--focus); border-color: var(--focus); }
+      .composer .send-answer:active:not(:disabled) { background: #8e9de8; border-color: #8e9de8; }
+      .composer .send-answer:disabled { background: var(--border); border-color: var(--border); color: #8792a4; opacity: 1; }
       .composer textarea { box-sizing: border-box; width: 100%; min-height: 2.8em; max-height: 6.5em;
         resize: vertical; font: inherit; color: inherit; background: transparent;
-        border: 1px solid var(--border); border-radius: 6px; padding: 4px; }
+        border: 1px solid var(--border); border-radius: 8px; padding: 4px; }
       .composer label { font-size: .8em; }
       .transcript-row { margin-block: 5px; white-space: pre-wrap; overflow-wrap: anywhere; }
       .transcript-row em { opacity: .8; }
@@ -150,7 +151,9 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
       .attachments img { width: 46px; height: 32px; object-fit: contain; }
       .answer-actions button { margin: 3px; }
       select { font: inherit; color: inherit; color-scheme: dark; background: var(--panel); max-width: 100%; }
-      @media (prefers-reduced-motion: reduce) { button { transition: none; } }
+      @media (prefers-reduced-motion: reduce) {
+        *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; transition: none !important; }
+      }
       .move { touch-action: none; cursor: move; user-select: none; }
       .resize { touch-action: none; cursor: nwse-resize; user-select: none; margin-inline-start: auto; }
       .feed { flex: 1 1 0; min-width: 0; min-height: min(75px, 20vh); overflow: auto;
