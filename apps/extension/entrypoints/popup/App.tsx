@@ -2,6 +2,9 @@ import { AnswerMode, AskComposer, ConversationFeed, SessionInstructions } from '
 import type { AskRequest } from '@shadow-mind/ui';
 import '@shadow-mind/ui/ask.css';
 import { AnalysisTools } from '../../components/AnalysisTools';
+import { BeforeConnection } from '../../components/BeforeConnection';
+import type { Readiness } from '../../components/BeforeConnection';
+import '../../assets/before-connection.css';
 import {
   aiCapabilitiesSchema,
   needsProviderSettings,
@@ -679,6 +682,61 @@ export default function App() {
       )}
     </>
   );
+  // A session creation or terminal lifecycle result belongs to Batch 03.
+  // The initial surface uses the actual server and configuration checks, never preview state.
+  if (
+    status.phase === 'idle' &&
+    !starting &&
+    !status.outcome &&
+    !connectionFailed
+  ) {
+    const readiness: Readiness =
+      serverStatus === 'unavailable'
+        ? 'offline'
+        : loading || serverStatus === 'checking' || providerConfiguration === 'checking'
+          ? 'checking'
+          : providerConfiguration === 'missing'
+            ? 'setup'
+            : providerConfiguration === 'configured'
+              ? 'ready'
+              : 'ai-unavailable';
+    const requestedProfile = profileChoice === undefined ? library?.defaultId : profileChoice;
+    const selectedProfile =
+      library?.profiles.some(({ id }) => id === requestedProfile) && requestedProfile
+        ? requestedProfile
+        : null;
+    return (
+      <BeforeConnection
+        readiness={readiness}
+        server={serverStatus}
+        configuration={providerConfiguration}
+        library={library}
+        profileId={selectedProfile}
+        onProfile={setProfileChoice}
+        onCreate={() => {
+          if (readiness !== 'ready' || busy) return;
+          if (!library) return act('connect');
+          void run({ type: 'connect', profileId: selectedProfile });
+        }}
+        onSettings={openSettings}
+        onTroubleshooting={() =>
+          void chrome.tabs
+            .create({ url: chrome.runtime.getURL('options.html') + '#about' })
+            .catch(() => setError('Could not open troubleshooting.'))
+        }
+        onHistory={() =>
+          void openHistory().catch(() => setError('Could not open session history.'))
+        }
+        onManageProfiles={() =>
+          void openHistory('context').catch(() => setError('Could not open context profiles.'))
+        }
+        onRetry={() => setReadinessRetry((retry) => retry + 1)}
+        companionUrl={LIVE_VIEWER_URL}
+        busy={busy}
+        error={error}
+      />
+    );
+  }
   return (
     <main className={connectedLayout ? 'popup connected-popup' : 'popup'}>
       <header>
