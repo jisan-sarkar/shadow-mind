@@ -11,11 +11,6 @@
 body {
   /* Chrome sizes toolbar popups from their content. A viewport cap here can lock in its initial narrow width. */
   width: 420px;
-  margin: 0;
-  background: var(--bg);
-  color: var(--ink);
-  font-size: 15px;
-  line-height: 1.5;
 }
 .popup {
   min-height: 268px;
@@ -78,56 +73,23 @@ a,
 textarea {
   font: inherit;
 }
-button {
-  min-width: 0;
-  min-height: 44px;
-  padding: 9px 14px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  color: var(--ink);
-  background: var(--control);
-  cursor: pointer;
-  overflow-wrap: anywhere;
-}
 textarea {
-  width: 100%;
-  resize: vertical;
   max-height: 140px;
-  padding: 8px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  color: var(--ink);
-  background: var(--control);
 }
-button:hover:not(:disabled) {
-  border-color: var(--control-border);
-  background: var(--control-hover);
-}
-button:active:not(:disabled) {
-  background: var(--control-active);
-}
-button.quiet:hover:not(:disabled),
 button.icon:hover:not(:disabled) {
   background: var(--soft);
+  border-color: transparent;
   color: var(--ink);
 }
-button:disabled {
-  opacity: 0.52;
-  cursor: default;
-}
-.primary {
-  background: var(--accent);
-  color: var(--on-accent);
-  border-color: var(--accent);
-  font-weight: 620;
-  min-height: 46px;
-}
+
 .icon {
-  padding: 4px;
+  padding: 0;
   display: inline-grid;
   place-items: center;
-  min-height: 36px;
-  min-width: 36px;
+  width: 32px;
+  height: 32px;
+  min-height: 32px;
+  min-width: 32px;
   background: transparent;
   border-color: transparent;
   color: var(--muted);
@@ -135,19 +97,16 @@ button:disabled {
 .quiet {
   color: var(--muted);
   background: transparent;
-  border: none;
+  border-color: transparent;
   text-align: center;
-  text-decoration: underline;
-  text-underline-offset: 3px;
   font-size: 13px;
 }
 a.quiet {
   padding: 5px;
+  text-decoration: none;
 }
-.danger {
-  color: var(--danger);
-  background: var(--panel);
-  border-color: var(--danger);
+a.quiet:hover {
+  text-decoration: underline;
 }
 .muted {
   color: var(--muted);
@@ -242,7 +201,7 @@ header .actions {
 .consent input {
   flex: none;
   margin: 4px 0;
-  accent-color: var(--positive);
+  accent-color: var(--accent);
 }
 .notice {
   margin-top: 10px;
@@ -571,13 +530,6 @@ button kbd {
   color: var(--muted);
   border-color: var(--control-border);
   background: var(--panel);
-}
-.popup .primary:hover:not(:disabled) {
-  background: var(--accent-hover);
-  filter: none;
-}
-.popup .primary:active:not(:disabled) {
-  background: var(--accent-active);
 }
 @media (max-height: 480px) {
   [data-popup-tab] .popup {
