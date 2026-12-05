@@ -1,6 +1,8 @@
 import { spawn } from 'node:child_process';
+import { log } from 'node:console';
 import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import process from 'node:process';
 import { chromium, expect } from '@playwright/test';
 
 const port = 4178;
@@ -25,7 +27,7 @@ try {
     .poll(
       async () => {
         if (vite.exitCode !== null) throw new Error('UI fixture server exited');
-        return fetch(fixture)
+        return globalThis.fetch(fixture)
           .then((response) => response.ok)
           .catch(() => false);
       },
@@ -77,7 +79,7 @@ try {
       )
       .toBeLessThanOrEqual(1);
     const bounds = await popup.boundingBox();
-    console.log('V6.17 Session Ready fixture bounds', width, bounds);
+    log('V6.17 Session Ready fixture bounds', width, bounds);
     await shot(popup, 'v617-session-ready-' + width);
   }
 
@@ -113,7 +115,7 @@ try {
   await shot(popup, 'v617-session-failed');
   await popup.getByRole('button', { name: 'Try again' }).click();
   await expect(popup.getByRole('heading', { name: 'Creating session…' })).toBeVisible();
-  console.log('V6.17 isolated session UI checks passed');
+  log('V6.17 isolated session UI checks passed');
 } finally {
   await browser?.close();
   vite.kill();
