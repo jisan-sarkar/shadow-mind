@@ -6,6 +6,11 @@ export type Readiness = 'ready' | 'setup' | 'checking' | 'offline' | 'ai-unavail
 type IconName =
   | 'spark'
   | 'folder'
+  | 'software'
+  | 'interview'
+  | 'meetings'
+  | 'learning'
+  | 'presentations'
   | 'chevron'
   | 'check'
   | 'external'
@@ -22,6 +27,12 @@ type IconName =
 const paths: Record<IconName, string> = {
   spark: 'M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2z',
   folder: 'M3 6h7l2 2h9v12H3z',
+  software: 'M8 6 2 12l6 6m8-12 6 6-6 6m-3-15-2 18',
+  interview: 'M3 7h18v13H3zM8 7V4h8v3M3 12h18m-11 0v2h4v-2',
+  meetings:
+    'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m11-13a4 4 0 1 1-8 0 4 4 0 0 1 8 0Zm9 13v-2a4 4 0 0 0-3-4m-3-11a4 4 0 0 1 0 8',
+  learning: 'M2 10l10-5 10 5-10 5-10-5Zm4 2v5c3 3 9 3 12 0v-5m4-2v7',
+  presentations: 'M3 4h18v13H3zM12 17v5m-5 0 5-5 5 5M7 13l3-3 3 2 4-5',
   chevron: 'M6 9l6 6 6-6',
   check: 'm5 12 4 4L19 6',
   external: 'M14 4h6v6m0-6-9 9M18 13v6H5V6h6',
@@ -63,38 +74,56 @@ const labels = {
   'ai-unavailable': ['AI unavailable', 'bad'],
 } as const;
 
+export type ProfilePresentation = {
+  icon: 'software' | 'interview' | 'meetings' | 'learning' | 'presentations' | 'folder';
+  description: string;
+  starter?: boolean;
+};
+
 export function BeforeConnection({
   readiness,
   server,
   configuration,
   library,
+  profilePresentation,
+  readinessNote = 'Readiness reflects the last connection check.',
   profileId,
   onProfile,
   onCreate,
   onSettings,
   onConfigure,
   onTroubleshooting,
+  onAbout,
   onHistory,
   onManageProfiles,
   onRetry,
-  companionUrl,
+  onCompanion,
   error,
   busy,
 }: {
   readiness: Readiness;
   server: 'checking' | 'reachable' | 'unavailable';
-  configuration: 'checking' | 'configured' | 'missing' | 'unavailable' | 'disabled';
+  configuration:
+    | 'checking'
+    | 'configured'
+    | 'missing'
+    | 'unavailable'
+    | 'disabled'
+    | 'provider-unavailable';
   library: KnowledgeCatalog | undefined;
+  profilePresentation?: Readonly<Record<string, ProfilePresentation>>;
+  readinessNote?: string;
   profileId: string | null;
   onProfile: (id: string | null) => void;
   onCreate: () => void;
   onSettings: () => void;
   onConfigure: () => void;
   onTroubleshooting: () => void;
+  onAbout: () => void;
   onHistory: () => void;
   onManageProfiles: () => void;
   onRetry: () => void;
-  companionUrl: string;
+  onCompanion: () => void;
   error: string;
   busy: boolean;
 }) {
@@ -106,11 +135,24 @@ export function BeforeConnection({
   const options = useRef<HTMLDivElement>(null);
   const typed = useRef({ text: '', at: 0 });
   const [label, tone] = labels[readiness];
-  const profiles = [
-    { id: '', name: 'General assistance' },
-    ...(library?.profiles ?? []).map(({ id, name }) => ({ id, name })),
-  ];
-  const chosen = profiles.find(({ id }) => id === profileId) ?? profiles[0]!;
+  const general = {
+    id: '',
+    name: 'General assistance',
+    icon: 'spark' as IconName,
+    description: 'Start without additional profile context.',
+    starter: true,
+  };
+  const saved = (library?.profiles ?? []).map(({ id, name }) => ({
+    id,
+    name,
+    icon: profilePresentation?.[id]?.icon ?? ('folder' as IconName),
+    description: profilePresentation?.[id]?.description ?? 'Use the selected saved context profile.',
+    starter: profilePresentation?.[id]?.starter ?? false,
+  }));
+  const starters = [general, ...saved.filter(({ starter }) => starter)];
+  const custom = saved.filter(({ starter }) => !starter);
+  const profiles = [...starters, ...custom];
+  const chosen = profiles.find(({ id }) => id === profileId) ?? general;
   const aiLabel =
     server !== 'reachable' || configuration === 'checking'
       ? 'Not verified'
@@ -120,7 +162,9 @@ export function BeforeConnection({
           ? 'Required'
           : configuration === 'disabled'
             ? 'Disabled'
-            : 'Configuration unavailable';
+            : configuration === 'provider-unavailable'
+              ? 'Provider unavailable'
+              : 'Configuration unavailable';
 
   useEffect(() => {
     if (!panel) return;
@@ -153,6 +197,7 @@ export function BeforeConnection({
 
   useEffect(() => {
     if (panel !== 'profiles') return;
+    typed.current = { text: '', at: 0 };
     const selected = options.current?.querySelector<HTMLElement>('[aria-selected="true"]');
     selected?.focus({ preventScroll: true });
     selected?.scrollIntoView({ block: 'nearest' });
@@ -190,21 +235,46 @@ export function BeforeConnection({
       return;
     } else return;
     event.preventDefault();
-    items[next]?.focus();
+    items[next]?.focus({ preventScroll: true });
+    items[next]?.scrollIntoView({ block: 'nearest' });
+  }
+
+  function renderOption({ id, name, icon }: (typeof profiles)[number]) {
+    return (
+      <div
+        key={id}
+        role="option"
+        aria-selected={chosen.id === id}
+        tabIndex={-1}
+        onClick={() => choose(id)}
+        className="pre-option"
+      >
+        <Icon name={icon} />
+        <span>{name}</span>
+        {chosen.id === id && <Icon name="check" />}
+      </div>
+    );
   }
 
   const toggle = (next: typeof panel) => setPanel((previous) => (previous === next ? null : next));
   const companion = (
-    <a className="pre-secondary" href={companionUrl} target="_blank" rel="noreferrer">
+    <button type="button" className="quiet pre-secondary" onClick={onCompanion}>
       Open Web Companion <Icon name="external" />
-    </a>
+    </button>
   );
 
   return (
     <main className="popup pre-session" ref={root}>
       <header className="pre-header">
         <div className="pre-brand">
-          <img src="/logo.svg" width="23" height="23" alt="" />
+          <svg className="pre-brand-mark" viewBox="0 0 64 64" aria-hidden="true">
+            <rect width="64" height="64" rx="18" fill="#f1f1f2" />
+            <path
+              d="M32 12 52 32 32 52 12 32Z M32 22 22 32 32 42 42 32Z"
+              fill="#242425"
+              fillRule="evenodd"
+            />
+          </svg>
           <strong>Shadow Mind</strong>
         </div>
         <div className="pre-header-actions">
@@ -217,9 +287,15 @@ export function BeforeConnection({
             aria-controls="pre-details"
             onClick={() => toggle('details')}
           >
-            <i aria-hidden="true" /> {label}
+            <i aria-hidden="true" />{label}
           </button>
-          <button type="button" className="icon" aria-label="Settings" onClick={onSettings}>
+          <button
+            type="button"
+            className="icon"
+            aria-label="Settings"
+            title="Settings"
+            onClick={onSettings}
+          >
             <Icon name="settings" />
           </button>
           <button
@@ -227,6 +303,7 @@ export function BeforeConnection({
             className="icon"
             ref={menuButton}
             aria-label="More actions"
+            title="More actions"
             aria-expanded={panel === 'menu'}
             aria-controls="pre-menu"
             onClick={() => toggle('menu')}
@@ -254,11 +331,20 @@ export function BeforeConnection({
         <div>
           <span>AI configuration</span>
           <span
-            className={aiLabel === 'Configured' ? 'good' : aiLabel === 'Required' ? 'warn' : ''}
+            className={
+              aiLabel === 'Configured'
+                ? 'good'
+                : aiLabel === 'Required'
+                  ? 'warn'
+                  : aiLabel === 'Not verified'
+                    ? ''
+                    : 'bad'
+            }
           >
             {aiLabel}
           </span>
         </div>
+        <small className="pre-readiness-note">{readinessNote}</small>
       </div>
       <nav
         id="pre-menu"
@@ -289,7 +375,7 @@ export function BeforeConnection({
           type="button"
           onClick={() => {
             setPanel(null);
-            onTroubleshooting();
+            onAbout();
           }}
         >
           <Icon name="help" /> About &amp; Help
@@ -304,13 +390,16 @@ export function BeforeConnection({
             </div>
             <div className="pre-profile">
               <div className="pre-profile-label">
-                <span id="pre-profile-label">Context profile</span>
+                <label id="pre-profile-label" htmlFor="pre-profile-trigger">
+                  Context profile
+                </label>
                 <button type="button" className="pre-manage" onClick={onManageProfiles}>
                   Manage profiles <Icon name="external" />
                 </button>
               </div>
               <button
                 type="button"
+                id="pre-profile-trigger"
                 ref={profileButton}
                 className="pre-select"
                 aria-labelledby="pre-profile-label pre-profile-value"
@@ -322,12 +411,16 @@ export function BeforeConnection({
                 onKeyDown={(event) => {
                   if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
                     event.preventDefault();
-                    setPanel('profiles');
+                    if (panel === 'profiles') {
+                      options.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.focus();
+                    } else {
+                      setPanel('profiles');
+                    }
                   }
                 }}
               >
                 <span className="pre-selected">
-                  <Icon name={chosen.id ? 'folder' : 'spark'} />
+                  <Icon name={chosen.icon} />
                   <span id="pre-profile-value">{chosen.name}</span>
                 </span>
                 <Icon name="chevron" />
@@ -345,31 +438,18 @@ export function BeforeConnection({
                 <div className="pre-group" role="presentation">
                   Starter profiles
                 </div>
-                {profiles.map(({ id, name }, index) => (
-                  <div key={id} role="presentation">
-                    {index === 1 && (
-                      <div className="pre-group" role="presentation">
-                        Your profiles
-                      </div>
-                    )}
-                    <div
-                      role="option"
-                      aria-selected={chosen.id === id}
-                      tabIndex={-1}
-                      onClick={() => choose(id)}
-                      className="pre-option"
-                    >
-                      <Icon name={id ? 'folder' : 'spark'} />
-                      <span>{name}</span>
-                      {chosen.id === id && <Icon name="check" />}
+                {starters.map(renderOption)}
+                {custom.length > 0 && (
+                  <>
+                    <div className="pre-group" role="presentation">
+                      Your profiles
                     </div>
-                  </div>
-                ))}
+                    {custom.map(renderOption)}
+                  </>
+                )}
               </div>
               <p id="pre-profile-help" className="pre-helper" aria-live="polite">
-                {chosen.id
-                  ? 'Use the selected saved context profile.'
-                  : 'Start without additional profile context.'}
+                {chosen.description}
               </p>
             </div>
             <div className="pre-actions">
@@ -417,7 +497,9 @@ export function BeforeConnection({
                   ? 'Shadow Mind couldn’t connect to your server. Check that it’s running and try again.'
                   : configuration === 'disabled'
                     ? 'Your server is reachable, but AI assistance is disabled. Check your configuration and try again.'
-                    : 'Your server is reachable, but AI configuration could not be checked. Check your configuration and try again.'}
+                    : configuration === 'provider-unavailable'
+                      ? 'Your server is reachable, but the AI provider is unavailable. Check your configuration and try again.'
+                      : 'Your server is reachable, but AI configuration could not be checked. Check your configuration and try again.'}
               </p>
             </div>
             <div className="pre-error">
