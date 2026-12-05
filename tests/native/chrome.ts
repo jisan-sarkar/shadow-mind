@@ -624,14 +624,18 @@ try {
   });
   await expect(screenshotShortcut.locator('kbd')).toHaveText(command.shortcut || 'Unassigned');
   await expect(shortcutSettings.getByText('Unassigned').first()).toBeVisible();
-  await expect(shortcutSettings.getByRole('heading', { name: 'Essential shortcuts' })).toBeVisible();
+  await expect(
+    shortcutSettings.getByRole('heading', { name: 'Essential shortcuts' }),
+  ).toBeVisible();
   await expect(
     shortcutSettings.locator('.shortcut-essential-card .shortcut-list > div'),
   ).toHaveCount(8);
   await expect(shortcutSettings.locator('.shortcut-list > div')).toHaveCount(13);
   const moreShortcuts = shortcutSettings.locator('.shortcut-more-card');
   await expect(moreShortcuts).toBeVisible();
-  await expect(shortcutSettings.getByText('Add Screenshot Attachment', { exact: true })).toBeHidden();
+  await expect(
+    shortcutSettings.getByText('Add Screenshot Attachment', { exact: true }),
+  ).toBeHidden();
   await moreShortcuts.locator('summary').click();
   await expect(
     shortcutSettings.getByText('Add Screenshot Attachment', { exact: true }),
