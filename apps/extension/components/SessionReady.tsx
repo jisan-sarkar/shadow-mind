@@ -15,6 +15,8 @@ const paths = {
   settings:
     'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM9 3h6l.8 2.5 2.6 1.5 2.6-.6 2 3.5-1.8 2v2.2l1.8 2-2 3.5-2.6-.6-2.6 1.5L15 23H9l-.8-2.5-2.6-1.5-2.6.6-2-3.5 1.8-2v-2.2L1 10l2-3.5 2.6.6 2.6-1.5Z',
   menu: 'M5 12h.01M12 12h.01M19 12h.01',
+  history: 'M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5m4-1v5l3 2',
+  help: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20m-3-13a3 3 0 1 1 5 2c-1.5 1-2 1.5-2 3m0 4h.01',
 };
 
 export function SessionIcon({ name }: { name: keyof typeof paths }) {
@@ -83,7 +85,10 @@ export function SessionHeader({
         <div className="pre-header-actions">
           <button
             type="button"
-            className={'pre-status ' + (state === 'Session active' ? 'good' : state === 'Failed' ? 'bad' : 'pending')}
+            className={
+              'pre-status ' +
+              (state === 'Session active' ? 'good' : state === 'Failed' ? 'bad' : 'pending')
+            }
             ref={statusButton}
             aria-label={state + '. View connection details'}
             aria-controls={id + '-details'}
@@ -116,10 +121,39 @@ export function SessionHeader({
           </div>
         ))}
       </div>
-      <nav id={id + '-menu'} className="pre-menu" aria-label="More actions" hidden={panel !== 'menu'}>
-        <button type="button" onClick={onHistory}>Session history</button>
-        <button type="button" onClick={onSupport}>Troubleshooting</button>
-        <button type="button" onClick={onSupport}>About &amp; Help</button>
+      <nav
+        id={id + '-menu'}
+        className="pre-menu"
+        aria-label="More actions"
+        hidden={panel !== 'menu'}
+      >
+        <button
+          type="button"
+          onClick={() => {
+            setPanel(null);
+            onHistory();
+          }}
+        >
+          <SessionIcon name="history" /> Session history
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setPanel(null);
+            onSupport();
+          }}
+        >
+          <SessionIcon name="wrench" /> Troubleshooting
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setPanel(null);
+            onSupport();
+          }}
+        >
+          <SessionIcon name="help" /> About &amp; Help
+        </button>
       </nav>
     </div>
   );
@@ -175,7 +209,9 @@ export function SessionShare({
       </div>
       <div className="v617-qr-row">
         <div id={id} className="v617-qr" hidden={!qrOpen}>
-          {invitation ? invitation.qr : (
+          {invitation ? (
+            invitation.qr
+          ) : (
             <div className="v617-qr-unavailable" aria-label="QR code unavailable">
               <SessionIcon name="qr" />
               <small>Not available</small>
@@ -184,7 +220,11 @@ export function SessionShare({
         </div>
         <div className="v617-join-copy">
           {qrOpen && <strong>Scan to join</strong>}
-          <small>{invitation ? 'Anyone with the link can join until the session ends.' : 'Session invitations are not available with the current connection.'}</small>
+          <small>
+            {invitation
+              ? 'Anyone with the link can join until the session ends.'
+              : 'Session invitations are not available with the current connection.'}
+          </small>
           <button
             type="button"
             className="v617-copy-button"
@@ -206,7 +246,9 @@ export function SessionShare({
           onClick={(event) => event.currentTarget.select()}
         />
       </details>
-      <span className="v617-copy-status" role="status">{notice}</span>
+      <span className="v617-copy-status" role="status">
+        {notice}
+      </span>
       <small className="v617-local-note">
         {invitation?.note ?? 'Remote joining requires the live backend.'}
       </small>
@@ -254,7 +296,9 @@ export function SessionReady({
       </section>
       <footer className="v617-session-footer">
         <span>{captureStatus}</span>
-        <button className="quiet" type="button" onClick={onEnd}>End session</button>
+        <button className="quiet" type="button" onClick={onEnd}>
+          End session
+        </button>
       </footer>
     </>
   );
@@ -280,7 +324,12 @@ export function SessionShareDialog({
     <dialog className="v617-share-dialog" ref={ref} aria-labelledby={id} onClose={onClose}>
       <div className="v617-dialog-head">
         <h2 id={id}>Share session</h2>
-        <button className="icon" type="button" aria-label="Close share session" onClick={() => ref.current?.close()}>
+        <button
+          className="icon"
+          type="button"
+          aria-label="Close share session"
+          onClick={() => ref.current?.close()}
+        >
           <SessionIcon name="close" />
         </button>
       </div>
@@ -299,7 +348,9 @@ export function SessionCreating({ onCancel }: { onCancel: () => void }) {
       </div>
       <div className="pre-progress" aria-hidden="true" />
       <div className="pre-actions">
-        <button className="quiet pre-secondary" type="button" onClick={onCancel}>Cancel</button>
+        <button className="quiet pre-secondary" type="button" onClick={onCancel}>
+          Cancel
+        </button>
       </div>
     </section>
   );
@@ -320,9 +371,16 @@ export function SessionCreationFailed({
     <section className="v617-session-content">
       <div className="pre-heading">
         <h2>Couldn’t create session</h2>
-        <p>Your saved configuration and preferences are unchanged. Try again or check the server connection.</p>
+        <p>
+          Your saved configuration and preferences are unchanged. Try again or check the server
+          connection.
+        </p>
       </div>
-      {notice && <p className="v617-error" role="alert">{notice}</p>}
+      {notice && (
+        <p className="v617-error" role="alert">
+          {notice}
+        </p>
+      )}
       <div className="pre-actions">
         <button className="primary" type="button" disabled={busy} onClick={onRetry}>
           <SessionIcon name="refresh" /> Try again
