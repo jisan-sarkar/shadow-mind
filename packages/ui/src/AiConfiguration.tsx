@@ -10,10 +10,26 @@ import type {
 import type { AiSettingsClient } from './ai-settings-client';
 
 const providers = {
-  groq: { name: 'GroqCloud', keys: 'https://console.groq.com/keys' },
-  openai: { name: 'OpenAI', keys: 'https://platform.openai.com/api-keys' },
-  gemini: { name: 'Google Gemini', keys: 'https://aistudio.google.com/app/apikey' },
-  claude: { name: 'Anthropic Claude', keys: 'https://platform.claude.com/settings/keys' },
+  groq: {
+    name: 'GroqCloud',
+    keys: 'https://console.groq.com/keys',
+    description: 'Fast inference for supported open models',
+  },
+  openai: {
+    name: 'OpenAI',
+    keys: 'https://platform.openai.com/api-keys',
+    description: 'GPT models and multimodal AI',
+  },
+  gemini: {
+    name: 'Google Gemini',
+    keys: 'https://aistudio.google.com/app/apikey',
+    description: 'Gemini models from Google AI Studio',
+  },
+  claude: {
+    name: 'Anthropic Claude',
+    keys: 'https://platform.claude.com/settings/keys',
+    description: 'Claude models with optional speech routing',
+  },
 };
 const credentialLabels = {
   saved: 'Key saved on the backend',
@@ -105,10 +121,11 @@ export function AiConfiguration({
   const [key, setKey] = useState('');
   const [speechKey, setSpeechKey] = useState('');
   const [token, setToken] = useState('');
+  const [tokenVisible, setTokenVisible] = useState(false);
   const [feedback, setFeedback] = useState<Feedback>();
   const [busy, setBusy] = useState(false);
   const working = useRef<AbortController | null>(null);
-  const providerSelect = useRef<HTMLSelectElement>(null);
+  const providerSelect = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
   const unlocked = Boolean(settings);
   useEffect(() => {
@@ -265,236 +282,419 @@ export function AiConfiguration({
   }
 
   return (
-    <section aria-labelledby="ai">
-      <h2 id="ai">AI Configuration</h2>
-      <p>Choose your provider and model. Credentials are managed by your backend.</p>
+    <section aria-labelledby="ai" className="ai-configuration">
+      <div className="ai-config-heading">
+        <div>
+          <p className="ai-eyebrow">PROVIDER SETUP</p>
+          <h2 id="ai">AI Configuration</h2>
+          <p>Choose the AI provider, credentials and model used by new sessions.</p>
+        </div>
+        {capabilities && (
+          <span className={`ai-state-pill ai-state-${capabilities.configuration}`}>
+            {capabilities.configuration === 'configured'
+              ? 'Provider configured'
+              : capabilities.configuration === 'missing'
+                ? 'Setup required'
+                : capabilities.configuration === 'disabled'
+                  ? 'AI disabled'
+                  : 'Configuration unavailable'}
+          </span>
+        )}
+      </div>
+
       {capabilities && (
-        <>
-          {!capabilities.settingsEnabled && capabilities.configuration === 'configured' && (
-            <p>Managed by your server. Ask your backend operator to change the provider.</p>
-          )}
-          <details>
-            <summary>Available capabilities</summary>
-            <ul className="capabilities">
-              <li>AI answers · {capabilities.language ? 'Available' : 'Unavailable'}</li>
-              <li>Captions · {capabilities.captions ? 'Available' : 'Unavailable'}</li>
-              <li>Tab audio · {capabilities.audio ? 'Available' : 'Unavailable'}</li>
-              <li>Vision · {capabilities.vision ? 'Available' : 'Unavailable'}</li>
-            </ul>
-          </details>
-          {capabilities.configuration === 'unavailable' && (
-            <p>
-              The backend credential store is unavailable. Check its configuration and permissions.
-            </p>
-          )}
-          {capabilities.configuration === 'disabled' && (
-            <p>AI is disabled in the backend configuration.</p>
-          )}
-        </>
+        <div className="ai-capability-panel">
+          <div className="ai-panel-heading">
+            <div>
+              <h3>Runtime capabilities</h3>
+              <p>Availability is controlled by the backend policy.</p>
+            </div>
+            <span>
+              {[
+                capabilities.language,
+                capabilities.captions,
+                capabilities.audio,
+                capabilities.vision,
+              ].filter(Boolean).length}{' '}
+              / 4 available
+            </span>
+          </div>
+          <ul className="ai-capability-list">
+            {[
+              ['AI answers', capabilities.language],
+              ['Captions', capabilities.captions],
+              ['Tab audio', capabilities.audio],
+              ['Vision', capabilities.vision],
+            ].map(([label, available]) => (
+              <li key={label as string} data-available={String(available)}>
+                <span className="ai-capability-dot" aria-hidden="true" />
+                <span>{label}</span>
+                <strong>{available ? 'Available' : 'Off'}</strong>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
+
       {!capabilities && feedback?.area !== 'configuration' && (
-        <p role="status">Checking the backend…</p>
+        <p className="ai-loading" role="status">Checking backend configuration…</p>
       )}
       {feedbackAt('configuration')}
+
+      {capabilities?.configuration === 'unavailable' && (
+        <p className="ai-inline-error" role="alert">
+          The backend credential store could not be read. Check the server's secret-store path,
+          encryption key and file permissions before changing providers.
+        </p>
+      )}
+      {capabilities?.configuration === 'disabled' && (
+        <p className="ai-inline-notice" role="status">
+          AI processing is disabled by the backend. Provider settings can be prepared, but AI
+          features remain unavailable until the server operator enables the required AI policy.
+        </p>
+      )}
+
+      {capabilities && !capabilities.settingsEnabled && (
+        <div className="ai-setup-required">
+          <div className="ai-setup-heading">
+            <span className="ai-setup-kicker">SERVER SETUP REQUIRED</span>
+            <h3>Enable provider controls in this page</h3>
+          </div>
+          <p>
+            This backend currently manages its provider through environment variables. To choose
+            Groq, OpenAI, Gemini or Claude and manage API keys here, the server operator must enable
+            encrypted managed settings.
+          </p>
+          <ol>
+            <li>
+              Create a private, persistent directory owned by the backend user. Use it for the
+              encrypted settings file and keep it outside the repository.
+            </li>
+            <li>
+              Configure <code>AI_SETTINGS_PATH</code>, <code>AI_SETTINGS_KEY</code> and{' '}
+              <code>AI_ADMIN_TOKEN</code> on the backend. The encryption key and admin token must
+              be different secrets.
+            </li>
+            <li>
+              Allow this extension's exact <code>chrome-extension://</code> origin in{' '}
+              <code>WS_ALLOWED_ORIGINS</code>, then restart the backend.
+            </li>
+          </ol>
+          <div className="ai-setup-command">
+            <span>Generate each secret independently (run twice):</span>
+            <code>node -p "require('node:crypto').randomBytes(32).toString('base64url')"</code>
+          </div>
+          <p className="ai-setup-footnote">
+            For Docker Compose, mount the private directory as a persistent volume and point
+            <code> AI_SETTINGS_PATH </code> to the file inside that mount. Never put provider keys,
+            the encryption key or the admin token in the extension build or source control.
+          </p>
+          <a
+            href="https://github.com/jisan-sarkar/shadow-mind/blob/dev/docs/integration.md#manage-ai-providers-from-the-extension"
+            target="_blank"
+            rel="noreferrer"
+          >
+            Read the backend setup guide
+          </a>
+        </div>
+      )}
+
       {capabilities?.settingsEnabled && !settings && (
         <form
+          className="ai-admin-form"
           aria-label="Admin access required"
           onSubmit={(event) => {
             event.preventDefault();
             void run('unlock', (signal) => client.readAiSettings(token.trim(), signal));
           }}
         >
+          <div>
+            <p className="ai-eyebrow">SECURE ACCESS</p>
+            <h3>Unlock provider settings</h3>
+            <p>The backend admin token authorizes changes to this server's shared AI configuration.</p>
+          </div>
           <label htmlFor="admin-token">Backend admin token</label>
-          <input
-            id="admin-token"
-            type="password"
-            autoComplete="off"
-            value={token}
-            onChange={(event) => setToken(event.currentTarget.value.trim())}
-            disabled={busy}
-            maxLength={128}
-          />
-          <p>Use the admin token issued by your backend operator.</p>
+          <div className="key-field">
+            <input
+              id="admin-token"
+              type={tokenVisible ? 'text' : 'password'}
+              autoComplete="off"
+              spellCheck={false}
+              value={token}
+              onChange={(event) => setToken(event.currentTarget.value.trim())}
+              disabled={busy}
+              maxLength={128}
+              aria-describedby="admin-token-help"
+              placeholder="Paste the admin token from your server configuration"
+            />
+            <button
+              type="button"
+              disabled={busy || !token}
+              aria-pressed={tokenVisible}
+              onClick={() => setTokenVisible((visible) => !visible)}
+            >
+              {tokenVisible ? 'Hide' : 'Show'}
+            </button>
+          </div>
+          <p id="admin-token-help" className="ai-field-hint">
+            Used only in this Settings page session. It is not saved in extension storage.
+          </p>
           <button className="primary" disabled={busy || token.length < 43}>
-            {busy ? 'Checking access…' : 'Unlock settings'}
+            {busy ? 'Verifying access…' : 'Unlock settings'}
           </button>
           {feedbackAt('unlock')}
         </form>
       )}
+
       {settings && (
         <>
-          <p>
-            {settings.primary
-              ? `${settings.source === 'saved' ? 'Saved provider' : 'Environment default'} · ${providers[settings.primary].name}`
-              : settings.capabilities.language
-                ? 'Using the backend environment’s provider.'
-                : 'Choose a provider to get started.'}
-          </p>
+          <div className="ai-current-config">
+            <div>
+              <span className="ai-current-label">CURRENT PROVIDER</span>
+              <strong>
+                {settings.primary
+                  ? providers[settings.primary].name
+                  : settings.capabilities.language
+                    ? 'Backend environment'
+                    : 'Not configured'}
+              </strong>
+            </div>
+            <p>Provider changes are verified before saving and apply to new sessions.</p>
+          </div>
+
           <form
+            className="ai-provider-form"
             onSubmit={(event) => {
               event.preventDefault();
               submit('save');
             }}
           >
             <fieldset disabled={busy}>
-              <label htmlFor="provider">AI provider</label>
-              <div className="provider-row">
-                {primary !== 'groq' && (
-                  <img src={`/providers/${primary}.svg`} width="22" height="22" alt="" />
-                )}
-                <select
-                  id="provider"
-                  ref={providerSelect}
-                  value={primary}
-                  onChange={(event) => {
-                    const provider = event.currentTarget.value as AiProvider;
-                    setPrimary(provider);
-                    setModel(provider === settings.primary ? (settings.model ?? '') : '');
-                    setEndpoint(
-                      provider === settings.primary &&
-                        settings.endpoint === settings.custom?.endpoint
-                        ? (settings.endpoint ?? '')
-                        : '',
-                    );
-                    setFeedback(undefined);
-                    setSpeech(settings.primary === 'claude' ? settings.speech : null);
-                    setKey('');
-                    setSpeechKey('');
-                  }}
-                >
+              <div className="ai-form-section">
+                <div className="ai-form-step">
+                  <span>01</span>
+                  <div>
+                    <h3>Choose your AI provider</h3>
+                    <p>Select the service that will generate AI answers.</p>
+                  </div>
+                </div>
+                <div className="ai-provider-grid" role="group" aria-label="AI provider">
                   {aiProviders.map((provider) => (
-                    <option key={provider} value={provider}>
-                      {providers[provider].name}
-                    </option>
+                    <button
+                      key={provider}
+                      ref={provider === primary ? providerSelect : undefined}
+                      type="button"
+                      className="ai-provider-card"
+                      aria-pressed={primary === provider}
+                      onClick={() => {
+                        if (provider === primary) return;
+                        setPrimary(provider);
+                        setModel(provider === settings.primary ? (settings.model ?? '') : '');
+                        setEndpoint(
+                          provider === settings.primary &&
+                            settings.endpoint === settings.custom?.endpoint
+                            ? (settings.endpoint ?? '')
+                            : '',
+                        );
+                        setFeedback(undefined);
+                        setSpeech(settings.primary === 'claude' ? settings.speech : null);
+                        setKey('');
+                        setSpeechKey('');
+                      }}
+                    >
+                      <span className="ai-provider-logo" aria-hidden="true">
+                        {provider === 'groq' ? (
+                          <span>G</span>
+                        ) : (
+                          <img src={`/providers/${provider}.svg`} width="26" height="26" alt="" />
+                        )}
+                      </span>
+                      <span className="ai-provider-card-copy">
+                        <strong>{providers[provider].name}</strong>
+                        <small>{providers[provider].description}</small>
+                      </span>
+                      {primary === provider && <span className="ai-provider-selected">Selected</span>}
+                    </button>
                   ))}
-                </select>
+                </div>
               </div>
-              {primary === 'openai' && settings.custom && (
-                <>
-                  <label htmlFor="endpoint">API endpoint</label>
-                  <select
-                    id="endpoint"
-                    value={endpoint}
-                    onChange={(event) => {
-                      const next = event.currentTarget.value;
-                      setEndpoint(next);
-                      setModel(next === (settings.endpoint ?? '') ? (settings.model ?? '') : '');
-                      setKey('');
-                      setFeedback(undefined);
-                    }}
-                  >
-                    <option value="">OpenAI default</option>
-                    <option value={settings.custom.endpoint}>Approved custom endpoint</option>
-                  </select>
-                  {endpoint && <p>{endpoint} · Language and vision only</p>}
-                </>
-              )}
-              <label htmlFor="model">AI model ID</label>
-              <input
-                id="model"
-                value={model}
-                placeholder={endpoint ? 'Enter a model ID' : 'Provider default'}
-                onChange={(event) => {
-                  setModel(event.currentTarget.value);
-                  setFeedback(undefined);
-                }}
-                maxLength={128}
-                required={Boolean(endpoint)}
-                autoComplete="off"
-                spellCheck={false}
-              />
-              <ProviderKey
-                key={`${primary}-${endpoint}-${settings.revision}`}
-                provider={primary}
-                status={keyStatus ?? 'missing'}
-                custom={Boolean(endpoint)}
-                value={key}
-                onChange={(value) => {
-                  setKey(value);
-                  setFeedback(undefined);
-                }}
-                disabled={busy}
-              />
-              {keyStatus && availableKey(keyStatus) && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!endpoint) remove(primary);
-                    else if (
-                      window.confirm('Remove the saved key for the approved custom endpoint?')
-                    )
-                      change(
-                        'provider',
-                        { action: 'remove-custom', revision: settings.revision },
-                        'Credential removed for future sessions.',
-                      );
-                  }}
-                >
-                  Remove {endpoint ? 'custom endpoint' : providers[primary].name} key
-                </button>
-              )}
-              {primary === 'claude' && (
-                <>
-                  <label htmlFor="speech-provider">Speech recognition provider</label>
-                  <select
-                    id="speech-provider"
-                    value={speech ?? ''}
-                    onChange={(event) => {
-                      setSpeech((event.currentTarget.value || null) as SpeechProviderId | null);
-                      setSpeechKey('');
-                      setFeedback(undefined);
-                    }}
-                  >
-                    <option value="">No tab-audio transcription</option>
-                    {(['groq', 'openai', 'gemini'] as const).map((name) => (
-                      <option key={name} value={name}>
-                        {providers[name].name}
-                      </option>
-                    ))}
-                  </select>
-                  {!speech && (
-                    <p>
-                      Claude can still answer from captions and shared images when they are enabled.
+
+              <div className="ai-form-section">
+                <div className="ai-form-step">
+                  <span>02</span>
+                  <div>
+                    <h3>Credentials and model</h3>
+                    <p>Enter the API key for this provider and choose a model ID.</p>
+                  </div>
+                </div>
+
+                {primary === 'openai' && settings.custom && (
+                  <div className="field">
+                    <label htmlFor="endpoint">API endpoint</label>
+                    <select
+                      id="endpoint"
+                      value={endpoint}
+                      onChange={(event) => {
+                        const next = event.currentTarget.value;
+                        setEndpoint(next);
+                        setModel(next === (settings.endpoint ?? '') ? (settings.model ?? '') : '');
+                        setKey('');
+                        setFeedback(undefined);
+                      }}
+                    >
+                      <option value="">OpenAI default</option>
+                      <option value={settings.custom.endpoint}>Approved custom endpoint</option>
+                    </select>
+                    {endpoint && (
+                      <p className="ai-field-hint">
+                        {endpoint} · Language and vision only
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                <div className="ai-field-grid">
+                  <div className="field">
+                    <label htmlFor="model">Model ID</label>
+                    <input
+                      id="model"
+                      value={model}
+                      placeholder={endpoint ? 'Enter a model ID' : 'Use provider default'}
+                      onChange={(event) => {
+                        setModel(event.currentTarget.value);
+                        setFeedback(undefined);
+                      }}
+                      maxLength={128}
+                      required={Boolean(endpoint)}
+                      autoComplete="off"
+                      spellCheck={false}
+                      aria-describedby="model-help"
+                    />
+                    <p id="model-help" className="ai-field-hint">
+                      Leave blank to use the backend's default model, or enter the exact model ID
+                      supported by your provider.
                     </p>
-                  )}
-                  {speech && (
-                    <>
-                      <ProviderKey
-                        key={`${speech}-${settings.revision}`}
-                        provider={speech}
-                        status={settings.credentials[speech]}
-                        value={speechKey}
-                        onChange={(value) => {
-                          setSpeechKey(value);
-                          setFeedback(undefined);
-                        }}
-                        disabled={busy}
-                      />
-                      {availableKey(settings.credentials[speech]) && (
-                        <button type="button" onClick={() => remove(speech)}>
-                          Remove {providers[speech].name} key
-                        </button>
-                      )}
-                    </>
-                  )}
-                </>
-              )}
-              <div className="actions">
-                <button type="button" disabled={missingRequired} onClick={() => submit('test')}>
-                  Test Connection
-                </button>
-                <button className="primary" disabled={missingRequired}>
-                  Save Settings
-                </button>
+                  </div>
+                  <ProviderKey
+                    key={`${primary}-${endpoint}-${settings.revision}`}
+                    provider={primary}
+                    status={keyStatus ?? 'missing'}
+                    custom={Boolean(endpoint)}
+                    value={key}
+                    onChange={(value) => {
+                      setKey(value);
+                      setFeedback(undefined);
+                    }}
+                    disabled={busy}
+                  />
+                </div>
+
+                {keyStatus && availableKey(keyStatus) && (
+                  <button
+                    type="button"
+                    className="ai-remove-key"
+                    onClick={() => {
+                      if (!endpoint) remove(primary);
+                      else if (
+                        window.confirm('Remove the saved key for the approved custom endpoint?')
+                      )
+                        change(
+                          'provider',
+                          { action: 'remove-custom', revision: settings.revision },
+                          'Credential removed for future sessions.',
+                        );
+                    }}
+                  >
+                    Remove {endpoint ? 'custom endpoint' : providers[primary].name} key
+                  </button>
+                )}
               </div>
-              {busy && <p role="status">Working…</p>}
+
+              {primary === 'claude' && (
+                <div className="ai-form-section">
+                  <div className="ai-form-step">
+                    <span>03</span>
+                    <div>
+                      <h3>Speech recognition</h3>
+                      <p>Optional. Choose a separate provider for tab-audio transcription.</p>
+                    </div>
+                  </div>
+                  <div className="field">
+                    <label htmlFor="speech-provider">Speech provider</label>
+                    <select
+                      id="speech-provider"
+                      value={speech ?? ''}
+                      onChange={(event) => {
+                        setSpeech((event.currentTarget.value || null) as SpeechProviderId | null);
+                        setSpeechKey('');
+                        setFeedback(undefined);
+                      }}
+                    >
+                      <option value="">No tab-audio transcription</option>
+                      {(['groq', 'openai', 'gemini'] as const).map((name) => (
+                        <option key={name} value={name}>
+                          {providers[name].name}
+                        </option>
+                      ))}
+                    </select>
+                    {!speech && (
+                      <p className="ai-field-hint">
+                        Claude can still answer from captions and shared images when those
+                        capabilities are enabled.
+                      </p>
+                    )}
+                    {speech && (
+                      <>
+                        <ProviderKey
+                          key={`${speech}-${settings.revision}`}
+                          provider={speech}
+                          status={settings.credentials[speech]}
+                          value={speechKey}
+                          onChange={(value) => {
+                            setSpeechKey(value);
+                            setFeedback(undefined);
+                          }}
+                          disabled={busy}
+                        />
+                        {availableKey(settings.credentials[speech]) && (
+                          <button
+                            type="button"
+                            className="ai-remove-key"
+                            onClick={() => remove(speech)}
+                          >
+                            Remove {providers[speech].name} key
+                          </button>
+                        )}
+                      </>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              <div className="ai-form-actions">
+                <p>Test first to verify the credentials and selected model.</p>
+                <div className="actions">
+                  <button
+                    type="button"
+                    disabled={missingRequired}
+                    onClick={() => submit('test')}
+                  >
+                    Test connection
+                  </button>
+                  <button className="primary" disabled={missingRequired}>
+                    Save configuration
+                  </button>
+                </div>
+              </div>
+              {busy && <p role="status">Verifying and saving…</p>}
             </fieldset>
             {feedbackAt('provider')}
           </form>
         </>
       )}
+
       {settings && (
-        <details>
+        <details className="ai-advanced-settings">
           <summary>Advanced provider settings</summary>
           <div className="actions">
             <button
