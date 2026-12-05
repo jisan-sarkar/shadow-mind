@@ -105,7 +105,9 @@ export function AnswerBehavior({
             <input
               type="checkbox"
               checked={intelligence.useContext}
-              onChange={({ currentTarget }) => changeIntelligence('useContext', currentTarget.checked)}
+              onChange={({ currentTarget }) =>
+                changeIntelligence('useContext', currentTarget.checked)
+              }
             />
             Use session conversation context
           </label>

@@ -26,8 +26,12 @@ import { SERVER_URL } from '../../lib/api';
 import { popupCommand } from '../../lib/messaging';
 import type { SessionStatus } from '../../session/session-state';
 
-const categories = settingsSections.filter(([key]) => key !== 'voice');
-type Category = (typeof categories)[number][0];
+type SettingSection = (typeof settingsSections)[number];
+type Category = Exclude<SettingSection[0], 'voice'>;
+const categories = settingsSections.filter(
+  (section): section is Exclude<SettingSection, readonly ['voice', 'Voice playback']> =>
+    section[0] !== 'voice',
+);
 const anchors: Record<Category, string> = {
   ai: 'ai',
   capture: 'capture',
@@ -289,8 +293,8 @@ export default function App() {
             <section aria-labelledby="answer-behavior-heading">
               <h2 id="answer-behavior-heading">AI behavior</h2>
               <p>
-                Preferences are saved automatically for future extension sessions and applied to
-                the active session when connected.
+                Preferences are saved automatically for future extension sessions and applied to the
+                active session when connected.
               </p>
               {!preferencesReady && !preferencesError && <p role="status">Loading preferences…</p>}
               <AnswerBehavior
@@ -305,8 +309,8 @@ export default function App() {
               <div className="settings-group" id="knowledge-heading">
                 <h3>Context & instructions</h3>
                 <p>
-                  Manage profiles, documents and global instructions in Web Companion. Select
-                  your session profile from the popup.
+                  Manage profiles, documents and global instructions in Web Companion. Select your
+                  session profile from the popup.
                 </p>
                 <CompanionLink page="context" label="Open Context in companion" />
               </div>
