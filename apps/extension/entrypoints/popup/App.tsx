@@ -414,7 +414,7 @@ export default function App() {
       </button>
       <button
         type="button"
-        disabled={busy}
+        disabled={busy || status.independentLive === true}
         aria-pressed={view === 'companion'}
         onClick={() => void run({ type: 'open-companion' })}
       >
@@ -629,8 +629,13 @@ export default function App() {
   }[idleKind];
   const captureFrame =
     visionState === 'active' ? () => void run({ type: 'capture-answer' }) : undefined;
+  const sessionReady = status.independentLive === true && !status.workspaceOpened;
   const connectedLayout =
-    status.phase === 'ready' && status.viewerMode === 'live' && !consent && screen === 'session';
+    status.phase === 'ready' &&
+    status.viewerMode === 'live' &&
+    !sessionReady &&
+    !consent &&
+    screen === 'session';
   const showConfigurationPrompt =
     status.phase !== 'idle' &&
     configurationNotice &&
@@ -825,6 +830,16 @@ export default function App() {
           <p className="lifecycle-description">Establishing a connection to your server.</p>
           <button className="quiet" onClick={() => act('end')}>
             Cancel
+          </button>
+        </section>
+      ) : status.phase === 'disconnected' ? (
+        <section className="stack centered lifecycle-view">
+          <h2 role="status">Connection lost</h2>
+          <p className="lifecycle-description">
+            Capture stopped. The session is retained during the server recovery window.
+          </p>
+          <button className="danger" onClick={() => act('end')}>
+            End session
           </button>
         </section>
       ) : loading ? (
@@ -1092,6 +1107,32 @@ export default function App() {
             </button>
             <button className="primary" disabled={!acknowledged || busy} onClick={confirm}>
               Start capture
+            </button>
+          </div>
+        </section>
+      ) : sessionReady ? (
+        <section className="stack centered pairing-view" aria-label="Session ready">
+          <h2>Session ready</h2>
+          <button
+            className="primary"
+            disabled={busy || !status.mediaEnabled}
+            onClick={() => void selectOverlay()}
+          >
+            Open overlay
+          </button>
+          <button disabled>Open Web Companion</button>
+          <button
+            className="quiet"
+            disabled={busy}
+            onClick={() => void run({ type: 'continue-in-popup' })}
+          >
+            Continue in popup
+          </button>
+          <p className="muted">Session sharing is not enabled in this development build.</p>
+          <div className="pairing-footer">
+            <small>Audio {audioState} · Video {visionState}</small>
+            <button className="danger" onClick={() => act('end')}>
+              End session
             </button>
           </div>
         </section>

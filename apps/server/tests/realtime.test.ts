@@ -112,6 +112,100 @@ describe('realtime gateway', () => {
     vi.restoreAllMocks();
   });
 
+  it('operates an independent live owner without a viewer and preserves capture on overlay close', async () => {
+    const server = await start({
+      language: new MockLanguageProvider(),
+      speech: null,
+      media: true,
+      vision: false,
+      live: true,
+    });
+    const created = server.sessions.createLive();
+    const owner = await RuntimeClient.open(address, origin);
+    sockets.push(owner.socket);
+    expect(await owner.request({ type: 'auth', token: created.token })).toMatchObject({
+      type: 'auth.ok',
+      role: 'capture',
+      snapshot: { sessionId: created.sessionId, captureState: 'idle' },
+      controls: { audio: 'off', vision: 'off' },
+    });
+    expect(await owner.request({ type: 'live.sync' })).toMatchObject({
+      type: 'live.snapshot',
+      live: { cards: [] },
+    });
+    expect(await owner.request({ type: 'pairing.renew' })).toMatchObject({
+      type: 'error',
+      error: { code: 'FORBIDDEN' },
+    });
+    expect(
+      await owner.request({
+        type: 'capture.state',
+        state: 'active',
+        source: 'captions',
+        authorizedUse: true,
+        activation: randomUUID(),
+      }),
+    ).toMatchObject({ type: 'error', error: { code: 'INVALID_STATE' } });
+    const grant = owner.waitFor(
+      (event) => event.type === 'live.controls' && event.controls.audio === 'authorization',
+    );
+    expect(
+      await owner.request({ type: 'live.controls', action: { type: 'audio', enabled: true } }),
+    ).toMatchObject({ type: 'ack' });
+    const approval = await grant;
+    if (approval.type !== 'live.controls') throw new Error('Missing input approval');
+    const activation = randomUUID();
+    expect(await owner.request({ type: 'live.enable', authorizedUse: true })).toMatchObject({
+      type: 'ack',
+    });
+    expect(
+      await owner.request({
+        type: 'capture.state',
+        state: 'active',
+        source: 'captions',
+        authorizedUse: true,
+        authorizationRevision: approval.controls.revision,
+        activation,
+      }),
+    ).toMatchObject({ type: 'ack' });
+    expect(await owner.request({ type: 'live.input-ready', input: 'audio', activation })).toMatchObject({
+      type: 'ack',
+    });
+    expect(await owner.request({ type: 'live.overlay', ready: true })).toMatchObject({
+      type: 'live.snapshot',
+    });
+    expect(await owner.request({ type: 'live.overlay', ready: false })).toMatchObject({
+      type: 'ack',
+    });
+    expect(server.sessions.snapshot(created.token).captureState).toBe('active');
+    expect(server.sessions.hasViewer(created.sessionId)).toBe(false);
+    owner.socket.terminate();
+    await vi.waitFor(() =>
+      expect(server.sessions.snapshot(created.token).captureState).toBe('paused'),
+    );
+    const recovered = await RuntimeClient.open(address, origin);
+    sockets.push(recovered.socket);
+    expect(await recovered.request({ type: 'auth', token: created.token })).toMatchObject({
+      type: 'auth.ok',
+      snapshot: { sessionId: created.sessionId, captureState: 'paused' },
+      controls: { audio: 'paused' },
+    });
+    expect(
+      await recovered.request({
+        type: 'capture.state',
+        state: 'active',
+        source: 'captions',
+        authorizedUse: true,
+        authorizationRevision: approval.controls.revision,
+        activation,
+      }),
+    ).toMatchObject({ type: 'error', error: { code: 'INVALID_STATE' } });
+    const ended = recovered.waitFor((event) => event.type === 'session.ended');
+    expect(await recovered.request({ type: 'session.end' })).toMatchObject({ type: 'ack' });
+    expect(await ended).toMatchObject({ type: 'session.ended', reason: 'requested' });
+    expect(() => server.sessions.authenticate(created.token)).toThrow('UNAUTHENTICATED');
+  });
+
   it('rejects non-allowlisted origins before upgrade', async () => {
     await start();
     await expect(connect('https://untrusted.example')).rejects.toThrow(/403/);

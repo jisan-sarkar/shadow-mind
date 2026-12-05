@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { LIMITS } from '@shadow-mind/shared';
 import type {
   CaptureState,
+  CreateLiveSessionResponse,
   CreateSessionResponse,
   PairSessionResponse,
   Role,
@@ -41,6 +42,39 @@ export class SessionService {
 
   get size(): number {
     return this.#store.size;
+  }
+
+  // A live owner can initialize and operate without redeeming a pairing code.
+  // The existing unauthenticated reservation deadline still bounds abandoned creates.
+  createLive(): CreateLiveSessionResponse {
+    this.#ensureOpen();
+    const now = this.#now();
+    this.#store.sweep(now);
+    const sessionId = randomUUID();
+    const providers = this.#providerFactory?.();
+    const expiresAt = now + LIMITS.sessionTtlMs;
+    const token = this.#uniqueToken();
+    this.#store.insert({
+      ...(providers && { providers }),
+      snapshot: {
+        sessionId,
+        revision: 0,
+        expiresAt,
+        captureState: 'idle',
+        transcripts: [],
+        answers: [],
+      },
+      captureDigest: token.digest,
+      viewerDigest: null,
+      pairing: null,
+      independentLive: true,
+      ownerAuthDeadline: now + LIMITS.pairingTtlMs,
+    });
+    return { sessionId, role: 'capture', token: token.raw, expiresAt };
+  }
+
+  isIndependentLive(id: string): boolean {
+    return this.#store.isIndependentLive(id);
   }
 
   create(): CreateSessionResponse {
@@ -193,6 +227,8 @@ export class SessionService {
 
   end(token: unknown): void {
     const identity = this.authenticate(token);
+    if (this.isIndependentLive(identity.sessionId) && identity.role !== 'capture')
+      throw new AppError('FORBIDDEN');
     this.#store.remove(identity.sessionId);
   }
 

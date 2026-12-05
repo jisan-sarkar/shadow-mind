@@ -153,7 +153,9 @@ export class RealtimeGateway {
   }
 
   endSession(token: string): void {
-    const { sessionId } = this.sessions.authenticate(token);
+    const { sessionId, role } = this.sessions.authenticate(token);
+    if (this.sessions.isIndependentLive(sessionId) && role !== 'capture')
+      throw new AppError('FORBIDDEN');
     this.#end(sessionId, 'requested');
   }
 
@@ -312,10 +314,23 @@ export class RealtimeGateway {
     peer.identity = identity;
     peer.digest = digest;
     peer.lastPingAt = now;
+    if (identity.role === 'capture' && this.sessions.isIndependentLive(identity.sessionId)) {
+      state.controls ??= {
+        revision: 0,
+        view: 'companion',
+        audio: 'off',
+        vision: 'off',
+        profileAttached: false,
+      };
+      // New live sessions require managed source authorization from the first input.
+      state.audioChangedAt ??= state.controls.revision;
+      state.visionChangedAt ??= state.controls.revision;
+    }
     this.#snapshot(peer, 'auth.ok', event.requestId, snapshot);
   }
 
   #readyLive(id: string, state: SessionTransport): Peer | undefined {
+    if (this.sessions.isIndependentLive(id)) return this.#connections.role(id, 'capture');
     const viewer = this.#connections.role(id, 'viewer');
     if (viewer && this.#viewers.get(viewer) === 'live') return viewer;
     if (state.overlayAuthorized) return this.#connections.role(id, 'capture');
@@ -357,6 +372,8 @@ export class RealtimeGateway {
   }
 
   #loseView(id: string, state: SessionTransport): void {
+    // Viewing surfaces are not the owner transport and do not grant media authority.
+    if (this.sessions.isIndependentLive(id)) return;
     const alternate = state.overlayReady
       ? 'overlay'
       : this.#readyLive(id, state)
@@ -509,6 +526,14 @@ export class RealtimeGateway {
     }
     if (!isEventAllowed(identity.role, event.type)) throw new AppError('FORBIDDEN');
     const id = identity.sessionId;
+    if (
+      this.sessions.isIndependentLive(id) &&
+      (event.type === 'pairing.watch' ||
+        event.type === 'pairing.renew' ||
+        event.type === 'live.handoff' ||
+        (event.type === 'session.end' && identity.role !== 'capture'))
+    )
+      throw new AppError('FORBIDDEN');
     if (
       event.type === 'practice.debrief' &&
       (!this.sessions.isPractice(id) || this.#inputs.coaching.has(id))
@@ -1352,12 +1377,17 @@ export class RealtimeGateway {
     if (this.#stopping || !identity) return;
     const transport = this.#states.get(identity.sessionId);
     if (transport?.askOwner === peer) transport.askController?.abort();
-    if (transport && (identity.role === 'capture' || !transport.overlayReady)) {
+    if (
+      transport &&
+      (identity.role === 'capture' ||
+        (!this.sessions.isIndependentLive(identity.sessionId) && !transport.overlayReady))
+    ) {
       delete transport.speechValidation;
       delete transport.visionValidation;
     }
     if (identity.role === 'viewer' && !this.sessions.isPractice(identity.sessionId)) {
       this.#viewers.delete(peer);
+      if (this.sessions.isIndependentLive(identity.sessionId)) return;
       if (transport?.overlayAuthorized) {
         this.viewerPaired(identity.sessionId);
         if (transport.overlayReady && transport.controls?.view === 'companion')

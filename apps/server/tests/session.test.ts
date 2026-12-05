@@ -2,6 +2,7 @@ import {
   API_PATHS,
   LIMITS,
   PROTOCOL_VERSION,
+  createLiveSessionResponseSchema,
   createSessionResponseSchema,
   pairSessionResponseSchema,
   sessionSnapshotSchema,
@@ -14,6 +15,57 @@ import { SessionService } from '../src/sessions/session.service.js';
 const testConfig = loadConfig({ NODE_ENV: 'test', LOG_LEVEL: 'silent' });
 
 describe('session lifecycle', () => {
+  it('creates independent live sessions with no viewer or pairing credential', () => {
+    const sessions = new SessionService({ now: () => 1000 });
+    const owner = createLiveSessionResponseSchema.parse(sessions.createLive());
+    expect(owner).not.toHaveProperty('pairingCode');
+    expect(sessions.isIndependentLive(owner.sessionId)).toBe(true);
+    expect(sessions.hasViewer(owner.sessionId)).toBe(false);
+    expect(sessions.snapshot(owner.token)).toMatchObject({
+      sessionId: owner.sessionId,
+      captureState: 'idle',
+      answers: [],
+      transcripts: [],
+    });
+    expect(() => sessions.renewPairing(owner.sessionId)).toThrow('INVALID_STATE');
+    expect(() => sessions.issueHandoff(owner.sessionId)).toThrow('INVALID_STATE');
+    sessions.close();
+  });
+
+  it('retains an authenticated independent owner beyond the reservation deadline', () => {
+    let now = 1000;
+    const sessions = new SessionService({ now: () => now });
+    const owner = sessions.createLive();
+    expect(sessions.authenticate(owner.token).role).toBe('capture');
+    now += LIMITS.pairingTtlMs;
+    expect(sessions.authenticate(owner.token).sessionId).toBe(owner.sessionId);
+    now = owner.expiresAt;
+    expect(() => sessions.authenticate(owner.token)).toThrow('UNAUTHENTICATED');
+    expect(sessions.size).toBe(0);
+  });
+
+  it('reclaims abandoned independent reservations without occupying capacity', () => {
+    let now = 1000;
+    const sessions = new SessionService({ now: () => now, capacity: 1 });
+    const owner = sessions.createLive();
+    expect(() => sessions.createLive()).toThrow('BACKPRESSURE');
+    now += LIMITS.pairingTtlMs;
+    expect(sessions.createLive().sessionId).not.toBe(owner.sessionId);
+    expect(() => sessions.authenticate(owner.token)).toThrow('UNAUTHENTICATED');
+    expect(sessions.size).toBe(1);
+    sessions.close();
+  });
+
+  it('ends only the requested independent session and revokes its credential', () => {
+    const sessions = new SessionService();
+    const first = sessions.createLive();
+    const second = sessions.createLive();
+    sessions.end(first.token);
+    expect(() => sessions.authenticate(first.token)).toThrow('UNAUTHENTICATED');
+    expect(sessions.authenticate(second.token).sessionId).toBe(second.sessionId);
+    sessions.close();
+  });
+
   it('requires explicit authorized use for standalone practice', () => {
     const sessions = new SessionService();
     expect(() => sessions.createPractice(false)).toThrow('FORBIDDEN');
@@ -79,6 +131,32 @@ describe('session lifecycle', () => {
 });
 
 describe('session REST routes', () => {
+  it('creates an independent live owner through the validated existing endpoint', async () => {
+    const app = buildApp(testConfig);
+    try {
+      const response = await app.inject({
+        method: 'POST',
+        url: API_PATHS.sessions,
+        payload: { version: PROTOCOL_VERSION, intent: 'live' },
+      });
+      expect(response.statusCode).toBe(201);
+      expect(response.headers['cache-control']).toBe('no-store');
+      const created = createLiveSessionResponseSchema.parse(response.json());
+      expect(app.sessions.hasViewer(created.sessionId)).toBe(false);
+      expect(app.sessions.authenticate(created.token).role).toBe('capture');
+      const ended = await app.inject({
+        method: 'POST',
+        url: API_PATHS.endSession,
+        headers: { authorization: `Bearer ${created.token}` },
+        payload: {},
+      });
+      expect(ended.statusCode).toBe(204);
+      expect(() => app.sessions.authenticate(created.token)).toThrow('UNAUTHENTICATED');
+    } finally {
+      await app.close();
+    }
+  });
+
   it('issues one viewer credential when pairing requests arrive together', async () => {
     const app = buildApp(testConfig);
     try {

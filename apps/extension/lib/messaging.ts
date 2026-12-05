@@ -50,7 +50,9 @@ export type PopupCommand =
   | AskCommand
   | { type: 'analyze-visible'; attachment?: true }
   | { type: 'analyze-selection'; attachment?: true }
-  | Simple<'status' | 'end' | 'renew' | 'inspect-meeting' | 'feed' | 'hide-overlay'>
+  | Simple<
+      'status' | 'end' | 'renew' | 'inspect-meeting' | 'feed' | 'hide-overlay' | 'continue-in-popup'
+    >
   | { type: 'connect'; profileId?: string | null }
   | { type: 'knowledge-profile'; profileId: string | null }
   | { type: 'pause'; sourceChange?: true; speechOnly?: true }
@@ -78,7 +80,16 @@ export type WorkerCommand =
   | { type: 'ask-shortcut'; operation: 'generate' | 'stop' | 'regenerate' }
   | { type: 'analysis-notice'; message: string }
   | { type: 'toggle-overlay'; meeting: MeetingDocument }
-  | Simple<'status' | 'validate' | 'end' | 'renew' | 'refresh-overlay' | 'feed' | 'hide-overlay'>
+  | Simple<
+      | 'status'
+      | 'validate'
+      | 'end'
+      | 'renew'
+      | 'refresh-overlay'
+      | 'feed'
+      | 'hide-overlay'
+      | 'continue-in-popup'
+    >
   | { type: 'pause'; sourceChange?: true; speechOnly?: true }
   | { type: 'create'; knowledge?: KnowledgeSelection; archiveCredential?: string }
   | ({ type: 'knowledge-profile' } & KnowledgeSelection)

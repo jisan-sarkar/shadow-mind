@@ -19,6 +19,21 @@ export const createPairingRequestSchema = z.strictObject({
   intent: z.literal('pair'),
 });
 
+// Independent live creation is additive during the pairing migration.
+export const createLiveSessionRequestSchema = z.strictObject({
+  version: z.literal(PROTOCOL_VERSION),
+  intent: z.literal('live'),
+});
+
+export const createLiveSessionResponseSchema = z.strictObject({
+  sessionId: idSchema,
+  role: z.literal('capture'),
+  token: tokenSchema,
+  expiresAt: timestampSchema,
+});
+
+export type CreateLiveSessionResponse = z.infer<typeof createLiveSessionResponseSchema>;
+
 export const createSessionResponseSchema = z.strictObject({
   sessionId: idSchema,
   role: z.literal('capture'),
