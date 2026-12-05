@@ -12,6 +12,7 @@ export function AnalysisTools({
   compact,
   captureControls,
   captureAnswer,
+  masterControl,
 }: {
   status: SessionStatus;
   busy: boolean;
@@ -20,6 +21,7 @@ export function AnalysisTools({
   compact?: boolean;
   captureControls?: ReactNode;
   captureAnswer?: (() => void) | undefined;
+  masterControl?: ReactNode;
 }) {
   const [grant, setGrant] = useState(false);
   const [preview, setPreview] = useState<{ id: string; url: string }>();
@@ -70,6 +72,7 @@ export function AnalysisTools({
           {compact ? 'Screenshot' : 'Analyze screenshot'}
           {!compact && shortcut && <kbd>{shortcut}</kbd>}
         </button>
+        {masterControl}
       </div>
       <div className="analysis-actions secondary-inputs" hidden={!status.mediaEnabled}>
         {captureAnswer && (

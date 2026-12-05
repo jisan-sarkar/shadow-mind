@@ -1,7 +1,16 @@
-import { AnswerMode, AskComposer, ConversationFeed, SessionInstructions } from '@shadow-mind/ui';
+import { AskComposer, ConversationFeed, SessionInstructions } from '@shadow-mind/ui';
 import type { AskRequest } from '@shadow-mind/ui';
 import '@shadow-mind/ui/ask.css';
 import { AnalysisTools } from '../../components/AnalysisTools';
+import {
+  CaptureTile,
+  ConnectedFooter,
+  ConnectedHeader,
+  ConnectedIcon,
+  ConnectedMode,
+  MasterTile,
+} from '../../components/ConnectedPopup';
+import '../../assets/connected-popup.css';
 import { BeforeConnection } from '../../components/BeforeConnection';
 import {
   SessionCreating,
@@ -20,6 +29,7 @@ import type { Readiness } from '../../components/BeforeConnection';
 import '../../assets/before-connection.css';
 import {
   aiCapabilitiesSchema,
+  defaultAnswerPreferences,
   needsProviderSettings,
   providerIssueMessage,
 } from '@shadow-mind/shared';
@@ -556,24 +566,16 @@ export default function App() {
       }
     />
   );
-  const answerMode = (
-    <AnswerMode
-      key={status.session ?? 'answer-mode'}
-      request={askRequest}
-      preferences={status.controls?.answerPreferences}
-      conversation={live?.conversation}
-      disabled={Boolean(masterPaused)}
-      change={async (preferences) => {
-        const revision = ++update.current;
-        const reply = await popupCommand({
-          type: 'control',
-          action: { type: 'answer-preferences', preferences },
-        });
-        if (!reply.ok) throw new Error(reply.message);
-        if (revision === update.current && reply.status.controls) setStatus(reply.status);
-      }}
-    />
-  );
+  const answerPreferences = status.controls?.answerPreferences ?? defaultAnswerPreferences;
+  const updateAnswerMode = async (mode: 'automatic' | 'on-demand') => {
+    const revision = ++update.current;
+    const reply = await popupCommand({
+      type: 'control',
+      action: { type: 'answer-preferences', preferences: { ...answerPreferences, mode } },
+    });
+    if (!reply.ok) throw new Error(reply.message);
+    if (revision === update.current && reply.status.controls) setStatus(reply.status);
+  };
   const connectedProfile = status.controls?.knowledgeProfile;
   const profileOptions = (
     <>
@@ -987,7 +989,18 @@ export default function App() {
     );
   }
   return (
-    <main className={connectedLayout ? 'popup connected-popup' : 'popup'}>
+    <main className={connectedLayout ? 'popup connected-popup b04-popup' : 'popup'}>
+      {connectedLayout ? (
+        <ConnectedHeader
+          shareButton={shareButton}
+          onShare={() => setShareOpen(true)}
+          onSettings={openSettings}
+          onHistory={openSessionHistory}
+          onQuickCommands={() => setShortcutsOpen((open) => !open)}
+          onSupport={openSupport}
+          onAbout={openSupport}
+        />
+      ) : (
       <header>
         <div className="popup-brand">
           <h1>
@@ -1084,6 +1097,7 @@ export default function App() {
           </button>
         </div>
       </header>
+      )}
       {shortcutsOpen && status.phase === 'ready' && (
         <section id="popup-shortcuts" className="shortcut-panel stack" aria-label="Quick commands">
           <div className="row">
@@ -1446,29 +1460,6 @@ export default function App() {
       ) : status.viewerMode === 'live' ? (
         <section className="stack live-popup" aria-label="Session controls">
           <div className="live-toolbar">
-            <div className="row live-session-row">
-              <p className="live-session-state" data-paused={Boolean(masterPaused)} role="status">
-                {masterPaused ? 'Session paused' : 'Session active'}
-              </p>
-              <button
-                className="master-control"
-                type="button"
-                disabled={
-                  !status.mediaEnabled ||
-                  (busy && Boolean(masterPaused || running.current?.pausing))
-                }
-                onClick={() => {
-                  if (masterPaused?.audio || masterPaused?.vision) void askLive('resume');
-                  else
-                    void run({
-                      type: 'control',
-                      action: { type: masterPaused ? 'resume' : 'pause' },
-                    });
-                }}
-              >
-                {masterPaused ? 'Resume session' : 'Pause session'}
-              </button>
-            </div>
             <AnalysisTools
               status={status}
               busy={busy}
@@ -1480,31 +1471,17 @@ export default function App() {
                 const label = input === 'audio' ? 'Audio' : 'Video';
                 return (
                   <div className="input-control" key={input}>
-                    <button
-                      type="button"
-                      disabled={busy || !status.mediaEnabled || Boolean(masterPaused)}
-                      aria-pressed={state === 'active'}
-                      title={
-                        input === 'audio'
-                          ? 'Collect audio from the approved tab'
-                          : 'Sample visuals from the approved tab'
-                      }
-                      onClick={() =>
+                    <CaptureTile
+                      input={input === 'audio' ? 'audio' : 'video'}
+                      state={state}
+                      paused={Boolean(masterPaused)}
+                      disabled={busy || !status.mediaEnabled}
+                      onToggle={() =>
                         state === 'active'
                           ? void run({ type: 'control', action: { type: input, enabled: false } })
                           : void askLive(input)
                       }
-                    >
-                      <MediaIcon input={input} />
-                      {label} ·{' '}
-                      {state === 'authorization'
-                        ? 'Authorize'
-                        : state === 'active'
-                          ? 'On'
-                          : state === 'off'
-                            ? 'Off'
-                            : state}
-                    </button>
+                    />
                     {state === 'authorization' && !masterPaused && (
                       <button
                         className="quiet"
@@ -1520,7 +1497,45 @@ export default function App() {
                   </div>
                 );
               })}
+              masterControl={
+                <MasterTile
+                  paused={Boolean(masterPaused)}
+                  disabled={
+                    !status.mediaEnabled ||
+                    (busy && Boolean(masterPaused || running.current?.pausing))
+                  }
+                  onToggle={() => {
+                    if (masterPaused?.audio || masterPaused?.vision) void askLive('resume');
+                    else
+                      void run({
+                        type: 'control',
+                        action: { type: masterPaused ? 'resume' : 'pause' },
+                      });
+                  }}
+                />
+              }
               captureAnswer={captureFrame}
+            />
+            {masterPaused && (
+              <p className="b04-paused" role="status">
+                <ConnectedIcon name="pause" /> Session paused · Capture suspended
+              </p>
+            )}
+            <ConnectedMode
+              mode={answerPreferences.mode}
+              question={live?.conversation?.candidate?.text ?? ''}
+              disabled={Boolean(masterPaused)}
+              generating={Boolean(live?.cards.some(({ status }) => status === 'streaming'))}
+              onMode={updateAnswerMode}
+              onGenerate={() => askRequest({ type: 'generate', authorizedUse: true })}
+              onOverlay={() => void selectOverlay()}
+              onCompanion={() => void run({ type: 'open-companion' })}
+              onOptions={() => {
+                setConsent(undefined);
+                setContextActionsOpen(false);
+                setScreen('actions');
+              }}
+              overlayVisible={Boolean(overlayVisible)}
             />
             <p className="capture-source">
               {masterPaused
@@ -1547,7 +1562,6 @@ export default function App() {
             )}
             {sessionNotices}
           </div>
-          {viewControls}
           {showConfigurationPrompt && (
             <p className="configuration-link" role="status">
               <span title={configurationNotice}>AI provider unavailable</span>
@@ -1564,18 +1578,12 @@ export default function App() {
               </button>
             </p>
           )}
-          <div className="live-preferences">
-            {selectProfile}
-            {answerMode}
-          </div>
           {recentAnswers}
           {composerPanel}
-          <div className="popup-footer">
-            <small dir="auto">{connectedProfile ? 'Context enabled' : 'No context profile'}</small>
-            <button type="button" className="danger" onClick={() => act('end')}>
-              End Session
-            </button>
-          </div>
+          <ConnectedFooter
+            profile={connectedProfile?.name ?? 'General assistance'}
+            onEnd={() => setEndConfirmOpen(true)}
+          />
         </section>
       ) : active ? (
         <section className="stack active-view">
@@ -1660,6 +1668,15 @@ export default function App() {
         </section>
       )}
       {!connectedLayout && sessionNotices}
+      {endConfirmOpen && connectedLayout && (
+        <SessionEndDialog
+          onCancel={() => setEndConfirmOpen(false)}
+          onConfirm={() => {
+            setEndConfirmOpen(false);
+            act('end');
+          }}
+        />
+      )}
       {shareOpen && connectedLayout && (
         <SessionShareDialog
           onClose={() => {
