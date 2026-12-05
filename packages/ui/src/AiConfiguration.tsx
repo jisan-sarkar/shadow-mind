@@ -253,15 +253,17 @@ export function AiConfiguration({
   );
   const savedSpeech = settings?.primary === 'claude' ? settings.speech : null;
   const savedEndpoint =
-    settings?.endpoint === settings?.custom?.endpoint ? (settings.endpoint ?? '') : '';
+    settings && settings.endpoint === settings.custom?.endpoint
+      ? (settings.endpoint ?? '')
+      : '';
   const draftDirty = Boolean(
     settings &&
-      (primary !== (settings.primary ?? 'groq') ||
-        speech !== savedSpeech ||
-        model !== (settings.primary ? (settings.model ?? '') : '') ||
-        endpoint !== savedEndpoint ||
-        key.trim() ||
-        speechKey.trim()),
+    (primary !== (settings.primary ?? 'groq') ||
+      speech !== savedSpeech ||
+      model !== (settings.primary ? (settings.model ?? '') : '') ||
+      endpoint !== savedEndpoint ||
+      key.trim() ||
+      speechKey.trim()),
   );
 
   function resetDraft() {
@@ -321,19 +323,20 @@ export function AiConfiguration({
       );
   }
 
-  const statusLabel = settings && draftDirty
-    ? 'Unsaved changes'
-    : !capabilities
-      ? 'Checking…'
-      : !capabilities.settingsEnabled
-        ? 'Server-managed'
-        : capabilities.configuration === 'configured'
-          ? 'Configured'
-          : capabilities.configuration === 'missing'
-            ? 'Needs setup'
-            : capabilities.configuration === 'disabled'
-              ? 'AI disabled'
-              : 'Unavailable';
+  const statusLabel =
+    settings && draftDirty
+      ? 'Unsaved changes'
+      : !capabilities
+        ? 'Checking…'
+        : !capabilities.settingsEnabled
+          ? 'Server-managed'
+          : capabilities.configuration === 'configured'
+            ? 'Configured'
+            : capabilities.configuration === 'missing'
+              ? 'Needs setup'
+              : capabilities.configuration === 'disabled'
+                ? 'AI disabled'
+                : 'Unavailable';
 
   return (
     <section aria-labelledby="ai" className="ai-configuration">
@@ -343,7 +346,10 @@ export function AiConfiguration({
           <p>Choose a provider, add credentials, and select a model.</p>
         </div>
         <span
-          className={'ai-state-pill ai-state-' + (settings && draftDirty ? 'draft' : (capabilities?.configuration ?? 'checking'))}
+          className={
+            'ai-state-pill ai-state-' +
+            (settings && draftDirty ? 'draft' : (capabilities?.configuration ?? 'checking'))
+          }
           role="status"
           aria-live="polite"
         >
@@ -353,7 +359,9 @@ export function AiConfiguration({
       </div>
 
       {!capabilities && feedback?.area !== 'configuration' && (
-        <p className="ai-loading" role="status">Checking backend configuration…</p>
+        <p className="ai-loading" role="status">
+          Checking backend configuration…
+        </p>
       )}
       {feedbackAt('configuration')}
 
@@ -415,7 +423,9 @@ export function AiConfiguration({
           <div className="ai-admin-heading">
             <span className="ai-setup-kicker">SECURE ACCESS</span>
             <h3>Unlock provider settings</h3>
-            <p>The backend admin token authorizes changes to this server's shared AI configuration.</p>
+            <p>
+              The backend admin token authorizes changes to this server's shared AI configuration.
+            </p>
           </div>
           <div className="field">
             <label htmlFor="admin-token">Backend admin token</label>
@@ -467,7 +477,11 @@ export function AiConfiguration({
                 <h3 id="ai-provider-selection">Select AI provider</h3>
                 <p>This provider powers AI answers and analysis.</p>
               </div>
-              <div className="ai-provider-grid" role="group" aria-labelledby="ai-provider-selection">
+              <div
+                className="ai-provider-grid"
+                role="group"
+                aria-labelledby="ai-provider-selection"
+              >
                 {aiProviders.map((provider) => (
                   <button
                     key={provider}
@@ -495,7 +509,12 @@ export function AiConfiguration({
                       {provider === 'groq' ? (
                         <span>G</span>
                       ) : (
-                        <img src={'/providers/' + provider + '.svg'} width="26" height="26" alt="" />
+                        <img
+                          src={'/providers/' + provider + '.svg'}
+                          width="26"
+                          height="26"
+                          alt=""
+                        />
                       )}
                     </span>
                     <span className="ai-provider-card-copy">
@@ -571,7 +590,9 @@ export function AiConfiguration({
                         onChange={(event) => {
                           const next = event.currentTarget.value;
                           setEndpoint(next);
-                          setModel(next === (settings.endpoint ?? '') ? (settings.model ?? '') : '');
+                          setModel(
+                            next === (settings.endpoint ?? '') ? (settings.model ?? '') : '',
+                          );
                           setKey('');
                           setFeedback(undefined);
                         }}
@@ -631,7 +652,9 @@ export function AiConfiguration({
                             id="speech-provider"
                             value={speech ?? ''}
                             onChange={(event) => {
-                              setSpeech((event.currentTarget.value || null) as SpeechProviderId | null);
+                              setSpeech(
+                                (event.currentTarget.value || null) as SpeechProviderId | null,
+                              );
                               setSpeechKey('');
                               setFeedback(undefined);
                             }}
@@ -684,7 +707,9 @@ export function AiConfiguration({
                           type="button"
                           disabled={busy}
                           onClick={() =>
-                            void run('maintenance', (signal) => client.readAiSettings(token, signal))
+                            void run('maintenance', (signal) =>
+                              client.readAiSettings(token, signal),
+                            )
                           }
                         >
                           Reload saved settings
@@ -787,7 +812,11 @@ export function AiConfiguration({
                 Save Configuration
               </button>
             </div>
-            {busy && <p className="ai-saving-status" role="status">Verifying configuration…</p>}
+            {busy && (
+              <p className="ai-saving-status" role="status">
+                Verifying configuration…
+              </p>
+            )}
             {feedbackAt('provider')}
           </fieldset>
         </form>
