@@ -33,6 +33,27 @@ function Fixture() {
   const manual = state.startsWith('manual-');
   const paused = state === 'paused' || state === 'manual-paused';
   const status = { ...initialStatus(true), analysisAllowed: allowed };
+  const toolbarTail = (
+    <>
+      {paused && (
+        <p className="b04-paused" role="status">
+          <ConnectedIcon name="pause" /> Session paused · Capture suspended
+        </p>
+      )}
+      <ConnectedMode
+        mode={mode}
+        question={state === 'detected' ? questionText : ''}
+        disabled={paused}
+        generating={false}
+        onMode={async (value) => setMode(value)}
+        onGenerate={async () => setAction('Generate')}
+        onOverlay={() => setAction('In-Tab Overlay')}
+        onCompanion={() => setAction('Web Companion')}
+        onOptions={() => setAction('Session options')}
+        overlayVisible={false}
+      />
+    </>
+  );
   return (
     <>
       <main className="popup connected-popup b04-popup">
@@ -96,25 +117,10 @@ function Fixture() {
                   onToggle={() => setAction(paused ? 'Resume authorization' : 'Pause')}
                 />
               }
+              afterCapture={toolbarTail}
             />
             )}
-            {paused && (
-              <p className="b04-paused" role="status">
-                <ConnectedIcon name="pause" /> Session paused · Capture suspended
-              </p>
-            )}
-            <ConnectedMode
-              mode={mode}
-              question={state === 'detected' ? questionText : ''}
-              disabled={paused}
-              generating={false}
-              onMode={async (value) => setMode(value)}
-              onGenerate={async () => setAction('Generate')}
-              onOverlay={() => setAction('In-Tab Overlay')}
-              onCompanion={() => setAction('Web Companion')}
-              onOptions={() => setAction('Session options')}
-              overlayVisible={false}
-            />
+            {manual && toolbarTail}
           </div>
           <div className="conversation-feed" aria-label="Reserved reading area" />
           <ConnectedFooter profile="General assistance" onEnd={() => setAction('End session')} />

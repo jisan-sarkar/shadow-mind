@@ -1498,29 +1498,33 @@ export default function App() {
                 />
               }
               captureAnswer={captureFrame}
-            />
-            {!masterPaused && <p className="sr-only" role="status">Session active</p>}
-            {masterPaused && (
-              <p className="b04-paused" role="status">
-                <ConnectedIcon name="pause" /> Session paused · Capture suspended
-              </p>
-            )}
-            <ConnectedMode
-              mode={answerPreferences.mode}
-              question={live?.conversation?.candidate?.text ?? ''}
-              disabled={Boolean(masterPaused)}
-              generating={Boolean(live?.cards.some(({ status }) => status === 'streaming'))}
-              onMode={updateAnswerMode}
-              onGenerate={() => askRequest({ type: 'generate', authorizedUse: true })}
-              onOverlay={() => void selectOverlay()}
-              onCompanion={() => void run({ type: 'open-companion' })}
-              onOptions={() => {
-                setConsent(undefined);
-                setContextActionsOpen(false);
-                setScreen('actions');
-              }}
-              overlayVisible={Boolean(overlayVisible)}
-              optionsButton={sessionActionsButton}
+              afterCapture={
+                <>
+                  {!masterPaused && <p className="sr-only" role="status">Session active</p>}
+                  {masterPaused && (
+                    <p className="b04-paused" role="status">
+                      <ConnectedIcon name="pause" /> Session paused · Capture suspended
+                    </p>
+                  )}
+                  <ConnectedMode
+                    mode={answerPreferences.mode}
+                    question={live?.conversation?.candidate?.text ?? ''}
+                    disabled={Boolean(masterPaused)}
+                    generating={Boolean(live?.cards.some(({ status }) => status === 'streaming'))}
+                    onMode={updateAnswerMode}
+                    onGenerate={() => askRequest({ type: 'generate', authorizedUse: true })}
+                    onOverlay={() => void selectOverlay()}
+                    onCompanion={() => void run({ type: 'open-companion' })}
+                    onOptions={() => {
+                      setConsent(undefined);
+                      setContextActionsOpen(false);
+                      setScreen('actions');
+                    }}
+                    overlayVisible={Boolean(overlayVisible)}
+                    optionsButton={sessionActionsButton}
+                  />
+                </>
+              }
             />
             <p className="capture-source">
               {masterPaused
@@ -1584,6 +1588,11 @@ export default function App() {
                 active ? act('pause') : void ask(status.lastInput ?? 'captions')
               }
             />
+            {active && (
+              <p className="sr-only" role="status">
+                {status.inputSince ? 'Session active' : 'Starting capture…'}
+              </p>
+            )}
             {active && status.source === 'captions' && (
               <p className="capture-source">{heard ? 'Captions received' : 'Waiting for captions'}</p>
             )}

@@ -14,6 +14,7 @@ export function AnalysisTools({
   captureControls,
   captureAnswer,
   masterControl,
+  afterCapture,
 }: {
   status: SessionStatus;
   busy: boolean;
@@ -23,6 +24,7 @@ export function AnalysisTools({
   captureControls?: ReactNode;
   captureAnswer?: (() => void) | undefined;
   masterControl?: ReactNode;
+  afterCapture?: ReactNode;
 }) {
   const [grant, setGrant] = useState(false);
   const [preview, setPreview] = useState<{ id: string; url: string }>();
@@ -64,6 +66,7 @@ export function AnalysisTools({
         </button>
         {masterControl}
       </div>
+      {afterCapture}
       <div className="analysis-actions secondary-inputs" hidden={!status.mediaEnabled}>
         {captureAnswer && (
           <button

@@ -350,3 +350,22 @@
 .b04-popup .b04-mode-line select {
   line-height: normal;
 }
+
+/* CaptureTile is wrapped only to retain a cancel-authorization action.
+   Match the reference's active tile without letting the wrapper rule win. */
+.b04-popup .capture-grid .input-control > button:first-child[aria-pressed='true'] {
+  background: #253b35;
+  border-color: var(--success);
+  color: var(--success);
+}
+.b04-popup .live-popup .analysis-tools {
+  gap: 6px;
+}
+.b04-popup .b04-manual-row .master-control {
+  padding: 4px 8px;
+}
+@media (max-width: 460px) {
+  .b04-popup .b04-manual-row .master-control {
+    padding-inline: 5px;
+  }
+}
