@@ -3,6 +3,11 @@ import { AUDIO_LEVEL_BARS, audioChunk, audioLevels, pcm16 } from '../capture/aud
 import { allowedTab, openTabStream } from '../capture/tab-capture';
 import { CaptureManager } from '../capture/capture-manager';
 import { audioChunkSchema, LIMITS } from '@shadow-mind/shared';
+import {
+  parseScreenshotQuality,
+  readScreenshotQuality,
+  saveScreenshotQuality,
+} from '../lib/capture-preferences';
 
 it('displays only measured audio activity and keeps silent intervals flat', () => {
   const samples = new Float32Array(AUDIO_LEVEL_BARS * 2);
@@ -157,6 +162,77 @@ describe('capture resource cleanup', () => {
       expect(stop).toHaveBeenCalledOnce();
     } finally {
       manager.stop();
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+
+describe('screenshot quality preferences', () => {
+  it.each([
+    ['compact', 'compact'],
+    ['balanced', 'balanced'],
+    ['detailed', 'detailed'],
+    ['unknown', 'balanced'],
+    [null, 'balanced'],
+  ] as const)('parses %s as %s', (input, expected) => {
+    expect(parseScreenshotQuality(input)).toBe(expected);
+  });
+
+  it('reads the saved screenshot quality', async () => {
+    vi.stubGlobal('chrome', {
+      storage: {
+        local: {
+          get: vi.fn().mockResolvedValue({ 'shadow-mind.screenshot-quality': 'detailed' }),
+        },
+      },
+    });
+    try {
+      await expect(readScreenshotQuality()).resolves.toBe('detailed');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('uses the balanced default when local storage cannot be read', async () => {
+    vi.stubGlobal('chrome', {
+      storage: {
+        local: {
+          get: vi.fn().mockRejectedValue(new Error('Storage unavailable')),
+        },
+      },
+    });
+    try {
+      await expect(readScreenshotQuality()).resolves.toBe('balanced');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('saves the selected screenshot quality to extension storage', async () => {
+    const set = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('chrome', { storage: { local: { set } } });
+    try {
+      await saveScreenshotQuality('compact');
+      expect(set).toHaveBeenCalledExactlyOnceWith({
+        'shadow-mind.screenshot-quality': 'compact',
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('surfaces storage failures so the settings UI can report them', async () => {
+    vi.stubGlobal('chrome', {
+      storage: {
+        local: {
+          set: vi.fn().mockRejectedValue(new Error('Storage unavailable')),
+        },
+      },
+    });
+    try {
+      await expect(saveScreenshotQuality('detailed')).rejects.toThrow('Storage unavailable');
+    } finally {
       vi.unstubAllGlobals();
     }
   });

@@ -88,6 +88,8 @@ export default function App() {
   useEffect(() => {
     const navigate = () => {
       setCategory(selectedCategory());
+      setAnswerSettingsNotice('');
+      setPreferencesError(false);
       window.scrollTo(0, 0);
     };
     window.addEventListener('hashchange', navigate);
@@ -240,6 +242,8 @@ export default function App() {
               <CaptureSettings
                 preferencesReady={preferencesReady}
                 sampleInterval={answerPreferences.intelligence?.visualSampleMs ?? 1800}
+                preferenceNotice={answerSettingsNotice}
+                preferenceError={preferencesError}
                 onSampleInterval={(visualSampleMs) =>
                   void saveAnswerPreferences({
                     ...answerPreferences,
@@ -250,9 +254,6 @@ export default function App() {
                   })
                 }
               />
-              {answerSettingsNotice && (
-                <p role={preferencesError ? 'alert' : 'status'}>{answerSettingsNotice}</p>
-              )}
             </>
           )}
           {category === 'appearance' && (
