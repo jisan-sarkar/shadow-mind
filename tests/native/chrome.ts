@@ -1371,6 +1371,7 @@ try {
         tabId: 1,
         documentId: 'fixture',
       };
+      if (message.command?.type === 'end') return new Promise(() => {});
       if (message.command?.type === 'preview-image')
         return Promise.resolve({
           ok: true,
@@ -1453,7 +1454,30 @@ try {
     await compactPopup.evaluate(() => window.scrollTo(0, 0));
     await compactPopup.screenshot({ path: resolve(shots, 'phase9-popup-420.png') });
   }
+  // A terminal session update must unlock Create Session even if the old reply never arrives.
+  await compactPopup.getByRole('button', { name: 'End Session', exact: true }).click();
+  await compactPopup.evaluate(() => {
+    const updates = new BroadcastChannel('shadow-mind-session');
+    updates.postMessage({
+      phase: 'idle',
+      outcome: 'ended',
+      capture: 'idle',
+      pairingCode: null,
+      pairingExpiresAt: null,
+      viewerPaired: false,
+      expiresAt: null,
+      tabId: null,
+      mediaEnabled: true,
+      notice: 'Session ended.',
+    });
+    updates.close();
+  });
+  await expect(compactPopup.getByRole('heading', { name: 'Session ended' })).toBeVisible();
+  await expect(compactPopup.getByRole('button', { name: 'Create Session' })).toBeEnabled();
+  await compactPopup.getByRole('button', { name: 'Create Session' }).click();
+  await expect(compactPopup.getByRole('group', { name: 'Answer view' })).toBeVisible();
   await compactPopup.close();
+  console.log('Packaged popup recovered from a terminal update with a pending end reply.');
   console.log('Packaged popup reflowed at 320–440 CSS pixels with dark-only styling.');
   await app.close();
   app = undefined;

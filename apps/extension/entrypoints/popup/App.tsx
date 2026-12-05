@@ -192,6 +192,14 @@ export default function App() {
       update.current++;
       setStatus(message.data);
       setLoading(false);
+      if (message.data.phase === 'idle' && message.data.outcome) {
+        running.current = undefined;
+        setBusy(false);
+        setStarting(false);
+        setCheckingProvider(false);
+        setError('');
+        setProviderIssue(undefined);
+      }
       setNow(Date.now());
     };
     void popupCommand({ type: 'status' })
@@ -551,17 +559,13 @@ export default function App() {
   const setupRequired =
     configurationNotice === providerIssueMessage['missing-configuration'] ||
     Boolean(displayedProviderIssue && needsProviderSettings(displayedProviderIssue));
+  const cleanupUnconfirmed = status.outcome === 'cleanup-unconfirmed';
   const connectionFailed = Boolean(error || status.outcome === 'failed');
-  const idleKind =
-    connectionFailed
-      ? 'failed'
-      : status.outcome === 'ended' || status.outcome === 'cleanup-unconfirmed'
-        ? 'ended'
-        : status.outcome === 'expired'
-          ? 'expired'
-          : setupRequired
-            ? 'setup'
-            : 'ready';
+  let idleKind: 'failed' | 'ended' | 'expired' | 'setup' | 'ready' = 'ready';
+  if (connectionFailed) idleKind = 'failed';
+  else if (status.outcome === 'ended' || cleanupUnconfirmed) idleKind = 'ended';
+  else if (status.outcome === 'expired') idleKind = 'expired';
+  else if (setupRequired) idleKind = 'setup';
   const idleTitle = {
     failed: 'Connection failed',
     ended: 'Session ended',
@@ -569,7 +573,8 @@ export default function App() {
     setup: 'Setup required',
     ready: 'Ready to assist',
   }[idleKind];
-  const captureFrame = visionState === 'active' ? () => void run({ type: 'capture-answer' }) : undefined;
+  const captureFrame =
+    visionState === 'active' ? () => void run({ type: 'capture-answer' }) : undefined;
   const connectedLayout =
     status.phase === 'ready' && status.viewerMode === 'live' && !consent && screen === 'session';
   return (
@@ -682,7 +687,8 @@ export default function App() {
                   <dd>
                     {assignedKeys === undefined && 'Checking…'}
                     {assignedKeys === null && 'Unavailable'}
-                    {assignedKeys && (assignedKeys[id] ? <kbd>{assignedKeys[id]}</kbd> : 'Unassigned')}
+                    {assignedKeys &&
+                      (assignedKeys[id] ? <kbd>{assignedKeys[id]}</kbd> : 'Unassigned')}
                   </dd>
                 </div>
               ))}
@@ -739,7 +745,11 @@ export default function App() {
         </section>
       ) : status.phase === 'idle' ? (
         <section className="stack centered connect-view lifecycle-view">
-          <span className="lifecycle-symbol" data-kind={idleKind} aria-hidden="true">
+          <span
+            className="lifecycle-symbol"
+            data-kind={cleanupUnconfirmed ? 'expired' : idleKind}
+            aria-hidden="true"
+          >
             <svg
               width="24"
               height="24"
@@ -764,7 +774,7 @@ export default function App() {
           <h2>{idleTitle}</h2>
           <p
             className="lifecycle-description"
-            role={connectionFailed ? 'alert' : 'status'}
+            role={connectionFailed || cleanupUnconfirmed ? 'alert' : 'status'}
           >
             {idleNotice ||
               (setupRequired
