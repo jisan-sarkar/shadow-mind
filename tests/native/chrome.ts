@@ -1963,7 +1963,9 @@ try {
   await compactPopup.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
   await compactPopup.setViewportSize({ width: 320, height: 230 });
   await compactPopup.goto(`chrome-extension://${extensionId}/popup.html`);
-  await expect(compactPopup.getByRole('button', { name: 'Answer view', exact: true })).toBeVisible();
+  await expect(
+    compactPopup.getByRole('button', { name: 'Answer view', exact: true }),
+  ).toBeVisible();
   await expect(compactPopup.locator('html')).toHaveCSS('color-scheme', 'dark');
   // The production share surface must not fabricate a usable invitation.
   await compactPopup.setViewportSize({ width: 420, height: 598 });
@@ -1981,7 +1983,9 @@ try {
   await expect(compactPopup.getByRole('button', { name: 'Copy session link' })).toBeDisabled();
   await pageShot(compactPopup, 'v617-production-session-ready');
   await compactPopup.getByRole('button', { name: 'Continue in popup' }).click();
-  await expect(compactPopup.getByRole('button', { name: 'Answer view', exact: true })).toBeVisible();
+  await expect(
+    compactPopup.getByRole('button', { name: 'Answer view', exact: true }),
+  ).toBeVisible();
   await compactPopup.setViewportSize({ width: 320, height: 230 });
   await compactPopup.evaluate(() => {
     const settings = new BroadcastChannel('shadow-mind-settings');
@@ -2197,7 +2201,9 @@ try {
   await pageShot(compactPopup, 'fixture-popup-ended');
   await expect(compactPopup.getByRole('button', { name: 'Create session' })).toBeEnabled();
   await compactPopup.getByRole('button', { name: 'Create session' }).click();
-  await expect(compactPopup.getByRole('button', { name: 'Answer view', exact: true })).toBeVisible();
+  await expect(
+    compactPopup.getByRole('button', { name: 'Answer view', exact: true }),
+  ).toBeVisible();
   await compactPopup.close();
   console.log('Packaged popup recovered from a terminal update with a pending end reply.');
   console.log('Packaged popup reflowed at 320–440 CSS pixels with dark-only styling.');

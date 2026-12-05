@@ -20,8 +20,18 @@ import '../../assets/styles.css';
 // UI-only fixture. No session, capture, networking, or permission APIs are invoked.
 const questionText = 'How would you explain the trade-offs of a distributed cache?';
 const states = [
-  'off', 'audio', 'video', 'both', 'paused', 'on-demand', 'detected',
-  'manual-audio', 'manual-captions', 'manual-selection', 'manual-frame', 'manual-paused',
+  'off',
+  'audio',
+  'video',
+  'both',
+  'paused',
+  'on-demand',
+  'detected',
+  'manual-audio',
+  'manual-captions',
+  'manual-selection',
+  'manual-frame',
+  'manual-paused',
 ] as const;
 type State = (typeof states)[number];
 function Fixture() {

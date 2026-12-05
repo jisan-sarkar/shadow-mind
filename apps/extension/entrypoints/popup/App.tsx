@@ -984,44 +984,84 @@ export default function App() {
           onAbout={openSupport}
         />
       ) : (
-      <header>
-        <div className="popup-brand">
-          <h1>
-            <img src="/logo.svg" width="20" height="20" alt="" /> Shadow Mind
-          </h1>
-          {status.phase === 'ready' && status.viewerMode !== 'live' && (
-            <p role="status" className="popup-status">
-              {masterPaused
-                ? 'Paused'
-                : audioState === 'active' || visionState === 'active'
-                  ? 'Capture active'
-                  : 'Connected'}
-            </p>
-          )}
-        </div>
-        <div className="actions">
-          {connectedLayout && (
+        <header>
+          <div className="popup-brand">
+            <h1>
+              <img src="/logo.svg" width="20" height="20" alt="" /> Shadow Mind
+            </h1>
+            {status.phase === 'ready' && status.viewerMode !== 'live' && (
+              <p role="status" className="popup-status">
+                {masterPaused
+                  ? 'Paused'
+                  : audioState === 'active' || visionState === 'active'
+                    ? 'Capture active'
+                    : 'Connected'}
+              </p>
+            )}
+          </div>
+          <div className="actions">
+            {connectedLayout && (
+              <button
+                className="icon v617-share-action"
+                type="button"
+                ref={shareButton}
+                aria-label="Share session"
+                title="Share session"
+                onClick={() => setShareOpen(true)}
+              >
+                <SessionIcon name="share" />
+              </button>
+            )}
+            {status.phase === 'ready' && (
+              <button
+                className="icon"
+                type="button"
+                ref={shortcutsButton}
+                aria-label="Keyboard shortcuts"
+                title="Keyboard shortcuts"
+                aria-expanded={shortcutsOpen}
+                aria-controls="popup-shortcuts"
+                onClick={() => setShortcutsOpen((open) => !open)}
+              >
+                <svg
+                  aria-hidden="true"
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.6"
+                >
+                  <rect x="3" y="6" width="18" height="12" rx="2" />
+                  <path d="M6 10h2m2 0h2m2 0h2m2 0h1M7 14h10" />
+                </svg>
+              </button>
+            )}
+            {status.phase === 'ready' &&
+              (status.viewerMode ||
+                screen === 'actions' ||
+                connectedProfile ||
+                library?.profiles.length) && (
+                <button
+                  className="icon"
+                  ref={sessionActionsButton}
+                  aria-label={screen === 'actions' ? 'Back to session' : 'Session actions'}
+                  title={screen === 'actions' ? 'Back to session' : 'Session actions'}
+                  onClick={() => {
+                    setConsent(undefined);
+                    setContextActionsOpen(false);
+                    setScreen(screen === 'actions' ? 'session' : 'actions');
+                  }}
+                >
+                  <span aria-hidden="true">⋯</span>
+                </button>
+              )}
             <button
-              className="icon v617-share-action"
-              type="button"
-              ref={shareButton}
-              aria-label="Share session"
-              title="Share session"
-              onClick={() => setShareOpen(true)}
-            >
-              <SessionIcon name="share" />
-            </button>
-          )}
-          {status.phase === 'ready' && (
-            <button
+              ref={settingsButton}
               className="icon"
-              type="button"
-              ref={shortcutsButton}
-              aria-label="Keyboard shortcuts"
-              title="Keyboard shortcuts"
-              aria-expanded={shortcutsOpen}
-              aria-controls="popup-shortcuts"
-              onClick={() => setShortcutsOpen((open) => !open)}
+              aria-label="Settings"
+              title="Settings"
+              onClick={openSettings}
             >
               <svg
                 aria-hidden="true"
@@ -1031,55 +1071,15 @@ export default function App() {
                 fill="none"
                 stroke="currentColor"
                 strokeWidth="1.6"
+                strokeLinecap="round"
+                strokeLinejoin="round"
               >
-                <rect x="3" y="6" width="18" height="12" rx="2" />
-                <path d="M6 10h2m2 0h2m2 0h2m2 0h1M7 14h10" />
+                <path d="M9.5 3.5h5l.5 2.4 1.5.9 2.4-.8 2.5 4.3-1.9 1.6v1.8l1.9 1.6-2.5 4.3-2.4-.8-1.5.9-.5 2.3h-5L9 19.7l-1.5-.9-2.4.8-2.5-4.3 1.9-1.6v-1.8l-1.9-1.6L5.1 6l2.4.8L9 5.9z" />
+                <circle cx="12" cy="12.8" r="3" />
               </svg>
             </button>
-          )}
-          {status.phase === 'ready' &&
-            (status.viewerMode ||
-              screen === 'actions' ||
-              connectedProfile ||
-              library?.profiles.length) && (
-              <button
-                className="icon"
-                ref={sessionActionsButton}
-                aria-label={screen === 'actions' ? 'Back to session' : 'Session actions'}
-                title={screen === 'actions' ? 'Back to session' : 'Session actions'}
-                onClick={() => {
-                  setConsent(undefined);
-                  setContextActionsOpen(false);
-                  setScreen(screen === 'actions' ? 'session' : 'actions');
-                }}
-              >
-                <span aria-hidden="true">⋯</span>
-              </button>
-            )}
-          <button
-            ref={settingsButton}
-            className="icon"
-            aria-label="Settings"
-            title="Settings"
-            onClick={openSettings}
-          >
-            <svg
-              aria-hidden="true"
-              width="18"
-              height="18"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.6"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M9.5 3.5h5l.5 2.4 1.5.9 2.4-.8 2.5 4.3-1.9 1.6v1.8l1.9 1.6-2.5 4.3-2.4-.8-1.5.9-.5 2.3h-5L9 19.7l-1.5-.9-2.4.8-2.5-4.3 1.9-1.6v-1.8l-1.9-1.6L5.1 6l2.4.8L9 5.9z" />
-              <circle cx="12" cy="12.8" r="3" />
-            </svg>
-          </button>
-        </div>
-      </header>
+          </div>
+        </header>
       )}
       {shortcutsOpen && status.phase === 'ready' && (
         <section id="popup-shortcuts" className="shortcut-panel stack" aria-label="Quick commands">
@@ -1611,7 +1611,9 @@ export default function App() {
               onGenerate={() => askRequest({ type: 'generate', authorizedUse: true })}
               onOverlay={() => {}}
               onCompanion={() =>
-                void chrome.tabs.create({ url: LIVE_VIEWER_URL }).catch(() => setError('Could not open Web Companion.'))
+                void chrome.tabs
+                  .create({ url: LIVE_VIEWER_URL })
+                  .catch(() => setError('Could not open Web Companion.'))
               }
               onOptions={() => setScreen('actions')}
               optionsButton={sessionActionsButton}

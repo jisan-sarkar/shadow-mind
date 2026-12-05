@@ -163,10 +163,13 @@ export function ConnectedHeader({
   const localTrigger = useRef<HTMLButtonElement>(null);
   const trigger = moreButton ?? localTrigger;
   const menuId = useId();
-  const close = useCallback((restoreFocus = false) => {
-    setOpen(false);
-    if (restoreFocus) trigger.current?.focus({ preventScroll: true });
-  }, [trigger]);
+  const close = useCallback(
+    (restoreFocus = false) => {
+      setOpen(false);
+      if (restoreFocus) trigger.current?.focus({ preventScroll: true });
+    },
+    [trigger],
+  );
   return (
     <header className="pre-header b04-header">
       <div className="pre-brand">
@@ -195,7 +198,13 @@ export function ConnectedHeader({
         >
           <SessionIcon name="share" />
         </button>
-        <button className="icon" type="button" aria-label="Settings" title="Settings" onClick={onSettings}>
+        <button
+          className="icon"
+          type="button"
+          aria-label="Settings"
+          title="Settings"
+          onClick={onSettings}
+        >
           <SessionIcon name="settings" />
         </button>
         <button
@@ -220,7 +229,11 @@ export function ConnectedHeader({
         trigger={trigger}
         actions={[
           { label: 'Session history', icon: <SessionIcon name="history" />, action: onHistory },
-          { label: 'Quick commands', icon: <ConnectedIcon name="keyboard" />, action: onQuickCommands },
+          {
+            label: 'Quick commands',
+            icon: <ConnectedIcon name="keyboard" />,
+            action: onQuickCommands,
+          },
           { label: 'Troubleshooting', icon: <SessionIcon name="wrench" />, action: onSupport },
           { label: 'About & Help', icon: <SessionIcon name="help" />, action: onAbout },
         ]}
@@ -243,7 +256,15 @@ export function CaptureTile({
   onToggle: () => void;
 }) {
   const label = input === 'audio' ? 'Audio' : 'Video';
-  const value = paused ? 'Paused' : state === 'active' ? 'On' : state === 'off' ? 'Off' : state === 'authorization' ? 'Authorize' : state;
+  const value = paused
+    ? 'Paused'
+    : state === 'active'
+      ? 'On'
+      : state === 'off'
+        ? 'Off'
+        : state === 'authorization'
+          ? 'Authorize'
+          : state;
   return (
     <button
       type="button"
@@ -253,7 +274,9 @@ export function CaptureTile({
       title={label + ': ' + (paused ? 'paused' : state === 'active' ? 'turn off' : 'turn on')}
       onClick={onToggle}
     >
-      <span className="b04-caption"><ConnectedIcon name={input} /> {label}</span>
+      <span className="b04-caption">
+        <ConnectedIcon name={input} /> {label}
+      </span>
       <span className="b04-small">{value}</span>
     </button>
   );
@@ -367,10 +390,18 @@ export function ConnectedMode({
             onClose={close}
             trigger={trigger}
             actions={[
-              { label: 'Popup', detail: 'Read answers here', icon: <SessionIcon name="overlay" />, current: true, action: () => {} },
+              {
+                label: 'Popup',
+                detail: 'Read answers here',
+                icon: <SessionIcon name="overlay" />,
+                current: true,
+                action: () => {},
+              },
               {
                 label: overlayVisible ? 'Hide overlay' : 'In-Tab Overlay',
-                detail: overlayDisabled ? 'Unavailable for this session' : 'Read within the approved tab',
+                detail: overlayDisabled
+                  ? 'Unavailable for this session'
+                  : 'Read within the approved tab',
                 icon: <SessionIcon name="overlay" />,
                 action: onOverlay,
                 disabled: overlayDisabled,
@@ -421,12 +452,21 @@ export function ConnectedMode({
           >
             Generate
           </button>
-          <div className="b04-question-full" id={questionId} hidden={!expanded || !question} dir="auto">
+          <div
+            className="b04-question-full"
+            id={questionId}
+            hidden={!expanded || !question}
+            dir="auto"
+          >
             {question}
           </div>
         </div>
       )}
-      {notice && <p role="status" className="notice">{notice}</p>}
+      {notice && (
+        <p role="status" className="notice">
+          {notice}
+        </p>
+      )}
     </>
   );
 }
@@ -438,7 +478,9 @@ export function ConnectedFooter({ profile, onEnd }: { profile: string; onEnd: ()
         <ConnectedIcon name={profile === 'General assistance' ? 'spark' : 'folder'} />
         <span dir="auto">{profile}</span>
       </span>
-      <button type="button" className="quiet" onClick={onEnd}>End session</button>
+      <button type="button" className="quiet" onClick={onEnd}>
+        End session
+      </button>
     </footer>
   );
 }
@@ -460,23 +502,32 @@ export function ManualCaptureStrip({
   disabled: boolean;
   onToggle: () => void;
 }) {
-  const label = source === 'tab_audio'
-    ? 'Tab audio'
-    : source === 'captions'
-      ? 'Visible captions'
-      : source === 'selection'
-        ? 'Selected text'
-        : source === 'frame'
-          ? 'One tab frame'
-          : 'Choose an input source';
+  const label =
+    source === 'tab_audio'
+      ? 'Tab audio'
+      : source === 'captions'
+        ? 'Visible captions'
+        : source === 'selection'
+          ? 'Selected text'
+          : source === 'frame'
+            ? 'One tab frame'
+            : 'Choose an input source';
   const continuous = source === 'tab_audio' || source === 'captions';
   return (
     <div className="b04-manual">
       <div className="b04-manual-row">
-        <ConnectedIcon name={source === 'tab_audio' ? 'audio' : source === 'captions' ? 'text' : 'screenshot'} />
+        <ConnectedIcon
+          name={source === 'tab_audio' ? 'audio' : source === 'captions' ? 'text' : 'screenshot'}
+        />
         <strong>{label}</strong>
         <small className={active && continuous ? 'good' : 'muted'}>
-          {paused ? 'Paused' : active && continuous ? 'Capturing' : source && !continuous ? 'One-time input' : 'Off'}
+          {paused
+            ? 'Paused'
+            : active && continuous
+              ? 'Capturing'
+              : source && !continuous
+                ? 'One-time input'
+                : 'Off'}
         </small>
         {continuous && <small className="muted">{time}</small>}
         <button
@@ -494,7 +545,9 @@ export function ManualCaptureStrip({
         <div
           className="b04-activity-meter"
           role="img"
-          aria-label={levels.some((level) => level > 0) ? 'Audio detected' : 'No tab audio detected'}
+          aria-label={
+            levels.some((level) => level > 0) ? 'Audio detected' : 'No tab audio detected'
+          }
         >
           {levels.map((level, index) => (
             <i key={index} style={{ height: Math.min(20, 3 + 28 * level) + 'px' }} />

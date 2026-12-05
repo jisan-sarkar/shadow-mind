@@ -36,7 +36,23 @@ const results = [];
 const failures = [];
 const pageErrors = [];
 const question = 'How would you explain the trade-offs of a distributed cache?';
-const states = ['off', 'audio', 'video', 'both', 'paused', 'on-demand', 'detected', 'expanded', 'view', 'menu', 'manual-audio', 'manual-captions', 'manual-selection', 'manual-frame', 'manual-paused'];
+const states = [
+  'off',
+  'audio',
+  'video',
+  'both',
+  'paused',
+  'on-demand',
+  'detected',
+  'expanded',
+  'view',
+  'menu',
+  'manual-audio',
+  'manual-captions',
+  'manual-selection',
+  'manual-frame',
+  'manual-paused',
+];
 const regions = [
   ['.batch04-header', '.b04-header'],
   ['.batch04-capture', '.capture-grid'],
@@ -87,7 +103,10 @@ try {
     .poll(
       async () => {
         if (vite.exitCode !== null) throw new Error('UI fixture server exited');
-        return globalThis.fetch(fixture).then((response) => response.ok).catch(() => false);
+        return globalThis
+          .fetch(fixture)
+          .then((response) => response.ok)
+          .catch(() => false);
       },
       { timeout: 20_000 },
     )
@@ -119,35 +138,64 @@ try {
       await actual.evaluate((width) => {
         globalThis.document.body.style.width = width + 'px';
       }, width);
-      const fixtureState = state === 'expanded' ? 'detected' : ['view', 'menu'].includes(state) ? 'off' : state;
+      const fixtureState =
+        state === 'expanded' ? 'detected' : ['view', 'menu'].includes(state) ? 'off' : state;
       await control.getByRole('button', { name: fixtureState, exact: true }).click();
-      await original.evaluate(({ state, question, width }) => {
-        globalThis.previewPopupState(
-          state === 'manual-paused' ? 'manual-paused' : state.startsWith('manual-') ? 'manual' : state === 'paused' ? 'paused' : 'connected',
-        );
-        if (state.startsWith('manual-')) {
-          globalThis.eval('source=' + JSON.stringify(state === 'manual-paused' ? 'audio' : state.slice(7)));
-          globalThis.elapsedCapture = () => '00:00';
-        }
-        globalThis.eval(
-          'audioOn=' + ['audio', 'both'].includes(state) +
-          ';videoOn=' + ['video', 'both'].includes(state) +
-          ';paused=' + (state === 'paused' || state === 'manual-paused') +
-          ';answerMode=' + JSON.stringify(['on-demand', 'detected', 'expanded'].includes(state) ? 'on-demand' : 'automatic') +
-          ';detected=' + JSON.stringify(['detected', 'expanded'].includes(state) ? question : '') +
-          ";profileChoice='general';batch04QuestionOpen=false",
-        );
-        globalThis.renderPopup();
-        globalThis.document.querySelector('.popup-frame').style.width = width + 'px';
-      }, { state, question, width });
+      await original.evaluate(
+        ({ state, question, width }) => {
+          globalThis.previewPopupState(
+            state === 'manual-paused'
+              ? 'manual-paused'
+              : state.startsWith('manual-')
+                ? 'manual'
+                : state === 'paused'
+                  ? 'paused'
+                  : 'connected',
+          );
+          if (state.startsWith('manual-')) {
+            globalThis.eval(
+              'source=' + JSON.stringify(state === 'manual-paused' ? 'audio' : state.slice(7)),
+            );
+            globalThis.elapsedCapture = () => '00:00';
+          }
+          globalThis.eval(
+            'audioOn=' +
+              ['audio', 'both'].includes(state) +
+              ';videoOn=' +
+              ['video', 'both'].includes(state) +
+              ';paused=' +
+              (state === 'paused' || state === 'manual-paused') +
+              ';answerMode=' +
+              JSON.stringify(
+                ['on-demand', 'detected', 'expanded'].includes(state) ? 'on-demand' : 'automatic',
+              ) +
+              ';detected=' +
+              JSON.stringify(['detected', 'expanded'].includes(state) ? question : '') +
+              ";profileChoice='general';batch04QuestionOpen=false",
+          );
+          globalThis.renderPopup();
+          globalThis.document.querySelector('.popup-frame').style.width = width + 'px';
+        },
+        { state, question, width },
+      );
       if (state === 'expanded') {
         await popup.locator('.b04-question-toggle').click();
         await original.evaluate(() => globalThis.batch04QuestionToggle());
       } else if (state === 'view' || state === 'menu') {
-        await popup.getByRole('button', { name: state === 'view' ? 'Answer view' : 'More actions', exact: true }).click();
-        await original.evaluate((state) => globalThis.batch04Toggle(state === 'view' ? 'View' : 'Menu'), state);
+        await popup
+          .getByRole('button', {
+            name: state === 'view' ? 'Answer view' : 'More actions',
+            exact: true,
+          })
+          .click();
+        await original.evaluate(
+          (state) => globalThis.batch04Toggle(state === 'view' ? 'View' : 'Menu'),
+          state,
+        );
       }
-      await control.evaluate((element) => { element.hidden = true; });
+      await control.evaluate((element) => {
+        element.hidden = true;
+      });
       for (const page of [original, actual]) {
         await page.mouse.move(viewport.width - 1, viewport.height - 1);
         await page.evaluate(() => {
@@ -270,7 +318,9 @@ try {
   await popup.getByRole('button', { name: 'Video · Off' }).click();
   await expect(actual.locator('output')).toHaveText('Video authorization');
   await popup.getByRole('button', { name: 'Analyze screenshot' }).click();
-  await expect(popup.getByText('Everyone has consented and this session permits AI assistance.')).toBeVisible();
+  await expect(
+    popup.getByText('Everyone has consented and this session permits AI assistance.'),
+  ).toBeVisible();
   await expect(actual.locator('output')).toHaveText('Video authorization');
   await control.getByRole('button', { name: 'paused', exact: true }).click();
   await expect(popup.getByRole('button', { name: 'Audio · Paused' })).toBeDisabled();
@@ -292,10 +342,11 @@ try {
   assert.deepEqual(pageErrors, []);
   assert.equal(failures.length, 0, failures.join('\n'));
 } finally {
-  if (shots) await writeFile(
-    resolve(shots, 'v617-connected-measurements.json'),
-    JSON.stringify({ results, failures, pageErrors }, null, 2),
-  );
+  if (shots)
+    await writeFile(
+      resolve(shots, 'v617-connected-measurements.json'),
+      JSON.stringify({ results, failures, pageErrors }, null, 2),
+    );
   await browser?.close();
   vite.kill();
 }
