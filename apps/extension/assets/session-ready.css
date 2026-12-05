@@ -4,6 +4,41 @@
   padding: 0;
   scrollbar-gutter: auto;
   max-height: 598px;
+  display: block;
+  overflow: auto;
+  background: var(--bg);
+}
+
+.popup.v617-session *:not(.v617-qr) {
+  scrollbar-width: auto;
+}
+
+.popup.v617-session .pre-header {
+  height: 56px;
+  min-height: 56px;
+  flex-wrap: nowrap;
+  margin: 0;
+}
+
+.v617-session .pre-header-actions .icon {
+  width: 32px;
+  min-width: 32px;
+}
+
+.v617-session-header {
+  display: block;
+}
+
+.v617-connection-value {
+  color: var(--muted);
+}
+
+.v617-session-content button svg {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .v617-session-content {
@@ -155,8 +190,8 @@
 
 .v617-copy-button svg {
   flex: none;
-  width: 15px;
-  height: 15px;
+  width: 18px;
+  height: 18px;
 }
 
 .v617-full-link summary {
@@ -167,13 +202,21 @@
   line-height: 24px;
 }
 
-.v617-full-link input {
-  width: 100%;
+.v617-url {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   min-width: 0;
   margin-top: 4px;
+}
+
+.v617-full-link input {
+  min-width: 0;
+  flex: 1;
+  width: 0;
   font-size: 12px;
   height: 38px;
-  min-height: 38px;
+  min-height: 40px;
 }
 
 .v617-copy-status {
@@ -300,8 +343,8 @@ button.v617-share-action {
     font-size: 13px;
   }
   .popup.v617-session .pre-header .icon {
-    width: 30px;
-    min-width: 30px;
+    width: 32px;
+    min-width: 32px;
   }
 }
 
@@ -318,6 +361,10 @@ button.v617-share-action {
   .v617-launch-actions button {
     font-size: 13px;
     padding: 8px;
+  }
+  .v617-launch-actions .v617-continue {
+    font-size: 13px;
+    padding: 4px 8px;
   }
   .v617-qr-row {
     gap: 9px;
@@ -339,5 +386,102 @@ button.v617-share-action {
   }
   .v617-share-dialog {
     padding: 14px;
+  }
+}
+
+.v617-share-dialog .icon {
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
+  min-height: 36px;
+}
+
+.v617-share-dialog .v617-join-copy small {
+  line-height: 1.5;
+}
+
+.v617-share-dialog .v617-copy-button svg {
+  width: 15px;
+  height: 15px;
+}
+
+.v617-reconnect-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.v617-reconnect-note svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+}
+
+.v617-reconnect-note strong {
+  display: block;
+  margin-bottom: 3px;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.v617-end-dialog {
+  width: min(440px, calc(100vw - 36px));
+  max-height: calc(100dvh - 36px);
+  overflow: auto;
+  padding: 24px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--panel);
+  color: var(--ink);
+}
+
+.v617-end-dialog::backdrop {
+  background: #0009;
+}
+
+.v617-end-dialog h2 {
+  font-size: 18px;
+  font-weight: 650;
+  line-height: 1.35;
+}
+
+.v617-end-dialog p {
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.v617-end-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+button.v617-destructive.primary {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: var(--on-accent);
+}
+
+button.v617-destructive.primary:hover:not(:disabled) {
+  background: #fca5a5;
+  border-color: #fca5a5;
+}
+
+button.v617-destructive.primary:active:not(:disabled) {
+  background: #ef6666;
+  border-color: #ef6666;
+}
+
+@media (max-width: 460px) {
+  .v617-end-dialog {
+    padding: 16px;
   }
 }

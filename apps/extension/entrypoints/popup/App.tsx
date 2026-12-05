@@ -6,6 +6,8 @@ import { BeforeConnection } from '../../components/BeforeConnection';
 import {
   SessionCreating,
   SessionCreationFailed,
+  SessionDisconnected,
+  SessionEndDialog,
   SessionHeader,
   SessionIcon,
   SessionReady,
@@ -91,6 +93,7 @@ export default function App() {
     status.phase === 'ready' && feed?.session === status.session ? (feed?.live ?? null) : null;
   const [screen, setScreen] = useState<'session' | 'actions' | 'ready'>('session');
   const [shareOpen, setShareOpen] = useState(false);
+  const [endConfirmOpen, setEndConfirmOpen] = useState(false);
   const shareButton = useRef<HTMLButtonElement>(null);
   const [consent, setConsent] = useState<{
     meeting: MeetingDocument;
@@ -484,6 +487,7 @@ export default function App() {
       setAcknowledged(false);
       setScreen('session');
       setShareOpen(false);
+      setEndConfirmOpen(false);
       setProfile('');
       setAskOpen(false);
       setShortcutsOpen(false);
@@ -736,7 +740,14 @@ export default function App() {
   const openSessionHistory = () =>
     void openHistory().catch(() => setError('Could not open session history.'));
   const createPending = status.phase === 'connecting' || (status.phase === 'idle' && starting);
+  // The current session manager invalidates a lost connection; it cannot
+  // restore the former session. Never claim that reconnect will reuse it.
+  const disconnected =
+    status.phase === 'idle' &&
+    status.outcome === 'failed' &&
+    status.notice.startsWith('Connection lost.');
   const createFailed =
+    !disconnected &&
     status.phase === 'idle' &&
     !starting &&
     status.outcome === 'failed' &&
@@ -746,14 +757,22 @@ export default function App() {
     status.phase === 'ready' && status.viewerMode === 'live' && screen === 'ready' && !consent;
   // The legacy pairing path remains available until independent sessions are integrated.
   // Session Ready is available for an actually connected session; sharing is gated.
-  if (createPending || createFailed || readyLauncher) {
+  if (createPending || createFailed || readyLauncher || disconnected) {
     const captureStatus = masterPaused
       ? 'Capture suspended'
       : `Audio ${audioState === 'active' ? 'on' : 'off'} · Video ${visionState === 'active' ? 'on' : 'off'}`;
     return (
       <main className="popup pre-session v617-session">
         <SessionHeader
-          state={createPending ? 'Creating…' : createFailed ? 'Failed' : 'Session active'}
+          state={
+            createPending
+              ? 'Creating…'
+              : disconnected
+                ? 'Disconnected'
+                : createFailed
+                  ? 'Failed'
+                  : 'Session active'
+          }
           details={[
             [
               'Server',
@@ -763,7 +782,10 @@ export default function App() {
                   ? 'Checking…'
                   : 'Unavailable',
             ],
-            ['Session', createPending ? 'Creating' : createFailed ? 'Not created' : 'Active'],
+            [
+              'Session',
+              createPending ? 'Creating' : disconnected || createFailed ? 'Not active' : 'Active',
+            ],
             ['Extension', readyLauncher ? 'Connected' : 'Not connected'],
             ['Continuous capture', readyLauncher ? captureStatus : 'Off'],
           ]}
@@ -773,6 +795,26 @@ export default function App() {
         />
         {createPending ? (
           <SessionCreating onCancel={() => act('end')} />
+        ) : disconnected ? (
+          <SessionDisconnected
+            busy={
+              busy ||
+              serverStatus !== 'reachable' ||
+              providerConfiguration !== 'configured' ||
+              !catalogReady ||
+              !profilePreferenceReady ||
+              Boolean(catalogError)
+            }
+            onCreate={() => {
+              const requested = profileChoice === undefined ? library?.defaultId : profileChoice;
+              const profileId =
+                requested && library?.profiles.some(({ id }) => id === requested)
+                  ? requested
+                  : null;
+              void run({ type: 'connect', profileId });
+            }}
+            onSupport={openSupport}
+          />
         ) : createFailed ? (
           <SessionCreationFailed
             busy={busy}
@@ -800,7 +842,16 @@ export default function App() {
               void run({ type: 'open-companion' });
             }}
             onContinue={() => setScreen('session')}
-            onEnd={() => act('end')}
+            onEnd={() => setEndConfirmOpen(true)}
+          />
+        )}
+        {readyLauncher && endConfirmOpen && (
+          <SessionEndDialog
+            onCancel={() => setEndConfirmOpen(false)}
+            onConfirm={() => {
+              setEndConfirmOpen(false);
+              act('end');
+            }}
           />
         )}
         {readyLauncher && error && (

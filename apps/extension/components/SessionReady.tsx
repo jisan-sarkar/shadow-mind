@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 
 const paths = {
   overlay: 'M3 4h18v16H3zM12 10h9v10',
+  shield: 'M12 3l8 3v6c0 5-8 9-8 9s-8-4-8-9V6z',
   monitor: 'M3 4h18v13H3zM12 17v4M8 21h8',
   arrow: 'M5 12h14m-7-7 7 7-7 7',
   external: 'M14 4h6v6m0-6-9 9M18 13v6H5V6h6',
@@ -43,8 +44,10 @@ export function SessionHeader({
   onSettings,
   onHistory,
   onSupport,
+  connectionNote = 'Connection status reflects the current extension session.',
 }: {
-  state: 'Creating…' | 'Session active' | 'Failed';
+  state: 'Creating…' | 'Session active' | 'Failed' | 'Disconnected' | 'Reconnecting…';
+  connectionNote?: string;
   details: readonly (readonly [string, string])[];
   onSettings: () => void;
   onHistory: () => void;
@@ -76,10 +79,17 @@ export function SessionHeader({
     };
   }, [panel]);
   return (
-    <div ref={root}>
+    <div ref={root} className="v617-session-header">
       <header className="pre-header">
         <div className="pre-brand">
-          <img src="/logo.svg" width="26" height="26" alt="" />
+          <svg className="pre-brand-mark" viewBox="0 0 64 64" aria-hidden="true">
+            <rect width="64" height="64" rx="18" fill="#f1f1f2" />
+            <path
+              d="M32 12 52 32 32 52 12 32Z M32 22 22 32 32 42 42 32Z"
+              fill="#242425"
+              fillRule="evenodd"
+            />
+          </svg>
           <strong>Shadow Mind</strong>
         </div>
         <div className="pre-header-actions">
@@ -87,7 +97,13 @@ export function SessionHeader({
             type="button"
             className={
               'pre-status ' +
-              (state === 'Session active' ? 'good' : state === 'Failed' ? 'bad' : 'pending')
+              (state === 'Session active'
+                ? 'good'
+                : state === 'Failed'
+                  ? 'bad'
+                  : state === 'Disconnected'
+                    ? 'warn'
+                    : 'pending')
             }
             ref={statusButton}
             aria-label={state + '. View connection details'}
@@ -95,15 +111,23 @@ export function SessionHeader({
             aria-expanded={panel === 'details'}
             onClick={() => setPanel(panel === 'details' ? null : 'details')}
           >
-            <i aria-hidden="true" /> {state}
+            <i aria-hidden="true" />
+            {state}
           </button>
-          <button type="button" className="icon" aria-label="Settings" onClick={onSettings}>
+          <button
+            type="button"
+            className="icon"
+            title="Settings"
+            aria-label="Settings"
+            onClick={onSettings}
+          >
             <SessionIcon name="settings" />
           </button>
           <button
             type="button"
             className="icon"
             aria-label="More actions"
+            title="More actions"
             ref={menuButton}
             aria-expanded={panel === 'menu'}
             aria-controls={id + '-menu'}
@@ -117,9 +141,10 @@ export function SessionHeader({
         {details.map(([label, value]) => (
           <div key={label}>
             <span>{label}</span>
-            <span>{value}</span>
+            <span className="v617-connection-value">{value}</span>
           </div>
         ))}
+        <small className="pre-readiness-note">{connectionNote}</small>
       </div>
       <nav
         id={id + '-menu'}
@@ -194,11 +219,12 @@ export function SessionShare({
   return (
     <section className="v617-share" aria-label="Session invitation">
       <div className="v617-share-head">
-        <h3>{heading}</h3>
+        {heading === 'Invite link' ? <strong>{heading}</strong> : <h3>{heading}</h3>}
         <button
           type="button"
           className="icon"
           aria-label={qrOpen ? 'Hide QR code' : 'Show QR code'}
+          title={qrOpen ? 'Hide QR code' : 'Show QR code'}
           aria-controls={id}
           aria-expanded={qrOpen}
           disabled={!invitation}
@@ -219,7 +245,7 @@ export function SessionShare({
           )}
         </div>
         <div className="v617-join-copy">
-          {qrOpen && <strong>Scan to join</strong>}
+          {qrOpen && invitation && <strong>Scan to join</strong>}
           <small>
             {invitation
               ? 'Anyone with the link can join until the session ends.'
@@ -237,14 +263,17 @@ export function SessionShare({
       </div>
       <details className="v617-full-link" ref={details}>
         <summary>Show full link</summary>
-        <input
-          ref={input}
-          aria-label="Session invitation URL"
-          readOnly
-          value={invitation?.url ?? ''}
-          placeholder="Invitation unavailable"
-          onClick={(event) => event.currentTarget.select()}
-        />
+        <div className="v617-url">
+          <input
+            ref={input}
+            aria-label="Session invitation URL"
+            readOnly
+            value={invitation?.url ?? ''}
+            title={invitation?.url}
+            placeholder="Invitation unavailable"
+            onClick={(event) => event.currentTarget.select()}
+          />
+        </div>
       </details>
       <span className="v617-copy-status" role="status">
         {notice}
@@ -294,12 +323,7 @@ export function SessionReady({
         </div>
         <SessionShare invitation={invitation} />
       </section>
-      <footer className="v617-session-footer">
-        <span>{captureStatus}</span>
-        <button className="quiet" type="button" onClick={onEnd}>
-          End session
-        </button>
-      </footer>
+      <SessionFooter captureStatus={captureStatus} onEnd={onEnd} />
     </>
   );
 }
@@ -338,21 +362,38 @@ export function SessionShareDialog({
   );
 }
 
-export function SessionCreating({ onCancel }: { onCancel: () => void }) {
+export function SessionCreating({
+  onCancel,
+  reconnecting = false,
+  onEnd,
+}: {
+  onCancel: () => void;
+  reconnecting?: boolean;
+  onEnd?: () => void;
+}) {
   return (
-    <section className="v617-session-content">
-      <div className="v617-session-loading" role="status">
-        <span className="pre-spinner" aria-hidden="true" />
-        <h2>Creating session…</h2>
-        <p>Establishing a secure session with your server.</p>
-      </div>
-      <div className="pre-progress" aria-hidden="true" />
-      <div className="pre-actions">
-        <button className="quiet pre-secondary" type="button" onClick={onCancel}>
-          Cancel
-        </button>
-      </div>
-    </section>
+    <>
+      <section className="v617-session-content">
+        <div className="v617-session-loading" role="status">
+          <span className="pre-spinner" aria-hidden="true" />
+          <h2>{reconnecting ? 'Reconnecting session…' : 'Creating session…'}</h2>
+          <p>
+            {reconnecting
+              ? 'Restoring the connection to your existing session.'
+              : 'Establishing a secure session with your server.'}
+          </p>
+        </div>
+        <div className="pre-progress" aria-hidden="true" />
+        <div className="pre-actions">
+          <button className="quiet pre-secondary" type="button" onClick={onCancel}>
+            Cancel
+          </button>
+        </div>
+      </section>
+      {reconnecting && onEnd && (
+        <SessionFooter captureStatus="Capture suspended" onEnd={onEnd} />
+      )}
+    </>
   );
 }
 
@@ -390,5 +431,120 @@ export function SessionCreationFailed({
         </button>
       </div>
     </section>
+  );
+}
+
+function SessionFooter({
+  captureStatus,
+  onEnd,
+}: {
+  captureStatus: string;
+  onEnd: () => void;
+}) {
+  return (
+    <footer className="v617-session-footer">
+      <span>{captureStatus}</span>
+      <button className="quiet" type="button" onClick={onEnd}>
+        End session
+      </button>
+    </footer>
+  );
+}
+
+// The current transport can end an invalidated session but cannot restore it.
+// Only an existing-session transport or the isolated UI fixture supplies onReconnect.
+export function SessionDisconnected({
+  onReconnect,
+  onCreate,
+  onSupport,
+  onEnd,
+  busy,
+}: {
+  onReconnect?: () => void;
+  onCreate?: () => void;
+  onSupport: () => void;
+  onEnd?: () => void;
+  busy: boolean;
+}) {
+  return (
+    <>
+      <section className="v617-session-content">
+        <div className="pre-heading">
+          <h2>Session disconnected</h2>
+          <p>
+            {onReconnect
+              ? 'The connection to your session was interrupted. Reconnect to continue.'
+              : 'The previous session is no longer connected. Create a new session to continue.'}
+          </p>
+        </div>
+        <div className="v617-reconnect-note">
+          <SessionIcon name="shield" />
+          <div>
+            <strong>Authorization required after reconnect</strong>
+            Capture will not restart automatically.
+          </div>
+        </div>
+        <div className="pre-actions">
+          <button
+            className="primary"
+            type="button"
+            disabled={busy || (!onReconnect && !onCreate)}
+            onClick={onReconnect ?? onCreate}
+          >
+            <SessionIcon name="refresh" /> {onReconnect ? 'Reconnect session' : 'Create session'}
+          </button>
+          <button className="quiet pre-secondary" type="button" onClick={onSupport}>
+            Troubleshooting <SessionIcon name="wrench" />
+          </button>
+        </div>
+      </section>
+      {onEnd && <SessionFooter captureStatus="Capture suspended" onEnd={onEnd} />}
+    </>
+  );
+}
+
+export function SessionEndDialog({
+  onCancel,
+  onConfirm,
+}: {
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const id = useId();
+  const descriptionId = useId();
+  useEffect(() => {
+    const dialog = ref.current;
+    if (dialog && !dialog.open) dialog.showModal();
+    return () => {
+      if (dialog?.open) dialog.close();
+    };
+  }, []);
+  return (
+    <dialog
+      className="v617-end-dialog"
+      ref={ref}
+      aria-labelledby={id}
+      aria-describedby={descriptionId}
+      onCancel={(event) => {
+        event.preventDefault();
+        onCancel();
+      }}
+    >
+      <h2 id={id}>End session for everyone?</h2>
+      <p id={descriptionId}>
+        Capture will stop, all connected viewers will disconnect, and the invitation will expire.
+        Temporary session content will be cleared. Saved preferences and retained history are
+        unchanged.
+      </p>
+      <div className="v617-end-actions">
+        <button type="button" autoFocus onClick={onCancel}>
+          Cancel
+        </button>
+        <button className="primary v617-destructive" type="button" onClick={onConfirm}>
+          End session
+        </button>
+      </div>
+    </dialog>
   );
 }
