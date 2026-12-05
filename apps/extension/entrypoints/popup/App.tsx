@@ -720,7 +720,14 @@ export default function App() {
         <SessionHeader
           state={createPending ? 'Creating…' : createFailed ? 'Failed' : 'Session active'}
           details={[
-            ['Server', serverStatus === 'reachable' ? 'Available' : serverStatus === 'checking' ? 'Checking…' : 'Unavailable'],
+            [
+              'Server',
+              serverStatus === 'reachable'
+                ? 'Available'
+                : serverStatus === 'checking'
+                  ? 'Checking…'
+                  : 'Unavailable',
+            ],
             ['Session', createPending ? 'Creating' : createFailed ? 'Not created' : 'Active'],
             ['Extension', readyLauncher ? 'Connected' : 'Not connected'],
             ['Continuous capture', readyLauncher ? captureStatus : 'Off'],
@@ -739,7 +746,8 @@ export default function App() {
               if (busy) return;
               void run({
                 type: 'connect',
-                profileId: profileChoice === undefined ? library?.defaultId ?? null : profileChoice,
+                profileId:
+                  profileChoice === undefined ? (library?.defaultId ?? null) : profileChoice,
               });
             }}
             onSupport={openSupport}
