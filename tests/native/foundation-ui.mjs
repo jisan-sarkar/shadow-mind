@@ -1,29 +1,44 @@
 import assert from 'node:assert/strict';
 import { log } from 'node:console';
+import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import process from 'node:process';
 import { chromium } from '@playwright/test';
 
-// Test actual CSS imports (not a second candidate implementation) against the frozen
-// V6.17 generic-control excerpt. Neutral fixture layout is identical on both sides.
+// The complete style element from the approved HTML is stored byte-for-byte in a
+// test-only .txt fixture. The actual popup and Settings CSS comes from WXT's
+// generated HTML entrypoints, not from a reconstructed source import order.
 const read = (path) => readFile(resolve(path), 'utf8');
-const stripImports = (css) => css.replace(/^@import\s+[^;]+;\s*/gm, '');
-const [reference, tokens, foundation, popup, settings, ask, ai, readiness, session] =
-  await Promise.all([
-    read('tests/native/fixtures/v617-foundation-reference.css'),
-    read('packages/shared/ui-tokens.css'),
-    read('apps/extension/assets/foundation.css'),
-    read('apps/extension/assets/styles.css'),
-    read('apps/extension/entrypoints/options/styles.css'),
-    read('packages/ui/src/ask.css'),
-    read('packages/ui/src/ai-configuration.css'),
-    read('apps/extension/assets/before-connection.css'),
-    read('apps/extension/assets/session-ready.css'),
-  ]);
+const output = resolve('apps/extension/.output/chrome-mv3');
+async function bundledStyles(entrypoint) {
+  const html = await readFile(resolve(output, entrypoint + '.html'), 'utf8');
+  const links = [...html.matchAll(/<link\b[^>]*>/gi)]
+    .map(([tag]) => tag)
+    .filter((tag) => /\brel=["']stylesheet["']/.test(tag))
+    .map((tag) => tag.match(/\bhref=["']([^"']+)["']/)?.[1]);
+  assert(links.length && links.every(Boolean), 'Missing bundled CSS: ' + entrypoint);
+  return (
+    await Promise.all(links.map((href) => readFile(resolve(output, href.replace(/^\//, '')), 'utf8')))
+  ).join('\n');
+}
+
+const [reference, popup, settings, overlaySource] = await Promise.all([
+  read('tests/native/fixtures/v617-approved-style.txt'),
+  bundledStyles('popup'),
+  bundledStyles('options'),
+  read('apps/extension/capture/meeting-overlay.ts'),
+]);
+const overlay = overlaySource.match(/style\.textContent = `([\s\S]*?)`;/)?.[1];
+assert(overlay, 'Missing production overlay shadow stylesheet');
+assert.equal(
+  createHash('sha256').update(reference).digest('hex'),
+  '8a16f84721dfc917f9676868f7aa143eb22e966d79e496136078e14c91534c1b',
+  'The approved V6.17 stylesheet changed',
+);
 
 const layout = `
-  body { width: 100% !important; }
+  body { width: 100% !important; margin: 0; background: #141821; }
   #fixture {
     position: static !important; box-shadow: none !important;
     overflow: visible !important; height: auto !important; min-height: 0 !important;
@@ -112,7 +127,7 @@ const browser = await chromium.launch();
 const records = [];
 const mismatches = [];
 try {
-  for (const surface of ['popup', 'settings']) {
+  for (const surface of ['popup', 'settings', 'overlay']) {
     const pages = [];
     for (const isReference of [true, false]) {
       const page = await browser.newPage({
@@ -123,22 +138,30 @@ try {
         reducedMotion: 'reduce',
       });
       pages.push(page);
-      const css = isReference
-        ? reference
-        : surface === 'popup'
-          ? [ask, session, readiness, tokens, foundation, stripImports(popup)].join('\n')
-          : [tokens, foundation, stripImports(settings), ai].join('\n');
+      const css = isReference ? reference : { popup, settings, overlay }[surface];
       const className = isReference
-        ? surface === 'popup'
-          ? 'popup-frame'
-          : 'settings-document'
-        : surface === 'popup'
-          ? 'popup'
-          : 'options-content';
-      await page.setContent(
-        `<!doctype html><html data-theme="dark"><head><style>${css}\n${layout}</style></head>
-         <body><div id="fixture" class="${className}">${markup(isReference ? 'icon-button' : 'icon')}</div></body></html>`,
-      );
+        ? { popup: 'popup-frame', settings: 'settings-document', overlay: 'overlay-window' }[surface]
+        : { popup: 'popup', settings: 'options-content', overlay: '' }[surface];
+      const content = `<section id="fixture" class="${className}">${markup(isReference ? 'icon-button' : 'icon')}</section>`;
+      if (!isReference && surface === 'overlay') {
+        // Test-only open shadow root. Production uses a closed shadow root.
+        await page.setContent(
+          '<!doctype html><html data-theme="dark"><body style="margin:0;background:#141821"><div id="overlay-host"></div></body></html>',
+        );
+        await page.evaluate(
+          ({ css, layout, content }) => {
+            const host = globalThis.document.querySelector('#overlay-host');
+            const root = host.attachShadow({ mode: 'open' });
+            root.innerHTML = '<style>' + css + '\n' + layout + '</style>' + content;
+          },
+          { css, layout, content },
+        );
+      } else {
+        await page.setContent(
+          `<!doctype html><html data-theme="dark"><head><style>${css}\n${layout}</style></head>
+           <body>${content}</body></html>`,
+        );
+      }
       await page.evaluate(() => globalThis.document.fonts.ready.then(() => true));
     }
     for (const width of [420, 320]) {
@@ -147,7 +170,11 @@ try {
       for (const [i, page] of pages.entries()) {
         await page.setViewportSize({ width, height: 700 });
         await page.mouse.move(0, 690);
-        await page.evaluate(() => globalThis.document.activeElement?.blur());
+        await page.evaluate(() => {
+          const root =
+            globalThis.document.querySelector('#overlay-host')?.shadowRoot ?? globalThis.document;
+          root.activeElement?.blur();
+        });
         images.push(
           await page.locator('#fixture').screenshot({
             animations: 'disabled',
@@ -160,13 +187,19 @@ try {
       const pixelMatch = images[0].equals(images[1]);
       if (!pixelMatch) mismatches.push(prefix + ': default screenshot differs');
       for (const id of controls) {
-        const states = interactive.includes(id) ? ['default', 'hover', 'active', 'focus'] : ['default'];
+        const states = interactive.includes(id)
+          ? ['default', 'hover', 'active', 'focus']
+          : ['default'];
         for (const state of states) {
           const values = [];
           for (const page of pages) {
             const control = page.locator('#' + id);
             await page.mouse.move(0, 690);
-            await page.evaluate(() => globalThis.document.activeElement?.blur());
+            await page.evaluate(() => {
+            const root =
+              globalThis.document.querySelector('#overlay-host')?.shadowRoot ?? globalThis.document;
+            root.activeElement?.blur();
+          });
             if (state === 'hover') await control.hover();
             else if (state === 'active') {
               await control.hover();
@@ -198,7 +231,10 @@ try {
   }
   log('V6.17 foundation control-state comparisons:', records.length);
   if (shots)
-    await writeFile(resolve(shots, 'v617-foundation-measurements.json'), JSON.stringify(records, null, 2));
+    await writeFile(
+      resolve(shots, 'v617-foundation-measurements.json'),
+      JSON.stringify(records, null, 2),
+    );
   assert.equal(mismatches.length, 0, mismatches.join('\n'));
   log('V6.17 foundation: shared control cascade and default control-sheet screenshots match.');
 } finally {
