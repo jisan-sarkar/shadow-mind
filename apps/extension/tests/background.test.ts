@@ -127,6 +127,18 @@ it('coalesces End and rejects Create until the previous session is cleared', asy
   await expect(send({ type: 'connect' })).resolves.toMatchObject({ ok: true });
 });
 
+it('ignores a cancelled Create reply after another session starts', async () => {
+  const { send } = await setup();
+  const late = Promise.withResolvers<Reply>();
+  messaging.workerCommand.mockReturnValueOnce(late.promise);
+  const first = send({ type: 'connect' });
+  await vi.waitFor(() => expect(messaging.workerCommand).toHaveBeenCalledWith({ type: 'create' }));
+  await expect(send({ type: 'end' })).resolves.toMatchObject({ ok: true });
+  await expect(send({ type: 'connect' })).resolves.toMatchObject({ ok: true });
+  late.resolve({ ok: true, status: { ...initialStatus(true), phase: 'ready' } });
+  await expect(first).resolves.toMatchObject({ ok: false });
+});
+
 it('rejects a same-URL reload between consent and activation', async () => {
   const { send, executeScript } = await setup();
   await expect(send({ type: 'inspect-meeting' })).resolves.toMatchObject({ ok: true, meeting });

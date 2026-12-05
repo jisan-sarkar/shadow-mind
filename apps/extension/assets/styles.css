@@ -583,3 +583,53 @@ button kbd {
     max-height: none;
   }
 }
+
+/* Session lifecycle screens share a compact, stable layout. */
+.lifecycle-view {
+  padding-block: var(--space-3);
+  gap: var(--space-3);
+}
+.lifecycle-symbol {
+  display: grid;
+  place-items: center;
+  justify-self: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  color: var(--accent);
+  background: var(--soft);
+}
+.lifecycle-symbol[data-kind='failed'] {
+  color: var(--danger);
+}
+.lifecycle-symbol[data-kind='ended'] {
+  color: var(--success);
+}
+.lifecycle-symbol[data-kind='expired'] {
+  color: var(--warning);
+}
+.lifecycle-description {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.loading-symbol::before {
+  content: '';
+  width: 22px;
+  height: 22px;
+  border: 2px solid var(--control-border);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: lifecycle-spin 800ms linear infinite;
+}
+@keyframes lifecycle-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .loading-symbol::before {
+    animation: none;
+  }
+}

@@ -158,6 +158,7 @@ export default function App() {
     updates.onmessage = (message: MessageEvent<SessionStatus>) => {
       update.current++;
       setStatus(message.data);
+      setLoading(false);
       setNow(Date.now());
     };
     void popupCommand({ type: 'status' })
@@ -507,6 +508,27 @@ export default function App() {
   const displayedProviderIssue = error ? providerIssue : status.providerIssue;
   const showProviderSettings =
     !consent && displayedProviderIssue && needsProviderSettings(displayedProviderIssue);
+  const idleNotice = error || status.notice;
+  const setupRequired =
+    configurationNotice === providerIssueMessage['missing-configuration'] ||
+    Boolean(displayedProviderIssue && needsProviderSettings(displayedProviderIssue));
+  const idleKind =
+    error || status.outcome === 'failed'
+      ? 'failed'
+      : status.outcome === 'ended' || status.outcome === 'cleanup-unconfirmed'
+        ? 'ended'
+        : status.outcome === 'expired'
+          ? 'expired'
+          : setupRequired
+            ? 'setup'
+            : 'ready';
+  const idleTitle = {
+    failed: 'Connection failed',
+    ended: 'Session ended',
+    expired: 'Session expired',
+    setup: 'Setup required',
+    ready: 'Ready to assist',
+  }[idleKind];
   return (
     <main className="popup">
       <header>
@@ -594,7 +616,7 @@ export default function App() {
           </button>
         </div>
       </header>
-      {configurationNotice && !active && !(providerIssue || status.providerIssue) && (
+      {status.phase !== 'idle' && configurationNotice && !active && !(providerIssue || status.providerIssue) && (
         <div className="stack configure-ai">
           <p className="notice" role="status">
             {configurationNotice}
@@ -608,23 +630,64 @@ export default function App() {
         {announcement || ''}
       </p>
       {status.phase === 'ending' ? (
-        <section className="stack centered" aria-busy="true">
+        <section className="stack centered lifecycle-view" aria-busy="true">
+          <span className="lifecycle-symbol loading-symbol" aria-hidden="true" />
           <h2 role="status">Ending session…</h2>
+          <p className="lifecycle-description">Stopping capture and clearing the session.</p>
         </section>
       ) : status.phase === 'connecting' || (status.phase === 'idle' && starting) ? (
-        <section className="stack centered">
+        <section className="stack centered lifecycle-view" aria-busy="true">
+          <span className="lifecycle-symbol loading-symbol" aria-hidden="true" />
           <h2 role="status">Connecting…</h2>
+          <p className="lifecycle-description">Establishing a connection to your server.</p>
           <button className="quiet" onClick={() => act('end')}>
             Cancel
           </button>
         </section>
       ) : loading ? (
-        <section className="stack centered" aria-busy="true">
+        <section className="stack centered lifecycle-view" aria-busy="true">
+          <span className="lifecycle-symbol loading-symbol" aria-hidden="true" />
           <h2 role="status">Checking session…</h2>
         </section>
       ) : status.phase === 'idle' ? (
-        <section className="stack centered connect-view">
-          <h2>Ready to connect</h2>
+        <section className="stack centered connect-view lifecycle-view">
+          <span className="lifecycle-symbol" data-kind={idleKind} aria-hidden="true">
+            <svg
+              width="24"
+              height="24"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.7"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              {idleKind === 'failed' ? (
+                <path d="M3 3l18 18M8.5 16.5a5 5 0 0 1 7 0M12 20h.01M3 9a14 14 0 0 1 5-2.5M13 6a14 14 0 0 1 8 3" />
+              ) : idleKind === 'ended' || idleKind === 'expired' ? (
+                <path d="M5 12l4 4L19 6" />
+              ) : idleKind === 'setup' ? (
+                <path d="M15 3a6 6 0 0 0-5.5 8.4L3 18v3h3l2-2v-2h2l3-3A6 6 0 1 0 15 3zM16 8h.01" />
+              ) : (
+                <path d="M12 3v9M6 6a9 9 0 1 0 12 0" />
+              )}
+            </svg>
+          </span>
+          <h2>{idleTitle}</h2>
+          <p
+            className="lifecycle-description"
+            role={error || status.outcome === 'failed' ? 'alert' : 'status'}
+          >
+            {idleNotice ||
+              (setupRequired
+                ? 'Configure your AI provider to use AI assistance.'
+                : 'Start a new AI session.')}
+          </p>
+          {setupRequired && (
+            <button className="primary" type="button" onClick={openSettings}>
+              Open Settings
+            </button>
+          )}
           {library?.profiles.length ? (
             <label className="knowledge-picker">
               Context profile
@@ -638,7 +701,7 @@ export default function App() {
             </label>
           ) : null}
           <button
-            className="primary"
+            className={setupRequired ? undefined : 'primary'}
             disabled={busy}
             onClick={() => {
               if (!library) return act('connect');
@@ -650,6 +713,14 @@ export default function App() {
           >
             Create Session
           </button>
+          {!setupRequired && idleKind === 'failed' && (
+            <button className="quiet" type="button" onClick={openSettings}>
+              Connection settings
+            </button>
+          )}
+          {!setupRequired && configurationNotice && (
+            <p className="lifecycle-description">{configurationNotice}</p>
+          )}
           <div className="popup-footer">
             <small>No active capture</small>
             {openCompanion}
@@ -1036,19 +1107,20 @@ export default function App() {
           Checking AI provider availability…
         </p>
       )}
-      {error ? (
-        <p className="notice" role="alert">
-          {error}
-        </p>
-      ) : (
-        !consent &&
-        status.notice && (
-          <p className="notice" role="status">
-            {status.notice}
+      {status.phase !== 'idle' &&
+        (error ? (
+          <p className="notice" role="alert">
+            {error}
           </p>
-        )
-      )}
-      {showProviderSettings && (
+        ) : (
+          !consent &&
+          status.notice && (
+            <p className="notice" role="status">
+              {status.notice}
+            </p>
+          )
+        ))}
+      {status.phase !== 'idle' && showProviderSettings && (
         <div className="stack configure-ai">
           {status.viewerMode && (
             <p className="muted">After saving a provider change, start a new session.</p>

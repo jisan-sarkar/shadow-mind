@@ -116,8 +116,10 @@ export default defineBackground(() => {
           ...(credential && { archiveCredential: credential }),
           ...(credential && profileId !== undefined && { knowledge: { credential, profileId } }),
         });
-        if (result.ok && chrome.storage?.local) {
+        if (pendingConnection !== attempt) return fail();
+        if (result.ok && result.status.phase === 'ready' && chrome.storage?.local) {
           const saved = await chrome.storage.local.get(answerPreferencesKey).catch(() => ({}));
+          if (pendingConnection !== attempt) return fail();
           const preferences = answerPreferencesSchema.safeParse(
             (saved as Record<string, unknown>)[answerPreferencesKey],
           );
@@ -126,6 +128,7 @@ export default defineBackground(() => {
               type: 'control',
               action: { type: 'answer-preferences', preferences: preferences.data },
             }).catch(() => undefined);
+            if (pendingConnection !== attempt) return fail();
             if (updated?.ok) return updated;
           }
         }

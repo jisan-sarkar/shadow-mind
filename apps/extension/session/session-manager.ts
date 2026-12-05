@@ -263,7 +263,7 @@ export class SessionManager {
       else if (!controller.signal.aborted) void poll();
     });
   }
-  #reset(notice = ''): void {
+  #reset(notice = '', outcome?: SessionStatus['outcome']): void {
     this.#stopLocal();
     this.#stopVideo();
     this.#removeOverlay();
@@ -285,19 +285,19 @@ export class SessionManager {
     this.#meeting = null;
     if (this.#expiry !== undefined) clearTimeout(this.#expiry);
     this.#expiry = undefined;
-    this.#state = { ...initialStatus(this.mediaEnabled), notice };
+    this.#state = { ...initialStatus(this.mediaEnabled), notice, ...(outcome && { outcome }) };
     this.#publish();
   }
   #lost(): void {
     if (this.#state.phase !== 'ready') return;
     const token = this.#token;
-    this.#reset('Connection lost. Create a session when the backend is reachable.');
+    this.#reset('Connection lost. Create a session when the backend is reachable.', 'failed');
     if (token) void endSession(token).catch(() => {});
   }
   async #validate(): Promise<void> {
     if (this.#state.phase !== 'ready') return;
     if (!this.#state.expiresAt || this.#state.expiresAt <= Date.now()) {
-      this.#reset('Session expired.');
+      this.#reset('Session expired.', 'expired');
       return;
     }
     if (!this.#validation) {
@@ -305,7 +305,7 @@ export class SessionManager {
       const validation = this.#client.check().catch((error: unknown) => {
         if (token !== this.#token || this.#state.phase !== 'ready') return;
         if (error instanceof RealtimeRequestError && error.message === 'UNAUTHENTICATED')
-          this.#reset('Session expired or ended.');
+          this.#reset('Session expired or ended.', 'expired');
         else this.#lost();
       });
       this.#validation = validation;
@@ -361,7 +361,10 @@ export class SessionManager {
       return;
     }
     if (event.type === 'session.ended') {
-      this.#reset(event.reason === 'expired' ? 'Session expired.' : 'Session ended.');
+      this.#reset(
+        event.reason === 'expired' ? 'Session expired.' : 'Session ended.',
+        event.reason === 'expired' ? 'expired' : 'ended',
+      );
       return;
     }
     if (event.type === 'error' && !event.requestId && event.error.providerIssue) {
@@ -418,7 +421,8 @@ export class SessionManager {
     const epoch = ++this.#epoch;
     const controller = new AbortController();
     this.#operation = controller;
-    this.#patch({ phase: 'connecting', notice: '' });
+    this.#state = { ...initialStatus(this.mediaEnabled), phase: 'connecting' };
+    this.#publish();
     let timedOut = false;
     const deadline = setTimeout(() => {
       timedOut = true;
@@ -440,7 +444,7 @@ export class SessionManager {
         expiresAt: result.expiresAt,
       });
       this.#expiry = setTimeout(
-        () => this.#reset('Session expired.'),
+        () => this.#reset('Session expired.', 'expired'),
         Math.max(0, result.expiresAt - Date.now()),
       );
       await this.#client.connect(result.token);
@@ -472,7 +476,7 @@ export class SessionManager {
             : timedOut || reason.includes('timed out')
               ? 'Connection timed out. Check the backend and try again.'
               : 'Could not connect. Check that the backend is running and allows this extension.';
-      this.#reset(notice);
+      this.#reset(notice, 'failed');
       if (token) void endSession(token).catch(() => {});
     } finally {
       clearTimeout(deadline);
@@ -552,10 +556,16 @@ export class SessionManager {
       await endSession(token);
     } catch {
       if (this.#state.phase === 'ending')
-        this.#reset('Capture stopped. The backend could not confirm session cleanup.');
+        this.#reset(
+          'Capture stopped. The backend could not confirm session cleanup.',
+          'cleanup-unconfirmed',
+        );
     } finally {
       if (this.#state.phase === 'ending')
-        this.#reset(connected || token ? 'Session ended.' : 'Connection cancelled.');
+        this.#reset(
+          connected || token ? 'Session ended.' : 'Connection cancelled.',
+          connected || token ? 'ended' : 'cancelled',
+        );
       this.#ending = false;
     }
   }

@@ -103,6 +103,7 @@ describe('capture session status', () => {
         phase: 'idle',
         pairingCode: null,
         notice: expect.stringContaining('Could not connect'),
+        outcome: 'failed',
       });
       expect(transport.end).toHaveBeenCalledOnce();
       transport.connectionError = null;
@@ -127,6 +128,7 @@ describe('capture session status', () => {
       await expect(creating).resolves.toMatchObject({
         phase: 'idle',
         notice: expect.stringContaining('timed out'),
+        outcome: 'failed',
       });
     } finally {
       manager.dispose();
@@ -143,7 +145,10 @@ describe('capture session status', () => {
       const creating = manager.execute({ type: 'create' });
       await expect(manager.execute({ type: 'create' })).rejects.toThrow('Another operation');
       expect(manager.status.phase).toBe('connecting');
-      await expect(manager.execute({ type: 'end' })).resolves.toMatchObject({ phase: 'idle' });
+      await expect(manager.execute({ type: 'end' })).resolves.toMatchObject({
+        phase: 'idle',
+        outcome: 'cancelled',
+      });
       expect(transport.create.mock.calls[0]?.[0].aborted).toBe(true);
       await manager.execute({ type: 'create' });
       late.resolve(original);
@@ -168,6 +173,7 @@ describe('capture session status', () => {
         phase: 'idle',
         pairingCode: null,
         notice: expect.stringContaining('could not confirm'),
+        outcome: 'cleanup-unconfirmed',
       });
       await expect(manager.execute({ type: 'create' })).resolves.toMatchObject({ phase: 'ready' });
     } finally {

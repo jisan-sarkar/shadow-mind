@@ -459,7 +459,7 @@ try {
       .toBeLessThanOrEqual(1);
   }
 
-  await expect.poll(popupText).toContain('Ready to connect');
+  await expect.poll(popupText).toContain('Ready to assist');
   await expectPopupFits();
   let settingsTab = context.waitForEvent('page');
   await click('Settings');
@@ -1442,6 +1442,9 @@ try {
   const create = unavailablePopup.getByRole('button', { name: 'Create Session' });
   await create.click();
   await expect(unavailablePopup.getByText('Could not connect.', { exact: false })).toBeVisible();
+  await expect(unavailablePopup.getByRole('heading', { name: 'Connection failed' })).toBeVisible();
+  await unavailablePopup.reload();
+  await expect(unavailablePopup.getByRole('heading', { name: 'Connection failed' })).toBeVisible();
   await expect(create).toBeEnabled();
   await expect(unavailablePopup.getByRole('button', { name: 'Settings' })).toBeEnabled();
   console.log('Packaged popup recovered from an unavailable backend.');

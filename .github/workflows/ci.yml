@@ -87,3 +87,4 @@ jobs:
           name: shadow-mind-chrome
           path: apps/extension/.output/*-chrome.zip
           if-no-files-found: error
+          include-hidden-files: true

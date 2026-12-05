@@ -3,6 +3,7 @@ import type { CaptureSource, LiveControls, ViewerMode, ProviderIssue } from '@sh
 
 export type SessionStatus = {
   phase: 'idle' | 'connecting' | 'ready' | 'ending';
+  outcome?: 'failed' | 'ended' | 'cancelled' | 'expired' | 'cleanup-unconfirmed';
   capture: 'idle' | 'active' | 'paused';
   pairingCode: string | null;
   pairingExpiresAt: number | null;
