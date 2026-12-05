@@ -49,17 +49,11 @@ export function AnalysisTools({
       >
         {captureControls}
         <button
-          disabled={
-            !status.mediaEnabled ||
-            blocked ||
-            Boolean(captureAnswer && (status.takingScreenshot || status.vision === 'processing'))
-          }
-          aria-label={captureAnswer ? 'Capture and answer' : 'Analyze screenshot'}
-          title={captureAnswer ? 'Analyze an approved video frame' : 'Analyze a screenshot'}
+          disabled={!status.mediaEnabled || blocked || status.takingScreenshot}
+          aria-label="Analyze screenshot"
+          title="Analyze a screenshot"
           type="button"
-          onClick={() =>
-            captureAnswer ? captureAnswer() : void capture({ type: 'analyze-visible' })
-          }
+          onClick={() => void capture({ type: 'analyze-visible' })}
         >
           <svg
             aria-hidden="true"
@@ -73,7 +67,7 @@ export function AnalysisTools({
             <path d="M4 7h4l2-3h4l2 3h4v13H4z" />
             <circle cx="12" cy="13" r="3" />
           </svg>
-          {compact ? 'Capture · Analyze' : 'Analyze screenshot'}
+          {compact ? 'Screenshot · Analyze' : 'Analyze screenshot'}
           {!compact && shortcut && <kbd>{shortcut}</kbd>}
         </button>
       </div>
@@ -81,11 +75,12 @@ export function AnalysisTools({
         {captureAnswer && (
           <button
             className="quiet"
-            disabled={blocked}
+            disabled={blocked || status.takingScreenshot || status.vision === 'processing'}
             type="button"
-            onClick={() => void capture({ type: 'analyze-visible' })}
+            title="Analyze an approved video frame"
+            onClick={captureAnswer}
           >
-            Analyze screenshot
+            Capture and answer
           </button>
         )}
         <button

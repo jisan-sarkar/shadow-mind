@@ -1387,7 +1387,50 @@ try {
   await expect(compactPopup.getByRole('group', { name: 'Answer view' })).toBeVisible();
   await expect(compactPopup.locator('html')).toHaveCSS('color-scheme', 'dark');
   await expect(compactPopup.getByRole('form', { name: 'Ask AI' })).toBeVisible();
-  await expect(compactPopup.getByRole('group', { name: 'Capture sources' })).toBeVisible();
+  const captureControls = compactPopup.getByRole('group', { name: 'Capture sources' });
+  await expect(captureControls).toBeVisible();
+  await expect(captureControls.getByRole('button', { name: 'Analyze screenshot' })).toBeEnabled();
+  await expect(compactPopup.getByRole('button', { name: 'Capture and answer' })).toBeEnabled();
+  await compactPopup.getByRole('button', { name: 'Transcript', exact: true }).click();
+  await expect(compactPopup.getByRole('region', { name: 'Transcript entries' })).toBeVisible();
+  await compactPopup.getByRole('button', { name: 'Answers', exact: true }).click();
+  await expect(compactPopup.getByRole('region', { name: 'Live answers' })).toBeVisible();
+  await compactPopup.evaluate(() => {
+    const feed = new BroadcastChannel('shadow-mind-answers');
+    feed.postMessage({
+      revision: 1,
+      armed: true,
+      notice: null,
+      cards: Array.from({ length: 8 }, (_, index) => ({
+        id: 'layout-answer-' + index,
+        question: 'Synthetic question ' + index,
+        text: 'Synthetic answer for responsive scrolling. '.repeat(40),
+        status: 'completed',
+        source: 'ask',
+        createdAt: Date.now() - index * 1000,
+      })),
+    });
+    feed.close();
+  });
+  await expect(compactPopup.getByText('Synthetic question 0', { exact: true })).toBeVisible();
+  const answerViewport = compactPopup.getByRole('region', { name: 'Live answers' });
+  await expect
+    .poll(() =>
+      answerViewport.evaluate((element) => element.scrollHeight > element.clientHeight),
+    )
+    .toBe(true);
+  await answerViewport.evaluate((element) => {
+    element.scrollTop = 0;
+  });
+  await expect(compactPopup.getByRole('button', { name: 'Jump to latest' })).toBeVisible();
+  await compactPopup.getByRole('button', { name: 'Jump to latest' }).click();
+  await expect
+    .poll(() =>
+      answerViewport.evaluate(
+        (element) => element.scrollHeight - element.clientHeight - element.scrollTop,
+      ),
+    )
+    .toBeLessThan(28);
   await compactPopup.getByRole('button', { name: 'Keyboard shortcuts' }).click();
   await expect(compactPopup.getByRole('region', { name: 'Quick commands' })).toBeVisible();
   await compactPopup.keyboard.press('Escape');

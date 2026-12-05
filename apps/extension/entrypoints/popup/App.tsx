@@ -232,6 +232,7 @@ export default function App() {
       setLive(null);
       return;
     }
+    setLive(null);
     let active = true;
     let received = false;
     const answers = new BroadcastChannel('shadow-mind-answers');
@@ -248,7 +249,7 @@ export default function App() {
       active = false;
       answers.close();
     };
-  }, [status.phase]);
+  }, [status.phase, status.session]);
 
   async function run(command: PopupCommand) {
     const pausing = command.type === 'control' && command.action.type === 'pause';
@@ -472,17 +473,19 @@ export default function App() {
   );
   const answerMode = (
     <AnswerMode
+      key={status.session ?? 'answer-mode'}
       request={askRequest}
       preferences={status.controls?.answerPreferences}
       conversation={live?.conversation}
       disabled={Boolean(masterPaused)}
       change={async (preferences) => {
+        const revision = ++update.current;
         const reply = await popupCommand({
           type: 'control',
           action: { type: 'answer-preferences', preferences },
         });
         if (!reply.ok) throw new Error(reply.message);
-        if (reply.status.controls) setStatus(reply.status);
+        if (revision === update.current && reply.status.controls) setStatus(reply.status);
       }}
     />
   );
@@ -534,7 +537,11 @@ export default function App() {
   );
   const inputTools = <AnalysisTools status={status} busy={busy} shortcut={shortcut} run={run} />;
   const recentAnswers = (
-    <ConversationFeed id="popup-session" conversation={live?.conversation}>
+    <ConversationFeed
+      key={status.session ?? 'session-feed'}
+      id="popup-session"
+      conversation={live?.conversation}
+    >
       <Suspense
         fallback={
           <p className="muted" role="status">
