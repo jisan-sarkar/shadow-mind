@@ -716,10 +716,14 @@ export default function App() {
         onProfile={setProfileChoice}
         onCreate={() => {
           if (readiness !== 'ready' || busy) return;
-          if (!library) return act('connect');
           void run({ type: 'connect', profileId: selectedProfile });
         }}
         onSettings={openSettings}
+        onConfigure={() =>
+          void chrome.tabs
+            .create({ url: chrome.runtime.getURL('options.html') + '#ai' })
+            .catch(() => setError('Could not open AI Configuration.'))
+        }
         onTroubleshooting={() =>
           void chrome.tabs
             .create({ url: chrome.runtime.getURL('options.html') + '#about' })
