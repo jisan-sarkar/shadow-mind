@@ -380,8 +380,8 @@ export default function App() {
               <div className="settings-group">
                 <h3>Provider processing</h3>
                 <p>
-                  Authorized inputs and relevant context may be sent to your configured AI
-                  provider. Review its retention policy before sharing sensitive information.
+                  Authorized inputs and relevant context may be sent to your configured AI provider.
+                  Review its retention policy before sharing sensitive information.
                 </p>
                 <a
                   href="https://github.com/jisan-sarkar/shadow-mind/blob/dev/docs/privacy.md"

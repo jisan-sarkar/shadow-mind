@@ -586,52 +586,52 @@ export default function App() {
     status.phase === 'ready' && status.viewerMode === 'live' && !consent && screen === 'session';
   const configurationPrompt = (
     <>
-        {status.phase !== 'idle' &&
-          configurationNotice &&
-          !active &&
-          !providerIssue &&
-          !status.providerIssue && (
-            <div className="stack configure-ai">
-              <p className="notice" role="status">
-                {configurationNotice}
-              </p>
-              <button className="quiet" type="button" onClick={openSettings}>
-                Open Settings
-              </button>
-            </div>
-          )}
-    </>
-  );
-  const sessionNotices = (
-    <>
-        {checkingProvider && (
-          <p className="notice" role="status">
-            Checking AI provider availability…
-          </p>
-        )}
-        {status.phase !== 'idle' &&
-          (error ? (
-            <p className="notice" role="alert">
-              {error}
-            </p>
-          ) : (
-            !consent &&
-            status.notice && (
-              <p className="notice" role="status">
-                {status.notice}
-              </p>
-            )
-          ))}
-        {status.phase !== 'idle' && showProviderSettings && (
+      {status.phase !== 'idle' &&
+        configurationNotice &&
+        !active &&
+        !providerIssue &&
+        !status.providerIssue && (
           <div className="stack configure-ai">
-            {status.viewerMode && (
-              <p className="muted">After saving a provider change, start a new session.</p>
-            )}
-            <button type="button" className="quiet" onClick={openSettings}>
+            <p className="notice" role="status">
+              {configurationNotice}
+            </p>
+            <button className="quiet" type="button" onClick={openSettings}>
               Open Settings
             </button>
           </div>
         )}
+    </>
+  );
+  const sessionNotices = (
+    <>
+      {checkingProvider && (
+        <p className="notice" role="status">
+          Checking AI provider availability…
+        </p>
+      )}
+      {status.phase !== 'idle' &&
+        (error ? (
+          <p className="notice" role="alert">
+            {error}
+          </p>
+        ) : (
+          !consent &&
+          status.notice && (
+            <p className="notice" role="status">
+              {status.notice}
+            </p>
+          )
+        ))}
+      {status.phase !== 'idle' && showProviderSettings && (
+        <div className="stack configure-ai">
+          {status.viewerMode && (
+            <p className="muted">After saving a provider change, start a new session.</p>
+          )}
+          <button type="button" className="quiet" onClick={openSettings}>
+            Open Settings
+          </button>
+        </div>
+      )}
     </>
   );
   return (
@@ -1061,7 +1061,8 @@ export default function App() {
                 className="master-control"
                 type="button"
                 disabled={
-                  !status.mediaEnabled || (busy && Boolean(masterPaused || running.current?.pausing))
+                  !status.mediaEnabled ||
+                  (busy && Boolean(masterPaused || running.current?.pausing))
                 }
                 onClick={() => {
                   if (masterPaused?.audio || masterPaused?.vision) void askLive('resume');

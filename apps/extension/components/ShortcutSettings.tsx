@@ -40,8 +40,8 @@ export function ShortcutSettings() {
     <section aria-labelledby="shortcut-heading">
       <h2 id="shortcut-heading">Keyboard Shortcuts</h2>
       <p>
-        View actual browser assignments. Customize or assign unused commands in Chrome, then
-        return here to see the changes.
+        View actual browser assignments. Customize or assign unused commands in Chrome, then return
+        here to see the changes.
       </p>
       <div className="actions">
         <button
