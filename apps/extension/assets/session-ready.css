@@ -244,6 +244,16 @@ button.v617-share-action {
   color: var(--accent);
 }
 
+@media (max-width: 360px) {
+  .connected-popup header .actions:has(.v617-share-action) {
+    gap: 2px;
+  }
+  .connected-popup header .actions:has(.v617-share-action) .icon {
+    width: 29px;
+    min-width: 29px;
+  }
+}
+
 .v617-share-dialog {
   width: min(380px, calc(100vw - 24px));
   max-height: calc(100dvh - 24px);
@@ -277,7 +287,7 @@ button.v617-share-action {
   gap: 10px;
 }
 
-@media (max-width: 420px) {
+@media (max-width: 360px) {
   .popup.v617-session .pre-header {
     padding: 8px;
     gap: 4px;
