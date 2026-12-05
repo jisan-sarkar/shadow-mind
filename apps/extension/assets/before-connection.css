@@ -202,6 +202,16 @@
   border: 1px solid var(--border);
   border-radius: 8px;
 }
+.pre-group {
+  padding: 6px 8px 4px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.pre-options > [role='presentation'] + [role='presentation'] .pre-group {
+  border-top: 1px solid var(--border);
+  margin-top: 4px;
+}
 .pre-option {
   display: flex;
   align-items: center;
