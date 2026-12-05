@@ -624,6 +624,10 @@ try {
   });
   await expect(screenshotShortcut.locator('kbd')).toHaveText(command.shortcut || 'Unassigned');
   await expect(shortcutSettings.getByText('Unassigned').first()).toBeVisible();
+  await expect(shortcutSettings.getByRole('heading', { name: 'Essential shortcuts' })).toBeVisible();
+  await expect(
+    shortcutSettings.locator('.shortcut-essential-card .shortcut-list > div'),
+  ).toHaveCount(8);
   await expect(shortcutSettings.locator('.shortcut-list > div')).toHaveCount(13);
   const moreShortcuts = shortcutSettings.locator('.shortcut-more-card');
   await expect(moreShortcuts).toBeVisible();
@@ -633,7 +637,19 @@ try {
     shortcutSettings.getByText('Add Screenshot Attachment', { exact: true }),
   ).toBeVisible();
   await expect(shortcutSettings.getByText('Focus Ask AI', { exact: true })).toBeVisible();
+  await expect(moreShortcuts.locator('.shortcut-list > div')).toHaveCount(5);
   await moreShortcuts.locator('summary').click();
+  const shortcutViewport = settings.viewportSize() ?? { width: 1280, height: 800 };
+  for (const [width, height] of [
+    [320, 640],
+    [360, 740],
+    [768, 900],
+    [1440, 900],
+  ] as const) {
+    await settings.setViewportSize({ width, height });
+    await expectNoHorizontalOverflow(settings);
+  }
+  await settings.setViewportSize(shortcutViewport);
   const shortcutPageOpening = context.waitForEvent('page');
   await shortcutSettings.getByRole('button', { name: 'Manage Shortcuts' }).click();
   const shortcutPage = await shortcutPageOpening;
