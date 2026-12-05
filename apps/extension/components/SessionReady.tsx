@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 
 const paths = {
   overlay: 'M3 4h18v16H3zM12 10h9v10',
@@ -521,28 +522,55 @@ export function SessionEndDialog({
   onCancel: () => void;
   onConfirm: () => void;
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
+  const ref = useRef<HTMLDivElement>(null);
+  const cancel = useRef<HTMLButtonElement>(null);
+  const confirm = useRef<HTMLButtonElement>(null);
   const id = useId();
   const descriptionId = useId();
   useEffect(() => {
-    const dialog = ref.current;
-    if (dialog && !dialog.open) dialog.showModal();
+    // V6.17 uses a regular viewport overlay, not a top-layer dialog. Preserve
+    // modal accessibility explicitly: inert background and restored focus.
+    const previous = document.activeElement;
+    const siblings = Array.from(document.body.children)
+      .filter((element): element is HTMLElement => element instanceof HTMLElement)
+      .filter((element) => element !== ref.current);
+    const inertStates = siblings.map((element) => [element, element.inert] as const);
+    cancel.current?.focus();
+    for (const [element] of inertStates) element.inert = true;
     return () => {
-      if (dialog?.open) dialog.close();
+      for (const [element, inert] of inertStates) element.inert = inert;
+      if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
     };
   }, []);
-  return (
-    <dialog
+  return createPortal(
+    <div
       className="v617-end-dialog"
       ref={ref}
-      aria-labelledby={id}
-      aria-describedby={descriptionId}
-      onCancel={(event) => {
-        event.preventDefault();
-        onCancel();
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          event.stopPropagation();
+          onCancel();
+        } else if (event.key === 'Tab') {
+          const first = cancel.current;
+          const last = confirm.current;
+          if (event.shiftKey && document.activeElement === first) {
+            event.preventDefault();
+            last?.focus();
+          } else if (!event.shiftKey && document.activeElement === last) {
+            event.preventDefault();
+            first?.focus();
+          }
+        }
       }}
     >
-      <section className="v617-end-panel">
+      <section
+        className="v617-end-panel"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={id}
+        aria-describedby={descriptionId}
+      >
         <h2 id={id}>End session for everyone?</h2>
         <p id={descriptionId}>
           Capture will stop, all connected viewers will disconnect, and the invitation will expire.
@@ -550,15 +578,21 @@ export function SessionEndDialog({
           unchanged.
         </p>
         <div className="v617-end-actions">
-          <button type="button" autoFocus onClick={onCancel}>
+          <button type="button" ref={cancel} onClick={onCancel}>
             Cancel
           </button>
-          <button className="primary v617-destructive" type="button" onClick={onConfirm}>
+          <button
+            className="primary v617-destructive"
+            type="button"
+            ref={confirm}
+            onClick={onConfirm}
+          >
             End session
           </button>
         </div>
       </section>
-    </dialog>
+    </div>,
+    document.body,
   );
 }
 
