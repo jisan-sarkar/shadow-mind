@@ -156,13 +156,28 @@ try {
         });
       }
       const markup = await original.locator('.popup-frame').evaluate((element) => element.outerHTML);
-      const candidate = await actual.evaluate(() => ({
-        html: globalThis.document.querySelector('.b04-popup').outerHTML,
-        css: Array.from(globalThis.document.styleSheets).map((sheet) => {
-          if (sheet.ownerNode?.nodeName !== 'STYLE') throw new Error('Expected inline fixture CSS');
-          return sheet.ownerNode.textContent;
-        }).join('\n'),
-      }));
+      const candidate = await actual.evaluate(() => {
+        const live = globalThis.document.querySelector('.b04-popup');
+        const clone = live.cloneNode(true);
+        // outerHTML alone loses React-controlled select values. Serialize the
+        // selected option from the live control into the detached copy.
+        const liveSelects = [...live.querySelectorAll('select')];
+        for (const [index, select] of [...clone.querySelectorAll('select')].entries()) {
+          const source = liveSelects[index];
+          for (const [optionIndex, option] of [...select.options].entries())
+            option.toggleAttribute('selected', source.options[optionIndex].selected);
+        }
+        return {
+          html: clone.outerHTML,
+          css: Array.from(globalThis.document.styleSheets)
+            .map((sheet) => {
+              if (sheet.ownerNode?.nodeName !== 'STYLE')
+                throw new Error('Expected inline fixture CSS');
+              return sheet.ownerNode.textContent;
+            })
+            .join('\n'),
+        };
+      });
       const shell = (markup, css) =>
         `<!doctype html><html lang="en" data-theme="dark" data-popup-tab><head>
         <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -170,6 +185,9 @@ try {
         </head><body><div id="root">${markup}</div></body></html>`;
       await approved.setContent(shell(markup, styles));
       await captured.setContent(shell(candidate.html, candidate.css));
+      const mode = ['on-demand', 'detected', 'expanded'].includes(state) ? 'on-demand' : 'automatic';
+      for (const page of [approved, actual, captured])
+        await expect(page.getByRole('combobox', { name: 'Answer mode' })).toHaveValue(mode);
       for (const page of [approved, captured]) await page.mouse.move(viewport.width - 1, viewport.height - 1);
       const differences = [];
       for (const [referenceSelector, candidateSelector] of regions) {
@@ -195,7 +213,35 @@ try {
         const liveProperties = await inspect(live, live);
         const pixelMatch = images[0].equals(images[1]);
         if (!pixelMatch || JSON.stringify(expected) !== JSON.stringify(actualProperties) || JSON.stringify(actualProperties) !== JSON.stringify(liveProperties))
-          differences.push({ region: referenceSelector, pixelMatch, expected, actual: actualProperties, live: liveProperties });
+          differences.push({
+            region: referenceSelector,
+            pixelMatch,
+            expected,
+            actual: actualProperties,
+            live: liveProperties,
+            descendants: await Promise.all([left, right, live].map((locator) =>
+              locator.evaluate((root) => {
+                const origin = root.getBoundingClientRect();
+                return [...root.querySelectorAll('button, select, svg, strong, small, span, i')]
+                  .filter((element) => element.getClientRects().length)
+                  .map((element) => {
+                    const r = element.getBoundingClientRect();
+                    const c = globalThis.getComputedStyle(element);
+                    return {
+                      tag: element.tagName,
+                      text: element.textContent.trim(),
+                      path: element.querySelector('path')?.getAttribute('d'),
+                      bounds: [r.x - origin.x, r.y - origin.y, r.width, r.height],
+                      properties: Object.fromEntries([
+                        'fontSize', 'fontWeight', 'lineHeight', 'color', 'backgroundColor',
+                        'borderColor', 'borderRadius', 'padding', 'margin', 'gap',
+                        'display', 'opacity', 'alignItems', 'justifyContent',
+                      ].map((key) => [key, c[key]])),
+                    };
+                  });
+              }),
+            )),
+          });
       }
       results.push({ state, width, differences });
       if (differences.length) failures.push(state + '-' + width + ': ' + differences.length + ' differing regions');
@@ -236,6 +282,11 @@ try {
   await expect(popup.locator('.b04-question-full')).toHaveText(question);
   await popup.getByRole('button', { name: 'Generate Answer' }).click();
   await expect(actual.locator('output')).toHaveText('Generate');
+  // Confirm actual selection changes, not just the fixture state preset.
+  await popup.getByRole('combobox', { name: 'Answer mode' }).selectOption('automatic');
+  await expect(popup.locator('.b04-detected')).toHaveCount(0);
+  await popup.getByRole('combobox', { name: 'Answer mode' }).selectOption('on-demand');
+  await expect(popup.locator('.b04-detected')).toBeVisible();
   log('V6.17 Batch 04 chrome comparisons:', results.length);
   log('V6.17 Batch 04 discrepancies:', failures);
   assert.deepEqual(pageErrors, []);

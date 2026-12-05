@@ -302,19 +302,20 @@
   height: 18px;
 }
 .b04-popup .b04-manual-row small.good {
-  color: var(--muted);
+  color: var(--ink);
 }
 .b04-popup .b04-manual-row .master-control {
   line-height: 1.5;
 }
 .b04-popup .b04-activity-meter i {
-  border-radius: 3px;
+  display: block;
+  border-radius: 4px;
 }
 .b04-popup .b04-view-button {
   line-height: 1.5;
 }
 .b04-popup .b04-popover button {
-  font-size: 14px;
+  font-size: 11px;
   line-height: 1.5;
 }
 .b04-popup .b04-more button {
@@ -329,4 +330,23 @@
     width: 13px;
     height: 13px;
   }
+}
+
+.b04-popup .b04-question-toggle > svg {
+  width: 18px;
+  height: 18px;
+}
+.b04-popup .b04-manual-row small {
+  font-size: 12px;
+  line-height: 1.5;
+  font-weight: 400;
+  margin: 0;
+}
+.b04-popup .b04-manual-row .master-control {
+  min-height: 32px;
+  font-size: 12px;
+  gap: 4px;
+}
+.b04-popup .b04-mode-line select {
+  line-height: normal;
 }
