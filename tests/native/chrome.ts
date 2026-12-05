@@ -1400,7 +1400,10 @@ try {
           await expect(website.getByRole('button', { name: 'Video · On' })).toBeVisible();
           await expect.poll(indicators).toEqual(capturing);
         } catch (error) {
-          console.error('Resume failure on ' + hostname, await popupText());
+          console.error(
+            'Resume failure on ' + hostname,
+            await popupText().catch((diagnosticError: unknown) => String(diagnosticError)),
+          );
           console.error(
             'Companion session controls',
             await website.getByRole('region', { name: 'Session controls' }).innerText(),
@@ -1649,23 +1652,25 @@ try {
   await expect(grounded.getByText('S1 · orchid.md · Retry policy')).toBeVisible();
   if (shots) await grounded.screenshot({ path: resolve(shots, 'phase6-grounded-answer.png') });
   console.log('Native knowledge profile, document preview, and grounded source rendering passed.');
-  if (shots) {
-    await popup(`(() => {
-      const select = document.querySelector('select[aria-label="Answer mode"]');
-      select.value = 'on-demand';
-      select.dispatchEvent(new Event('change', { bubbles: true }));
-    })()`);
-    await expect(analysisViewer.getByRole('combobox', { name: 'Answer mode' })).toHaveValue(
-      'on-demand',
-    );
-    await toolbarShot('on-demand');
-    await analysisViewer.getByRole('combobox', { name: 'Answer mode' }).selectOption('automatic');
-    popup = await openPopup();
-    await expect
-      .poll(() => popup(`document.querySelector('select[aria-label="Answer mode"]').value`))
-      .toBe('automatic');
-    await toolbarShot('completed-answer');
-  }
+  // A reopened toolbar popup initially renders its loading/ready screen.
+  // Require the connected control to mount before reading or changing it.
+  const readAnswerMode = () =>
+    popup<string | null>(`document.querySelector('select[aria-label="Answer mode"]')?.value ?? null`);
+  await expect.poll(readAnswerMode).toBe('automatic');
+  await popup(`(() => {
+    const select = document.querySelector('select[aria-label="Answer mode"]');
+    select.value = 'on-demand';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  await expect(analysisViewer.getByRole('combobox', { name: 'Answer mode' })).toHaveValue(
+    'on-demand',
+  );
+  await expect.poll(readAnswerMode).toBe('on-demand');
+  await toolbarShot('on-demand');
+  await analysisViewer.getByRole('combobox', { name: 'Answer mode' }).selectOption('automatic');
+  popup = await openPopup();
+  await expect.poll(readAnswerMode).toBe('automatic');
+  await toolbarShot('completed-answer');
   const beforeVoice = speechCalls;
   await popup(`(() => {
     const consent = document.querySelector('.ask-composer input[type="checkbox"]');
