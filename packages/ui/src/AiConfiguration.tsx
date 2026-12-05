@@ -251,6 +251,29 @@ export function AiConfiguration({
       settings &&
       !availableKey(settings.credentials[speech])),
   );
+  const savedSpeech = settings?.primary === 'claude' ? settings.speech : null;
+  const savedEndpoint =
+    settings?.endpoint === settings?.custom?.endpoint ? (settings.endpoint ?? '') : '';
+  const draftDirty = Boolean(
+    settings &&
+      (primary !== (settings.primary ?? 'groq') ||
+        speech !== savedSpeech ||
+        model !== (settings.primary ? (settings.model ?? '') : '') ||
+        endpoint !== savedEndpoint ||
+        key.trim() ||
+        speechKey.trim()),
+  );
+
+  function resetDraft() {
+    if (!settings) return;
+    setPrimary(settings.primary ?? 'groq');
+    setSpeech(settings.primary === 'claude' ? settings.speech : null);
+    setModel(settings.primary ? (settings.model ?? '') : '');
+    setEndpoint(savedEndpoint);
+    setKey('');
+    setSpeechKey('');
+    setFeedback(undefined);
+  }
 
   function submit(action: 'test' | 'save') {
     if (!settings || missingRequired) return;
@@ -279,7 +302,7 @@ export function AiConfiguration({
       'provider',
       parsed.data,
       action === 'test'
-        ? 'Connection test passed. Select Save Settings to apply your changes.'
+        ? 'Connection test passed. Save to apply this configuration.'
         : 'Configuration verified and saved for new sessions.',
     );
   }

@@ -634,7 +634,7 @@ try {
   );
   await settings.getByLabel('Backend admin token').fill(settingsAdmin);
   await settings.getByRole('button', { name: 'Unlock settings' }).click();
-  const providerGroup = settings.getByRole('group', { name: 'AI provider' });
+  const providerGroup = settings.getByRole('group', { name: 'Select AI provider' });
   const groqCard = providerGroup.getByRole('button', { name: /GroqCloud/ });
   await expect(groqCard).toHaveAttribute('aria-pressed', 'true');
   await expect(groqCard).toBeFocused();
@@ -674,7 +674,7 @@ try {
   const companionAi = await companionAiTab;
   await companionAi.getByLabel('Backend admin token').fill(settingsAdmin);
   await companionAi.getByRole('button', { name: 'Unlock settings' }).click();
-  await expect(companionAi.getByRole('group', { name: 'AI provider' })).toBeVisible();
+  await expect(companionAi.getByRole('group', { name: 'Select AI provider' })).toBeVisible();
   if (shots) await companionAi.screenshot({ path: resolve(shots, 'phase9-ai-settings.png') });
   await companionAi.close();
 
