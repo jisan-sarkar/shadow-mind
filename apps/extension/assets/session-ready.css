@@ -515,3 +515,151 @@ button.v617-destructive.primary:active:not(:disabled) {
     padding: 16px;
   }
 }
+
+.popup.v617-session .v617-lifecycle-header {
+  height: 52px;
+  min-height: 52px;
+  position: relative;
+}
+
+.v617-lifecycle-header .pre-brand {
+  gap: 10px;
+  flex: none;
+}
+
+.v617-lifecycle-header .pre-brand-mark {
+  width: 23px;
+  height: 23px;
+}
+
+.v617-lifecycle-header .pre-brand strong {
+  font-size: 15px;
+}
+
+.v617-lifecycle-status {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-right: 2px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.v617-lifecycle-status i {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.v617-lifecycle-status.pending {
+  color: var(--accent);
+}
+
+.v617-session-header {
+  position: relative;
+}
+
+.v617-lifecycle-menu {
+  position: absolute;
+  z-index: 20;
+  top: 46px;
+  right: 10px;
+  width: 220px;
+  padding: 4px;
+  border: 1px solid var(--control-border);
+  border-radius: 9px;
+  box-shadow: 0 6px 20px #0008;
+}
+
+.v617-lifecycle-menu button {
+  min-height: 35px;
+  font-size: 12px;
+  gap: 9px;
+}
+
+.v617-terminal-content h2 {
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.v617-terminal-content p {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.v617-ended-heading p {
+  margin-top: 5px;
+}
+
+.v617-ended-profile {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+}
+
+.v617-ended-select {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.v617-ended-select > span {
+  position: absolute;
+  left: 11px;
+  display: grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  color: var(--accent);
+  pointer-events: none;
+}
+
+.v617-ended-select svg {
+  width: 17px;
+  height: 17px;
+}
+
+.v617-ended-select select {
+  min-height: 42px;
+  padding: 9px 11px 9px 36px;
+  line-height: normal;
+}
+
+.v617-terminal-content > .primary {
+  min-height: 42px;
+}
+
+.v617-terminal-content .v617-terminal-companion {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: var(--accent);
+  font-size: 13px;
+  padding: 12px 12px 8px;
+}
+
+@media (max-width: 360px) {
+  .v617-lifecycle-header .pre-brand {
+    gap: 5px;
+  }
+
+  .v617-lifecycle-header .pre-brand-mark {
+    width: 20px;
+    height: 20px;
+  }
+
+  .v617-lifecycle-header .pre-brand strong {
+    font-size: 13px;
+  }
+
+  .v617-terminal-content {
+    gap: 12px;
+  }
+}

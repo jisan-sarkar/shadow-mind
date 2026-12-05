@@ -4,6 +4,8 @@ import type { ReactNode } from 'react';
 const paths = {
   overlay: 'M3 4h18v16H3zM12 10h9v10',
   shield: 'M12 3l8 3v6c0 5-8 9-8 9s-8-4-8-9V6z',
+  spark: 'M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2z',
+  folder: 'M3 6h7l2 2h9v12H3z',
   monitor: 'M3 4h18v13H3zM12 17v4M8 21h8',
   arrow: 'M5 12h14m-7-7 7 7-7 7',
   external: 'M14 4h6v6m0-6-9 9M18 13v6H5V6h6',
@@ -45,9 +47,11 @@ export function SessionHeader({
   onHistory,
   onSupport,
   connectionNote = 'Connection status reflects the current extension session.',
+  lifecycle,
 }: {
   state: 'Creating…' | 'Session active' | 'Failed' | 'Disconnected' | 'Reconnecting…';
   connectionNote?: string;
+  lifecycle?: { label: string; tone: 'good' | 'warn' | 'bad' | 'pending' };
   details: readonly (readonly [string, string])[];
   onSettings: () => void;
   onHistory: () => void;
@@ -80,7 +84,7 @@ export function SessionHeader({
   }, [panel]);
   return (
     <div ref={root} className="v617-session-header">
-      <header className="pre-header">
+      <header className={lifecycle ? 'pre-header v617-lifecycle-header' : 'pre-header'}>
         <div className="pre-brand">
           <svg className="pre-brand-mark" viewBox="0 0 64 64" aria-hidden="true">
             <rect width="64" height="64" rx="18" fill="#f1f1f2" />
@@ -93,27 +97,34 @@ export function SessionHeader({
           <strong>Shadow Mind</strong>
         </div>
         <div className="pre-header-actions">
-          <button
-            type="button"
-            className={
-              'pre-status ' +
-              (state === 'Session active'
-                ? 'good'
-                : state === 'Failed'
-                  ? 'bad'
-                  : state === 'Disconnected'
-                    ? 'warn'
-                    : 'pending')
-            }
-            ref={statusButton}
-            aria-label={state + '. View connection details'}
-            aria-controls={id + '-details'}
-            aria-expanded={panel === 'details'}
-            onClick={() => setPanel(panel === 'details' ? null : 'details')}
-          >
-            <i aria-hidden="true" />
-            {state}
-          </button>
+          {lifecycle ? (
+            <span className={'v617-lifecycle-status ' + lifecycle.tone} role="status">
+              <i aria-hidden="true" />
+              {lifecycle.label}
+            </span>
+          ) : (
+            <button
+              type="button"
+              className={
+                'pre-status ' +
+                (state === 'Session active'
+                  ? 'good'
+                  : state === 'Failed'
+                    ? 'bad'
+                    : state === 'Disconnected'
+                      ? 'warn'
+                      : 'pending')
+              }
+              ref={statusButton}
+              aria-label={state + '. View connection details'}
+              aria-controls={id + '-details'}
+              aria-expanded={panel === 'details'}
+              onClick={() => setPanel(panel === 'details' ? null : 'details')}
+            >
+              <i aria-hidden="true" />
+              {state}
+            </button>
+          )}
           <button
             type="button"
             className="icon"
@@ -137,7 +148,11 @@ export function SessionHeader({
           </button>
         </div>
       </header>
-      <div id={id + '-details'} className="pre-details" hidden={panel !== 'details'}>
+      <div
+        id={id + '-details'}
+        className="pre-details"
+        hidden={lifecycle !== undefined || panel !== 'details'}
+      >
         {details.map(([label, value]) => (
           <div key={label}>
             <span>{label}</span>
@@ -148,7 +163,7 @@ export function SessionHeader({
       </div>
       <nav
         id={id + '-menu'}
-        className="pre-menu"
+        className={lifecycle ? 'pre-menu v617-lifecycle-menu' : 'pre-menu'}
         aria-label="More actions"
         hidden={panel !== 'menu'}
       >
@@ -170,15 +185,17 @@ export function SessionHeader({
         >
           <SessionIcon name="wrench" /> Troubleshooting
         </button>
-        <button
-          type="button"
-          onClick={() => {
-            setPanel(null);
-            onSupport();
-          }}
-        >
-          <SessionIcon name="help" /> About &amp; Help
-        </button>
+        {!lifecycle && (
+          <button
+            type="button"
+            onClick={() => {
+              setPanel(null);
+              onSupport();
+            }}
+          >
+            <SessionIcon name="help" /> About &amp; Help
+          </button>
+        )}
       </nav>
     </div>
   );
@@ -546,5 +563,96 @@ export function SessionEndDialog({
         </button>
       </div>
     </dialog>
+  );
+}
+
+export function SessionEnding() {
+  return (
+    <section className="v617-session-content v617-terminal-content" aria-busy="true">
+      <h2 role="status">Ending session…</h2>
+      <p>Stopping capture and clearing the session.</p>
+    </section>
+  );
+}
+
+type EndedProfile = { id: string; name: string; starter?: boolean; description?: string };
+
+export function SessionEnded({
+  profiles,
+  profileId,
+  onProfile,
+  onCreate,
+  onManageProfiles,
+  onCompanion,
+  disabled,
+  error,
+}: {
+  profiles: readonly EndedProfile[];
+  profileId: string | null;
+  onProfile: (id: string | null) => void;
+  onCreate: () => void;
+  onManageProfiles: () => void;
+  onCompanion: () => void;
+  disabled: boolean;
+  error?: string;
+}) {
+  const id = useId();
+  const selected = profiles.find((profile) => profile.id === profileId);
+  const starters = profiles.filter((profile) => profile.starter);
+  const saved = profiles.filter((profile) => !profile.starter);
+  const option = (profile: EndedProfile) => (
+    <option key={profile.id} value={profile.id}>
+      {profile.name}
+    </option>
+  );
+  return (
+    <section className="v617-session-content v617-terminal-content">
+      <div className="v617-ended-heading">
+        <h2>Session ended</h2>
+        <p>Capture stopped and temporary session content cleared.</p>
+      </div>
+      <div className="v617-ended-profile">
+        <div className="pre-profile-label">
+          <label htmlFor={id}>Context profile</label>
+          <button className="pre-manage" type="button" onClick={onManageProfiles}>
+            Manage profiles <SessionIcon name="external" />
+          </button>
+        </div>
+        <div className="v617-ended-select">
+          <span aria-hidden="true">
+            <SessionIcon name={selected ? 'folder' : 'spark'} />
+          </span>
+          <select
+            id={id}
+            aria-describedby={id + '-help'}
+            value={profileId ?? ''}
+            onChange={(event) => onProfile(event.currentTarget.value || null)}
+          >
+            <option value="">General assistance</option>
+            {starters.length > 0 && (
+              <optgroup label="Starter profiles">{starters.map(option)}</optgroup>
+            )}
+            {saved.length > 0 && <optgroup label="Your profiles">{saved.map(option)}</optgroup>}
+          </select>
+        </div>
+        <p id={id + '-help'} className="pre-helper" aria-live="polite">
+          {selected?.description ??
+            (selected
+              ? 'Use the selected saved context profile.'
+              : 'Start without additional context.')}
+        </p>
+      </div>
+      {error && (
+        <p role="alert" className="v617-error">
+          {error}
+        </p>
+      )}
+      <button className="primary" type="button" disabled={disabled} onClick={onCreate}>
+        Create session
+      </button>
+      <button className="quiet v617-terminal-companion" type="button" onClick={onCompanion}>
+        Open Web Companion <SessionIcon name="external" />
+      </button>
+    </section>
   );
 }

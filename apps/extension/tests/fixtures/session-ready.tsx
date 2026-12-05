@@ -5,6 +5,8 @@ import {
   SessionCreationFailed,
   SessionDisconnected,
   SessionEndDialog,
+  SessionEnded,
+  SessionEnding,
   SessionHeader,
   SessionReady,
   SessionShareDialog,
@@ -69,7 +71,15 @@ const invitation = {
   ),
 };
 
-const states = ['ready', 'creating', 'failed', 'disconnected', 'reconnecting'] as const;
+const states = [
+  'ready',
+  'creating',
+  'failed',
+  'disconnected',
+  'reconnecting',
+  'ending',
+  'ended',
+] as const;
 type State = (typeof states)[number];
 
 function Fixture() {
@@ -78,6 +88,7 @@ function Fixture() {
   const [end, setEnd] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
   const [action, setAction] = useState('');
+  const [profile, setProfile] = useState<string | null>(null);
   const note = (value: string) => setAction(value);
   const status = {
     ready: 'Session active',
@@ -85,6 +96,8 @@ function Fixture() {
     failed: 'Failed',
     disconnected: 'Disconnected',
     reconnecting: 'Reconnecting…',
+    ending: 'Session active',
+    ended: 'Session active',
   } as const;
   const connection = {
     ready: 'Connected',
@@ -92,6 +105,8 @@ function Fixture() {
     failed: 'Not connected',
     disconnected: 'Disconnected',
     reconnecting: 'Reconnecting',
+    ending: 'Connected',
+    ended: 'Not connected',
   } as const;
   const activeInvitation = unavailable ? undefined : invitation;
   return (
@@ -100,6 +115,9 @@ function Fixture() {
         <SessionHeader
           key={state}
           state={status[state]}
+          lifecycle={
+            state === 'ending' || state === 'ended' ? { label: 'Ready', tone: 'good' } : undefined
+          }
           connectionNote="Simulated connection in this HTML preview."
           details={[
             ['Server', 'Available'],
@@ -114,7 +132,25 @@ function Fixture() {
           onHistory={() => note('Session history')}
           onSupport={() => note('Troubleshooting')}
         />
-        {state === 'creating' || state === 'reconnecting' ? (
+        {state === 'ending' ? (
+          <SessionEnding />
+        ) : state === 'ended' ? (
+          <SessionEnded
+            profiles={[
+              { id: 'software', name: 'Software development', starter: true },
+              { id: 'interview', name: 'Interview preparation', starter: true },
+              { id: 'meetings', name: 'Meetings & discussions', starter: true },
+              { id: 'learning', name: 'Learning & education', starter: true },
+              { id: 'presentations', name: 'Presentations & Q&A', starter: true },
+            ]}
+            profileId={profile}
+            onProfile={setProfile}
+            onCreate={() => setState('creating')}
+            onManageProfiles={() => note('Manage profiles')}
+            onCompanion={() => note('Open Web Companion')}
+            disabled={false}
+          />
+        ) : state === 'creating' || state === 'reconnecting' ? (
           <SessionCreating
             reconnecting={state === 'reconnecting'}
             onCancel={() => setState(state === 'reconnecting' ? 'disconnected' : 'ready')}

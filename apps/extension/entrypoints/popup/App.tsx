@@ -8,6 +8,8 @@ import {
   SessionCreationFailed,
   SessionDisconnected,
   SessionEndDialog,
+  SessionEnded,
+  SessionEnding,
   SessionHeader,
   SessionIcon,
   SessionReady,
@@ -739,6 +741,27 @@ export default function App() {
       .catch(() => setError('Could not open troubleshooting.'));
   const openSessionHistory = () =>
     void openHistory().catch(() => setError('Could not open session history.'));
+  const validProfile = (id: string | null | undefined) =>
+    id === null ||
+    (typeof id === 'string' && library?.profiles.some((profile) => profile.id === id));
+  const selectedProfile = validProfile(profileChoice)
+    ? (profileChoice ?? null)
+    : validProfile(library?.defaultId)
+      ? (library?.defaultId ?? null)
+      : null;
+  const creationDisabled =
+    busy ||
+    serverStatus !== 'reachable' ||
+    providerConfiguration !== 'configured' ||
+    !catalogReady ||
+    !profilePreferenceReady ||
+    Boolean(catalogError);
+  const rememberProfile = (id: string | null) => {
+    setProfileChoice(id);
+    void chrome.storage.local.set({ [profilePreferenceKey]: id }).catch(() => {
+      setError('Could not remember your context profile.');
+    });
+  };
   const createPending = status.phase === 'connecting' || (status.phase === 'idle' && starting);
   // The current session manager invalidates a lost connection; it cannot
   // restore the former session. Never claim that reconnect will reuse it.
@@ -797,35 +820,18 @@ export default function App() {
           <SessionCreating onCancel={() => act('end')} />
         ) : disconnected ? (
           <SessionDisconnected
-            busy={
-              busy ||
-              serverStatus !== 'reachable' ||
-              providerConfiguration !== 'configured' ||
-              !catalogReady ||
-              !profilePreferenceReady ||
-              Boolean(catalogError)
-            }
+            busy={creationDisabled}
             onCreate={() => {
-              const requested = profileChoice === undefined ? library?.defaultId : profileChoice;
-              const profileId =
-                requested && library?.profiles.some(({ id }) => id === requested)
-                  ? requested
-                  : null;
-              void run({ type: 'connect', profileId });
+              if (!creationDisabled) void run({ type: 'connect', profileId: selectedProfile });
             }}
             onSupport={openSupport}
           />
         ) : createFailed ? (
           <SessionCreationFailed
-            busy={busy}
+            busy={creationDisabled}
             notice={error || status.notice}
             onRetry={() => {
-              if (busy) return;
-              void run({
-                type: 'connect',
-                profileId:
-                  profileChoice === undefined ? (library?.defaultId ?? null) : profileChoice,
-              });
+              if (!creationDisabled) void run({ type: 'connect', profileId: selectedProfile });
             }}
             onSupport={openSupport}
           />
@@ -862,6 +868,50 @@ export default function App() {
       </main>
     );
   }
+  if (status.phase === 'ending' || (status.phase === 'idle' && status.outcome === 'ended')) {
+    const lifecycle =
+      serverStatus === 'unavailable'
+        ? ({ label: 'Offline', tone: 'bad' } as const)
+        : serverStatus === 'checking' || providerConfiguration === 'checking'
+          ? ({ label: 'Checking…', tone: 'pending' } as const)
+          : providerConfiguration === 'configured'
+            ? ({ label: 'Ready', tone: 'good' } as const)
+            : ({ label: 'Needs setup', tone: 'warn' } as const);
+    return (
+      <main className="popup pre-session v617-session">
+        <SessionHeader
+          state="Session active"
+          lifecycle={lifecycle}
+          details={[]}
+          onSettings={openSettings}
+          onHistory={openSessionHistory}
+          onSupport={openSupport}
+        />
+        {status.phase === 'ending' ? (
+          <SessionEnding />
+        ) : (
+          <SessionEnded
+            profiles={library?.profiles ?? []}
+            profileId={selectedProfile}
+            onProfile={rememberProfile}
+            onCreate={() => {
+              if (!creationDisabled) void run({ type: 'connect', profileId: selectedProfile });
+            }}
+            onManageProfiles={() =>
+              void openHistory('context').catch(() => setError('Could not open context profiles.'))
+            }
+            onCompanion={() =>
+              void chrome.tabs
+                .create({ url: LIVE_VIEWER_URL })
+                .catch(() => setError('Could not open Web Companion.'))
+            }
+            disabled={creationDisabled}
+            error={error || catalogError}
+          />
+        )}
+      </main>
+    );
+  }
   // The initial surface uses the actual server and configuration checks, never preview state.
   if (
     status.phase === 'idle' &&
@@ -882,14 +932,7 @@ export default function App() {
                 ? 'ready'
                 : 'checking'
               : 'ai-unavailable';
-    const validProfile = (id: string | null | undefined) =>
-      id === null ||
-      (typeof id === 'string' && library?.profiles.some((profile) => profile.id === id));
-    const selectedProfile = validProfile(profileChoice)
-      ? (profileChoice ?? null)
-      : validProfile(library?.defaultId)
-        ? (library?.defaultId ?? null)
-        : null;
+
     return (
       <BeforeConnection
         readiness={readiness}
@@ -897,12 +940,7 @@ export default function App() {
         configuration={providerConfiguration}
         library={library}
         profileId={selectedProfile}
-        onProfile={(id) => {
-          setProfileChoice(id);
-          void chrome.storage.local.set({ [profilePreferenceKey]: id }).catch(() => {
-            setError('Could not remember your context profile.');
-          });
-        }}
+        onProfile={rememberProfile}
         onCreate={() => {
           if (readiness !== 'ready' || busy || catalogError) return;
           void run({ type: 'connect', profileId: selectedProfile });

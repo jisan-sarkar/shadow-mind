@@ -54,6 +54,8 @@ const states = [
   ['share-dialog-hidden', 'session-ready'],
   ['share-dialog-link', 'session-ready'],
   ['end-confirm', 'session-ready'],
+  ['ending', 'ending'],
+  ['ended', 'ended'],
 ];
 const selectors = [
   ['.popup-frame', '.v617-session'],
@@ -89,6 +91,22 @@ const selectors = [
   ['.s17-local-note', '.v617-local-note'],
   ['.batch03-footer', '.v617-session-footer'],
   ['.batch03-footer button', '.v617-session-footer button'],
+];
+const terminalSelectors = [
+  ['.popup-frame', '.v617-session'],
+  ['.popup-header', '.v617-lifecycle-header'],
+  ['.brand-mark', '.pre-brand-mark'],
+  ['.brand-name', '.pre-brand strong'],
+  ['.header-status', '.v617-lifecycle-status'],
+  ['.idle-content', '.v617-terminal-content'],
+  ['.idle-content h2', '.v617-terminal-content h2'],
+  ['.idle-content .section-copy', '.v617-terminal-content p'],
+  ['.profile-field', '.v617-ended-profile'],
+  ['.profile-select-wrap', '.v617-ended-select'],
+  ['.profile-select-wrap select', '.v617-ended-select select'],
+  ['.profile-helper', '.v617-ended-profile .pre-helper'],
+  ['.idle-content > .primary', '.v617-terminal-content > .primary'],
+  ['.link-button', '.v617-terminal-companion'],
 ];
 const dialogSelectors = [
   ['.s17-dialog-head', '.v617-dialog-head'],
@@ -188,6 +206,8 @@ try {
         'session-failed': 'failed',
         reconnect: 'disconnected',
         'pair-reconnecting': 'reconnecting',
+        ending: 'ending',
+        ended: 'ended',
       }[referenceState];
       await control.getByRole('button', { name: fixtureState, exact: true }).click();
       await original.evaluate((value) => {
@@ -198,7 +218,7 @@ try {
 
       let refSelector = '.popup-frame';
       let actualSelector = '.v617-session';
-      let mappings = selectors;
+      let mappings = state === 'ending' || state === 'ended' ? terminalSelectors : selectors;
       if (state.endsWith('-details')) {
         await popup.locator('.pre-status').click();
         await original.evaluate(() => globalThis.batch02Toggle('Details'));
@@ -392,6 +412,12 @@ try {
   await expect(popup.getByRole('heading', { name: 'Reconnecting session…' })).toBeVisible();
   await popup.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(popup.getByRole('heading', { name: 'Session disconnected' })).toBeVisible();
+  await control.getByRole('button', { name: 'ended', exact: true }).click();
+  await expect(popup.getByRole('heading', { name: 'Session ended' })).toBeVisible();
+  await popup.getByRole('combobox', { name: 'Context profile' }).selectOption('software');
+  await expect(popup.getByRole('combobox', { name: 'Context profile' })).toHaveValue('software');
+  await popup.getByRole('button', { name: 'Create session' }).click();
+  await expect(popup.getByRole('heading', { name: 'Creating session…' })).toBeVisible();
   log('V6.17 Batch 03 screen comparisons:', results.length);
   log('V6.17 Batch 03 discrepancies:', failures);
   assert.deepEqual(pageErrors, []);
