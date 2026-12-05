@@ -709,6 +709,9 @@
 }
 .popup.b04-popup .recent-scroll:has(.b04-feed-empty) {
   padding: 12px;
+  /* Match the reference feed's inherited reading-size line box, including
+     the empty-state icon. The title and helper keep their explicit sizes. */
+  font-size: var(--answer-size);
 }
 .b04-feed-empty {
   display: grid;
