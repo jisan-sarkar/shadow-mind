@@ -4,14 +4,6 @@
 * {
   box-sizing: border-box;
 }
-body {
-  margin: 0;
-  background: var(--bg);
-  color: var(--ink);
-  font:
-    1rem/1.55 system-ui,
-    sans-serif;
-}
 main {
   width: min(100% - 32px, 1360px);
   margin: clamp(16px, 4vw, 32px) auto;
@@ -84,55 +76,10 @@ p,
 a {
   color: var(--accent);
 }
-button,
-select,
-input {
-  font: inherit;
-}
-input:not([type='radio'], [type='checkbox']),
-select,
 button {
-  min-height: 44px;
-  border: 1px solid var(--control-border);
-  background: var(--panel);
-  color: var(--ink);
-  border-radius: 8px;
-  padding: 8px 12px;
-  min-width: 0;
-}
-input:not([type='radio'], [type='checkbox']),
-select {
-  width: 100%;
-}
-button {
-  cursor: pointer;
   justify-self: start;
-  max-inline-size: 100%;
-  overflow-wrap: anywhere;
 }
-button:hover:not(:disabled) {
-  background: var(--control-hover);
-}
-button:active:not(:disabled) {
-  border-color: var(--focus);
-  background: var(--control-active);
-}
-button:disabled {
-  cursor: default;
-  opacity: 0.55;
-}
-.primary {
-  background: var(--accent);
-  color: var(--on-accent);
-  font-weight: 650;
-}
-.primary:hover:not(:disabled) {
-  background: var(--accent-hover);
-  color: var(--on-accent);
-}
-.primary:active:not(:disabled) {
-  background: var(--accent-active);
-}
+
 .key-field > input {
   flex: 1;
 }
@@ -163,7 +110,7 @@ button:disabled {
 }
 :focus-visible {
   outline: 2px solid var(--focus);
-  outline-offset: 3px;
+  outline-offset: 2px;
 }
 @media (max-width: 440px) {
   main {
@@ -1015,7 +962,7 @@ button:disabled {
 }
 .behavior-context-label input:focus-visible {
   outline: 2px solid var(--focus);
-  outline-offset: 3px;
+  outline-offset: 2px;
 }
 .behavior-context > p {
   padding-left: 49px;
