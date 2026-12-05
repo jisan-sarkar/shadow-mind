@@ -502,7 +502,14 @@ try {
     await expect.poll(popupText).toContain('Everyone has consented');
     await expectPopupFits();
     if (action === 'Resume session') await toolbarShot('consent-resume');
-    await popup("document.querySelector('input[type=checkbox]').click()");
+    const consentCheckbox = 'section[aria-label="Capture authorization"] input[type="checkbox"]';
+    const consentState = () =>
+      popup<boolean | null>(
+        `document.querySelector(${JSON.stringify(consentCheckbox)})?.checked ?? null`,
+      );
+    await expect.poll(consentState).toBe(false);
+    await popup(`document.querySelector(${JSON.stringify(consentCheckbox)}).click()`);
+    await expect.poll(consentState).toBe(true);
     await click('Start capture');
   }
   async function pairManual(code: string) {
@@ -1655,7 +1662,9 @@ try {
   // A reopened toolbar popup initially renders its loading/ready screen.
   // Require the connected control to mount before reading or changing it.
   const readAnswerMode = () =>
-    popup<string | null>(`document.querySelector('select[aria-label="Answer mode"]')?.value ?? null`);
+    popup<string | null>(
+      `document.querySelector('select[aria-label="Answer mode"]')?.value ?? null`,
+    );
   await expect.poll(readAnswerMode).toBe('automatic');
   await popup(`(() => {
     const select = document.querySelector('select[aria-label="Answer mode"]');
