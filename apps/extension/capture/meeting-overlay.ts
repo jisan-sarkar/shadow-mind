@@ -13,6 +13,7 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
     questionPreview: HTMLElement;
     section: HTMLElement;
     status: HTMLElement;
+    captureStatus: HTMLElement;
     feedback: HTMLElement;
     screenshot: HTMLButtonElement;
     composer: HTMLDetailsElement;
@@ -76,11 +77,37 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
         --control-border: #68748a; --control: #282e3c; --hover: #313849; --focus: #bac5ff;
         --accent: #a5b4fc; --success: #4ade80; --pressed: #222735; --selected: #343b53;
         --answer-size: 1rem;
+        --warning: #fbbf24; --canvas: #141821;
         display: flex; flex-direction: column; gap: 6px;
         block-size: 100%; min-width: 0; overflow: auto; overscroll-behavior: contain;
-        padding: 10px; border: 1px solid var(--border); border-radius: 10px;
-        background: var(--panel); color: var(--ink); font: 14px/1.45 system-ui, sans-serif;
+        padding: 10px; border: 1px solid var(--control-border); border-radius: 10px;
+        background: var(--panel); color: var(--ink); font: 14px/1.5 system-ui, sans-serif;
+        box-shadow: 0 8px 24px #0005;
+        scrollbar-width: thin; scrollbar-color: var(--control-border) var(--panel);
       }
+      section[data-collapsed="true"] { block-size: auto; }
+      section > :not(.feed) { flex: none; min-width: 0; }
+      header { padding-bottom: 4px; }
+      header strong { font-size: 14px; font-weight: 650; }
+      .brand-mark { color: var(--accent); flex: none; }
+      .status-row { display: flex; gap: 5px 12px; flex-wrap: wrap; align-items: center;
+        font-size: 12px; color: var(--muted); }
+      .capture-status { color: var(--success); font-weight: 600; }
+      .capture-status[data-paused="true"] { color: var(--warning); }
+      .capture-status::before { content: ''; display: inline-block; width: 7px; height: 7px;
+        margin-inline-end: 6px; border-radius: 50%; background: currentColor; }
+      .session-tools { font-size: 12px; }
+      .session-tools summary, .composer summary, .answer-actions summary, .answer-sources summary {
+        color: var(--muted); cursor: pointer; padding: 3px 2px; overflow-wrap: anywhere; }
+      summary:hover { color: var(--ink); }
+      summary:focus-visible, textarea:focus-visible, select:focus-visible {
+        outline: 2px solid var(--focus); outline-offset: -2px; }
+      .session-tools nav { padding-block: 6px; }
+      footer { border-top: 1px solid var(--border); padding-top: 4px; }
+      footer button { font-size: 12px; }
+      header button { font-size: 12px; min-height: 28px; }
+      .notice { color: var(--muted); font-size: 12px; }
+      .empty-feed { display: block; padding: 10px 4px; }
       section[data-answer-size="small"] { --answer-size: .875rem; }
       section[data-answer-size="large"] { --answer-size: 1.125rem; }
       header, nav, footer { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; flex: none; }
@@ -96,8 +123,13 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
       button:active:not(:disabled) { background: var(--pressed); }
       button:disabled { opacity: .65; cursor: default; }
       button[aria-busy="true"] { cursor: progress; }
-      .composer { flex: 0 0 auto; margin: 0 8px; font: inherit; }
+      .composer { flex: 0 0 auto; margin: 0; font: inherit; border: 1px solid var(--border);
+        border-radius: 8px; padding: 4px 7px; }
       .composer[open] { display: grid; flex: 0 1 auto; gap: 4px; min-height: 3rem; max-height: 45%; overflow: auto; }
+      .composer textarea::placeholder { color: var(--muted); opacity: 1; }
+      .composer .send-answer { background: var(--accent); color: #171b29; font-weight: 600; }
+      .composer .send-answer:hover:not(:disabled) { background: var(--focus); }
+      .composer .send-answer:active:not(:disabled) { background: #8e9de8; }
       .composer textarea { box-sizing: border-box; width: 100%; min-height: 2.8em; max-height: 6.5em;
         resize: vertical; font: inherit; color: inherit; background: transparent;
         border: 1px solid var(--border); border-radius: 6px; padding: 4px; }
@@ -112,8 +144,14 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
       @media (prefers-reduced-motion: reduce) { button { transition: none; } }
       .move { touch-action: none; cursor: move; user-select: none; }
       .resize { touch-action: none; cursor: nwse-resize; user-select: none; margin-inline-start: auto; }
-      .feed { flex: 1; min-width: 0; min-height: min(50px, 20vh); overflow: auto;
-        overscroll-behavior: contain; padding: 0 4px; }
+      .feed { flex: 1 1 0; min-width: 0; min-height: min(75px, 20vh); overflow: auto;
+        overscroll-behavior: contain; padding: 8px; border: 1px solid var(--border);
+        border-radius: 8px; background: var(--canvas);
+        scrollbar-width: thin; scrollbar-color: var(--control-border) var(--canvas); }
+      .feed article { min-width: 0; }
+      .feed h2 { line-height: 1.4; margin-bottom: 6px; }
+      .feed .markdown p { margin-block: 5px; }
+      .feed .markdown ul, .feed .markdown ol { padding-inline-start: 1.25em; }
       [hidden] { display: none !important; }
       [role="status"]:empty { display: none; }
       article + article { border-top: 1px solid var(--border); margin-top: 10px; padding-top: 8px; }
@@ -137,7 +175,18 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
     title.textContent = 'Shadow Mind';
     const status = document.createElement('span');
     status.setAttribute('role', 'status');
+    const captureStatus = document.createElement('span');
+    captureStatus.className = 'capture-status';
+    const statusRow = document.createElement('div');
+    statusRow.className = 'status-row';
+    statusRow.append(captureStatus, status);
+    const sessionTools = document.createElement('details');
+    sessionTools.className = 'session-tools';
+    const toolsLabel = document.createElement('summary');
+    toolsLabel.textContent = 'Session controls';
     const nav = document.createElement('nav');
+    nav.setAttribute('aria-label', 'Session controls');
+    sessionTools.append(toolsLabel, nav);
     const footer = document.createElement('footer');
     const feedback = document.createElement('p');
     feedback.className = 'notice';
@@ -200,7 +249,8 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
       created.collapsed = !created.collapsed;
       control.textContent = created.collapsed ? 'Expand' : 'Minimize';
       control.setAttribute('aria-expanded', String(!created.collapsed));
-      nav.hidden = footer.hidden = composer.hidden = created.collapsed;
+      section.dataset.collapsed = String(created.collapsed);
+      sessionTools.hidden = footer.hidden = composer.hidden = created.collapsed;
       body.hidden = created.collapsed || created.showingTranscript;
       transcript.hidden = created.collapsed || !created.showingTranscript;
       questionPreview.hidden = created.collapsed || !questionPreview.textContent;
@@ -271,6 +321,7 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
     const attach = button('Attach screenshot', (control) => request(control, 'ask-attachment'));
     const selected = button('Attach selection', (control) => request(control, 'ask-selection'));
     const send = button('Send', submit);
+    send.className = 'send-answer';
     const stop = button('Stop Generation', (control) => {
       const card =
         created.current.live?.cards.find(
@@ -473,6 +524,7 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
       questionPreview,
       section,
       status,
+      captureStatus,
       feedback,
       screenshot,
       composer,
@@ -506,10 +558,15 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
     };
     adjust(move, 'move');
     adjust(resize, 'resize');
-    header.append(title, move, minimize, close, status);
-    nav.append(pause, audio, video, analyze, screenshot, mode, generate, stop);
-    footer.append(transcriptButton, jump, reset, resize);
-    section.append(header, nav, feedback, questionPreview, body, transcript, composer, footer);
+    const mark = document.createElement('span');
+    mark.className = 'brand-mark';
+    mark.textContent = '◇';
+    mark.setAttribute('aria-hidden', 'true');
+    header.append(mark, title, move, minimize, close);
+    nav.append(pause, audio, video, analyze, screenshot, mode, generate, stop, reset);
+    footer.append(transcriptButton, jump, resize);
+    section.append(header, statusRow, sessionTools, feedback, questionPreview);
+    section.append(body, transcript, composer, footer);
     root.append(style, section);
     document.documentElement.append(host);
     observer.observe(document.documentElement, { childList: true });
@@ -646,10 +703,7 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
         : conversation?.waiting
           ? ['Waiting for question completion…']
           : []),
-    ...(paused ? ['Paused'] : data.audio || data.vision ? ['Capture active'] : ['Connected']),
-    ...(data.controls?.knowledgeProfile
-      ? [`Context profile · ${data.controls.knowledgeProfile.name}`]
-      : []),
+    ...(data.controls?.knowledgeProfile ? [data.controls.knowledgeProfile.name] : []),
     ...(data.capturing
       ? ['Processing screenshot']
       : data.analyzing
@@ -658,6 +712,12 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
           ? [data.notice]
           : []),
   ].join(' · ');
+  const captureStatus = paused
+    ? 'Paused · Capture stopped'
+    : `Active · Audio ${data.audio ? 'on' : 'off'} · Video ${data.vision ? 'on' : 'off'}`;
+  if (panel.captureStatus.textContent !== captureStatus)
+    panel.captureStatus.textContent = captureStatus;
+  panel.captureStatus.dataset.paused = String(paused);
   if (panel.status.textContent !== status) panel.status.textContent = status;
   panel.pause.textContent = paused ? 'Resume' : 'Pause';
   panel.pause.dataset.action = paused ? 'resume' : 'pause';
@@ -671,7 +731,7 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
     button.dataset.pending = String(pending);
     button.setAttribute('aria-pressed', String(active));
   }
-  panel.screenshot.disabled = !data.vision || data.capturing;
+  panel.screenshot.disabled = paused || !data.vision || data.capturing;
   panel.analyze.disabled = paused || Boolean(data.analyzing);
   panel.analyze.title = data.shortcut ?? '';
 
@@ -713,7 +773,10 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
       meta.className = 'meta';
       const answer = document.createElement('div');
       answer.className = 'markdown';
-      article.append(document.createElement('h2'), meta, answer);
+      const question = document.createElement('h2');
+      question.dir = 'auto';
+      answer.dir = 'auto';
+      article.append(question, meta, answer);
     }
     const [question, meta, answer] = Array.from(article.children) as HTMLElement[];
     if (question!.textContent !== card.question) question!.textContent = card.question;
@@ -879,7 +942,8 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
   }
   if (!cards.length) {
     const empty = document.createElement('small');
-    empty.textContent = 'Waiting for a question.';
+    empty.className = 'empty-feed';
+    empty.textContent = 'Answers will appear here when you ask AI or a question is detected.';
     panel.body.replaceChildren(empty);
   }
   if (following) panel.body.scrollTop = panel.body.scrollHeight;

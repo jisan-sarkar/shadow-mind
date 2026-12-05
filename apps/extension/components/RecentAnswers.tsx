@@ -63,7 +63,11 @@ const Answer = memo(function Answer({
         {status === 'cancelled' && ' · Answer interrupted'}
       </p>
       <h3 dir="auto">{question}</h3>
-      {text && <div className="markdown" dir="auto">{elements(answerMarkdown(text))}</div>}
+      {text && (
+        <div className="markdown" dir="auto">
+          {elements(answerMarkdown(text))}
+        </div>
+      )}
       <AnswerSources
         profile={knowledgeProfile}
         sources={knowledgeSources}

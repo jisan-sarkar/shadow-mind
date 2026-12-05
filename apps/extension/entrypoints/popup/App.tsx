@@ -518,8 +518,9 @@ export default function App() {
       {askOpen ? 'Close Ask AI' : 'Ask AI'}
     </button>
   );
+  const composerHidden = !askOpen && status.viewerMode !== 'live';
   const composerPanel = (
-    <div ref={askPanel} id="popup-ask-panel" hidden={!askOpen && status.viewerMode !== 'live'}>
+    <div ref={askPanel} id="popup-ask-panel" hidden={composerHidden}>
       {askComposer}
     </div>
   );
@@ -567,10 +568,11 @@ export default function App() {
     setup: 'Setup required',
     ready: 'Ready to assist',
   }[idleKind];
+  const captureFrame =
+    visionState === 'active' ? () => void run({ type: 'capture-answer' }) : undefined;
+  const connectedLayout = status.viewerMode === 'live' && !consent && screen === 'session';
   return (
-    <main
-      className={`popup${status.viewerMode === 'live' && !consent && screen === 'session' ? ' connected-popup' : ''}`}
-    >
+    <main className={connectedLayout ? 'popup connected-popup' : 'popup'}>
       <header>
         <div className="popup-brand">
           <h1>
@@ -1071,9 +1073,7 @@ export default function App() {
                 </div>
               );
             })}
-            captureAnswer={
-              visionState === 'active' ? () => void run({ type: 'capture-answer' }) : undefined
-            }
+            captureAnswer={captureFrame}
           />
           <p className="capture-source">
             {masterPaused

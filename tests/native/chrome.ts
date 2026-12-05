@@ -837,6 +837,12 @@ try {
         console.log('Native transcript synchronized between popup, overlay and companion.');
         const initial = await overlayBounds(meeting);
         assert(initial);
+        await expect
+          .poll(async () => {
+            const { root } = await overlay.send('DOM.getDocument', { depth: -1, pierce: true });
+            return JSON.stringify(root).includes('Active · Audio on · Video on');
+          })
+          .toBe(true);
         const move = await overlayButton(overlay, 'Move');
         await meeting.mouse.move(move.x, move.y);
         await meeting.mouse.down();
@@ -869,8 +875,14 @@ try {
         await expect.poll(indicators).toEqual(capturing);
         const expand = await overlayButton(overlay, 'Expand');
         await meeting.mouse.click(expand.x, expand.y);
-        await meeting.setViewportSize({ width: 360, height: 480 });
-        await expect.poll(() => overlayBounds(meeting)).toMatchObject({ withinViewport: true });
+        for (const size of [
+          { width: 360, height: 480 },
+          { width: 320, height: 230 },
+          { width: 768, height: 600 },
+        ]) {
+          await meeting.setViewportSize(size);
+          await expect.poll(() => overlayBounds(meeting)).toMatchObject({ withinViewport: true });
+        }
         await meeting.setViewportSize({ width: 1280, height: 720 });
         if (shots) await meeting.screenshot({ path: resolve(shots, 'phase2-overlay.png') });
 
