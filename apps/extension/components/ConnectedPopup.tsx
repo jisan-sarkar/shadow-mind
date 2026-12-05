@@ -115,6 +115,8 @@ function PopupMenu({
           key={label}
           type="button"
           className={current ? 'current' : undefined}
+          aria-label={detail ? label : undefined}
+          aria-description={detail}
           disabled={disabled}
           onClick={() => {
             onClose(true);

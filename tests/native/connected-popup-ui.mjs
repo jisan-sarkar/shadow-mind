@@ -215,7 +215,7 @@ try {
   await actual.keyboard.press('Escape');
   await expect(popup.getByRole('button', { name: 'More actions' })).toBeFocused();
   await popup.getByRole('button', { name: 'Answer view', exact: true }).click();
-  await expect(popup.getByRole('button', { name: 'Popup Read answers here' })).toBeFocused();
+  await expect(popup.getByRole('button', { name: 'Popup', exact: true })).toBeFocused();
   await actual.keyboard.press('ArrowDown');
   await actual.keyboard.press('Enter');
   await expect(actual.locator('output')).toHaveText('In-Tab Overlay');

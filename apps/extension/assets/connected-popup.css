@@ -8,7 +8,12 @@
   position: relative;
   background: var(--bg);
   scrollbar-width: thin;
+  scrollbar-gutter: auto;
   scrollbar-color: var(--control-border) var(--bg);
+}
+
+.b04-popup *:not(.recent-scroll):not(#popup-ask-panel):not(.conversation-transcript) {
+  scrollbar-width: auto;
 }
 .b04-popup .b04-header {
   position: relative;

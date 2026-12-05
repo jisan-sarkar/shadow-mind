@@ -437,16 +437,27 @@ try {
       });
   }
   async function click(label: string) {
+    // The approved connected toolbar groups navigation in two disclosure menus.
+    // Exercise the visible trigger before invoking a relocated action.
+    const connected = await popup<boolean>("Boolean(document.querySelector('.b04-popup'))");
+    if (connected) {
+      if (label === 'Session actions') label = 'Session options';
+      if (label === 'Keyboard shortcuts') {
+        await click('More actions');
+        label = 'Quick commands';
+      }
+      if (label === 'In-Tab Overlay' || label === 'Hide overlay') await click('Answer view');
+    }
     const code = JSON.stringify(label);
     await expect
       .poll(() =>
         popup<boolean>(
-          `[...document.querySelectorAll('button')].some(button => (button.textContent.trim() === ${code} || button.getAttribute('aria-label') === ${code}) && !button.disabled)`,
+          `[...document.querySelectorAll('button')].some(button => (button.textContent.trim() === ${code} || button.getAttribute('aria-label') === ${code}) && !button.disabled && button.getClientRects().length > 0)`,
         ),
       )
       .toBe(true);
     await popup(
-      `[...document.querySelectorAll('button')].find(button => (button.textContent.trim() === ${code} || button.getAttribute('aria-label') === ${code})).click()`,
+      `[...document.querySelectorAll('button')].find(button => (button.textContent.trim() === ${code} || button.getAttribute('aria-label') === ${code}) && !button.disabled && button.getClientRects().length > 0).click()`,
     );
   }
   async function indicators() {
@@ -1108,7 +1119,7 @@ try {
         await expect
           .poll(() =>
             popup(`(() => {
-              const end = document.querySelector('.popup-footer .danger').getBoundingClientRect();
+              const end = document.querySelector('.b04-footer button').getBoundingClientRect();
               const feed = document.querySelector('.conversation-feed').getBoundingClientRect();
               return end.top >= 0 && end.bottom <= innerHeight && feed.height >= 88;
             })()`),
@@ -1952,7 +1963,7 @@ try {
   await compactPopup.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
   await compactPopup.setViewportSize({ width: 320, height: 230 });
   await compactPopup.goto(`chrome-extension://${extensionId}/popup.html`);
-  await expect(compactPopup.getByRole('group', { name: 'Answer view' })).toBeVisible();
+  await expect(compactPopup.getByRole('button', { name: 'Answer view', exact: true })).toBeVisible();
   await expect(compactPopup.locator('html')).toHaveCSS('color-scheme', 'dark');
   // The production share surface must not fabricate a usable invitation.
   await compactPopup.setViewportSize({ width: 420, height: 598 });
@@ -1964,13 +1975,13 @@ try {
   await pageShot(compactPopup, 'v617-production-share-unavailable');
   await compactPopup.keyboard.press('Escape');
   await expect(shareDialog).toBeHidden();
-  await compactPopup.getByRole('button', { name: 'Session actions' }).click();
+  await compactPopup.getByRole('button', { name: 'Session options' }).click();
   await compactPopup.getByRole('button', { name: 'Session link & QR' }).click();
   await expect(compactPopup.getByRole('heading', { name: 'Session ready' })).toBeVisible();
   await expect(compactPopup.getByRole('button', { name: 'Copy session link' })).toBeDisabled();
   await pageShot(compactPopup, 'v617-production-session-ready');
   await compactPopup.getByRole('button', { name: 'Continue in popup' }).click();
-  await expect(compactPopup.getByRole('group', { name: 'Answer view' })).toBeVisible();
+  await expect(compactPopup.getByRole('button', { name: 'Answer view', exact: true })).toBeVisible();
   await compactPopup.setViewportSize({ width: 320, height: 230 });
   await compactPopup.evaluate(() => {
     const settings = new BroadcastChannel('shadow-mind-settings');
@@ -2038,12 +2049,13 @@ try {
       ),
     )
     .toBeLessThan(28);
-  await compactPopup.getByRole('button', { name: 'Keyboard shortcuts' }).click();
+  await compactPopup.getByRole('button', { name: 'More actions' }).click();
+  await compactPopup.getByRole('button', { name: 'Quick commands' }).click();
   await expect(compactPopup.getByRole('region', { name: 'Quick commands' })).toBeVisible();
   await pageShot(compactPopup, 'fixture-popup-quick-commands');
   await compactPopup.keyboard.press('Escape');
   await expect(compactPopup.getByRole('region', { name: 'Quick commands' })).toHaveCount(0);
-  await expect(compactPopup.getByRole('button', { name: 'Keyboard shortcuts' })).toBeFocused();
+  await expect(compactPopup.getByRole('button', { name: 'More actions' })).toBeFocused();
   for (const width of [320, 360, 380, 420, 440]) {
     await compactPopup.setViewportSize({ width, height: 598 });
     await expectNoHorizontalOverflow(compactPopup);
@@ -2051,12 +2063,12 @@ try {
       element.scrollTop = 0;
     });
     await expect(
-      compactPopup.getByRole('button', { name: 'End Session', exact: true }),
+      compactPopup.getByRole('button', { name: 'End session', exact: true }),
     ).toBeInViewport({ ratio: 1 });
     await expect(compactPopup.getByRole('form', { name: 'Ask AI' })).toBeInViewport();
     await expect(providerSetup).toBeInViewport({ ratio: 1 });
     await expect(answerViewport).toBeInViewport();
-    await expect(compactPopup.getByRole('combobox', { name: 'Context profile' })).toBeInViewport({
+    await expect(compactPopup.getByRole('button', { name: 'Session options' })).toBeInViewport({
       ratio: 1,
     });
     await expect(compactPopup.getByRole('combobox', { name: 'Answer mode' })).toBeInViewport({
@@ -2072,7 +2084,7 @@ try {
     for (const height of [230, 320, 480]) {
       await compactPopup.setViewportSize({ width, height });
       await expectNoHorizontalOverflow(compactPopup);
-      for (const name of ['Send', 'End Session']) {
+      for (const name of ['Send', 'End session']) {
         const action = compactPopup.getByRole('button', { name, exact: true });
         await action.scrollIntoViewIfNeeded();
         await expect(action).toBeInViewport({ ratio: 1 });
@@ -2131,8 +2143,10 @@ try {
     await expect(compactPopup.getByText(text, { exact: true }).first()).toBeVisible();
     await expectNoHorizontalOverflow(compactPopup);
   }
-  await compactPopup.getByRole('button', { name: 'Session actions' }).click();
+  await compactPopup.getByRole('button', { name: 'Session options' }).click();
   await expect(compactPopup.getByLabel('Role and résumé context')).toBeVisible();
+  await compactPopup.getByText('Context profile and instructions', { exact: true }).click();
+  await expect(compactPopup.getByRole('combobox', { name: 'Context profile' })).toBeVisible();
   await expectNoHorizontalOverflow(compactPopup);
   await compactPopup.getByRole('button', { name: 'Back to session' }).click();
   await compactPopup.getByRole('button', { name: 'Analyze video frame' }).click();
@@ -2158,7 +2172,11 @@ try {
     settings.close();
   });
   // A terminal session update must unlock Create session even if the old reply never arrives.
-  await compactPopup.getByRole('button', { name: 'End Session', exact: true }).click();
+  await compactPopup.getByRole('button', { name: 'End session', exact: true }).click();
+  await compactPopup
+    .getByRole('dialog', { name: 'End session for everyone?' })
+    .getByRole('button', { name: 'End session', exact: true })
+    .click();
   await compactPopup.evaluate(() => {
     const updates = new BroadcastChannel('shadow-mind-session');
     updates.postMessage({
@@ -2179,7 +2197,7 @@ try {
   await pageShot(compactPopup, 'fixture-popup-ended');
   await expect(compactPopup.getByRole('button', { name: 'Create session' })).toBeEnabled();
   await compactPopup.getByRole('button', { name: 'Create session' }).click();
-  await expect(compactPopup.getByRole('group', { name: 'Answer view' })).toBeVisible();
+  await expect(compactPopup.getByRole('button', { name: 'Answer view', exact: true })).toBeVisible();
   await compactPopup.close();
   console.log('Packaged popup recovered from a terminal update with a pending end reply.');
   console.log('Packaged popup reflowed at 320–440 CSS pixels with dark-only styling.');
