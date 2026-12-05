@@ -611,7 +611,7 @@ try {
     createGate = Promise.withResolvers<void>();
     try {
       await click('Create session');
-      await expect.poll(popupText).toContain('Connecting…');
+      await expect.poll(popupText).toContain('Creating session…');
       await toolbarShot('connecting');
       await click('Cancel');
       await expect.poll(popupText).toContain('Start a session');
@@ -2090,7 +2090,7 @@ try {
       status: { phase: 'ready', viewerMode: undefined, viewerPaired: false },
       text: 'Pairing code expired',
     },
-    { status: { phase: 'connecting' }, text: 'Connecting…' },
+    { status: { phase: 'connecting' }, text: 'Creating session…' },
     { status: { phase: 'ending' }, text: 'Ending session…' },
     {
       status: { capture: 'active', inputSince: now, source: 'captions' },
