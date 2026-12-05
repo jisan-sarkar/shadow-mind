@@ -226,6 +226,8 @@ try {
   let createGate: PromiseWithResolvers<void> | undefined;
   let answerGate: PromiseWithResolvers<void> | undefined;
   let setupFixture = false;
+  let unavailableFixture = false;
+  let readinessGate: PromiseWithResolvers<void> | undefined;
 
   app = buildApp(
     loadConfig({
@@ -310,9 +312,11 @@ try {
     new RequestLimiter(20, 30),
   );
   app.addHook('onRequest', async (request, reply) => {
-    if (setupFixture && request.url === aiSettingsPaths.capabilities) {
+    if (request.url === aiSettingsPaths.capabilities && readinessGate)
+      await readinessGate.promise;
+    if ((setupFixture || unavailableFixture) && request.url === aiSettingsPaths.capabilities) {
       await reply.send({
-        configuration: 'missing',
+        configuration: setupFixture ? 'missing' : 'unavailable',
         settingsEnabled: true,
         language: false,
         captions: false,
@@ -553,6 +557,43 @@ try {
   await expectPopupFits();
   await toolbarShot('disconnected');
   if (shots) {
+    const readiness = await context.newPage();
+    readinessGate = Promise.withResolvers<void>();
+    try {
+      await readiness.setViewportSize({ width: 420, height: 598 });
+      await readiness.goto(`chrome-extension://${extensionId}/popup.html`);
+      await expect(readiness.getByRole('heading', { name: 'Checking connection…' })).toBeVisible();
+      await expect(readiness.getByRole('button', { name: 'Create session' })).toHaveCount(0);
+      await pageShot(readiness, 'popup-tab-readiness-checking');
+      readinessGate.resolve();
+      readinessGate = undefined;
+      await expect(readiness.getByRole('heading', { name: 'Start a session' })).toBeVisible();
+      const profile = readiness.getByRole('button', { name: 'Context profile General assistance' });
+      await profile.click();
+      await expect(readiness.getByRole('option', { name: 'General assistance' })).toBeFocused();
+      await pageShot(readiness, 'popup-tab-profile-list');
+      await readiness.keyboard.press('Escape');
+      await expect(profile).toBeFocused();
+      await expect(readiness.getByRole('listbox')).toHaveCount(0);
+      await readiness.getByRole('button', { name: 'Ready. View readiness details' }).click();
+      await expect(readiness.getByText('Server connection', { exact: true })).toBeVisible();
+      await readiness.keyboard.press('Escape');
+      for (const width of [420, 320]) {
+        await readiness.setViewportSize({ width, height: 598 });
+        await expectNoHorizontalOverflow(readiness);
+        await pageShot(readiness, `popup-tab-ready-${width}`);
+      }
+      unavailableFixture = true;
+      await readiness.reload();
+      await expect(readiness.getByRole('heading', { name: 'AI unavailable' })).toBeVisible();
+      await expect(readiness.getByRole('button', { name: 'Create session' })).toHaveCount(0);
+      await pageShot(readiness, 'popup-tab-ai-unavailable');
+    } finally {
+      readinessGate?.resolve();
+      readinessGate = undefined;
+      unavailableFixture = false;
+      await readiness.close();
+    }
     setupFixture = true;
     const setup = await context.newPage();
     try {
@@ -974,6 +1015,12 @@ try {
       ),
     )
     .toBe('Orchid practice');
+  await popup("document.querySelector('.pre-select').click()");
+  await expect.poll(popupText).toContain('Your profiles');
+  await popup("document.querySelector('[role=option][aria-selected=true]').click()");
+  await expect.poll(() => popup("document.querySelector('#pre-profile-value')?.textContent")).toBe(
+    'Orchid practice',
+  );
   console.log(
     'Native Settings opens from the disconnected popup, authenticates, and persists appearance.',
   );
