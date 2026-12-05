@@ -1,0 +1,54 @@
+# V6.17 UI parity — implementation batch 00
+
+Status: preflight partially complete; no production UI changes or parity sign-off.
+
+## Frozen reference and branch
+
+- Approved HTML SHA-256: `5a132da1fc6c8c5d9945f0da9bf15c7a14ac8b7fd65d7b8a9a0fa81b2d79f72d`. Standalone upload and implementation-pack copy match.
+- Baseline dev commit: `44b4fc09b89c1845bc09c94ffca618304d57d6b4`.
+- Integration branch: `ui-v617/integration`; all future PRs target dev, never main.
+- V6.17 effective CSS/JS wins over historical batches; exclude simulation controls and mock transports from production.
+- Preserve existing features, secure credentials, capture consent and browser-managed UI. No merge or deployment without approval and passing required gates.
+
+## Evidence
+
+- [Dev CI baseline](https://github.com/jisan-sarkar/shadow-mind/actions/runs/47513482995): typecheck, build, unit/component tests, lint, synthetic browser integration and formatting passed. Native Chromium integration failed waiting for the Screenshot quality combobox; Compose and Chrome package verification were skipped.
+- [Stage 3 draft PR #1](https://github.com/jisan-sarkar/shadow-mind/pull/1): remains open and unmerged; its head is `9e2c1e167a2f89d5657a5c1336b29a82185b9d77`. CI failed typecheck and formatting. It contains potentially reusable owner/session service and authorization changes, gated by VITE_INDEPENDENT_LIVE, but no complete secure guest invitation or recovery workflow. Do not merge or cherry-pick wholesale.
+- Chromium rendered 37 reference screenshots: 18 popup lifecycle states at 420px, four at 320px, seven settings views (including Privacy and Troubleshooting), seven overlay modes, one browser illustration. Retrieved 14 actual screenshots from CI artifact 15930426721. A downloadable evidence pack was produced outside the repository. Screenshots use differing viewports and fixtures, so comparison is qualitative, not pixel parity. No matched production screenshot suite or new workspace tests ran locally: GitHub DNS unavailable in execution sandbox, Node 22 installed rather than 24, pnpm missing. Reference HTML rendered via set_content; no real session backend tested.
+
+## Implementation scope and source map
+
+| Batch | Scope | Initial production locations |
+| --- | --- | --- |
+| 01 | Foundation | packages/shared/ui-tokens.css; apps/extension/assets/foundation.css, styles.css; options/styles.css |
+| 02 | Before connection | apps/extension/entrypoints/popup/App.tsx; lib/api.ts; background.ts |
+| 03 | Independent session and share | extension/session/session-manager.ts, session-state.ts; components/PairingCode.tsx; server/src/sessions; server/src/realtime/gateway.ts; shared/src/contracts.ts |
+| 04 | Connected popup | extension/entrypoints/popup/App.tsx; components/AnalysisTools.tsx; packages/ui/src/ConversationFeed.tsx |
+| 05 | Ask AI and feed | packages/ui/src/AskComposer.tsx, ConversationFeed.tsx, AnswerActions.tsx, ask.css; extension/components/RecentAnswers.tsx |
+| 06 | Session options and authorization | popup/App.tsx; extension/capture; background.ts; shared/src/live-controls.ts |
+| 07 | AI Configuration | packages/ui/src/AiConfiguration.tsx, ai-configuration.css; extension/options/App.tsx; server/src/settings |
+| 08 | Capture settings | extension/components/CaptureSettings.tsx; lib/capture-preferences.ts |
+| 09 | AI Behavior | packages/ui/src/AnswerBehavior.tsx; extension/options/App.tsx |
+| 10 | Shortcuts | extension/components/ShortcutSettings.tsx; lib/commands.ts; wxt.config.ts |
+| 11 | Preferences | extension/options/App.tsx; lib/theme.ts; shared/src/appearance.ts; packages/ui/src/AnswerVoice.tsx |
+| 12 | Supporting interfaces | extension/options/App.tsx; packages/ui/src/ServerStatus.tsx |
+| 13 | In-tab overlay | extension/capture/meeting-overlay.ts; lib/messaging.ts |
+| 14 | Browser-level | extension/entrypoints/background.ts; wxt.config.ts; tests/native/chrome.ts |
+| 15 | Joined Web Companion | apps/web/src/pages/LivePage.tsx; components/PairingForm.tsx; session/SessionProvider.tsx; router.tsx; server session/realtime |
+| 16 | Integration and final parity | tests/e2e; tests/native; server, extension, shared and web test suites; .github/workflows/ci.yml |
+
+Paths abbreviated by application where clear. This is an initial map, not exhaustive component-level audit.
+
+## Confirmed gaps
+
+- Dark token palette aligns substantially; control dimensions, interaction states and composition still require measured comparison.
+- Setup popup uses legacy copy, action order and controls; independent Session Ready and direct secure sharing not present in dev.
+- Settings nav and support hierarchy differ; capture presets are horizontal rather than stacked; AI Behavior answer mode is a select rather than segmented controls; preferences use selects rather than visual cards; shortcuts differ in grouping and spacing.
+- Joined Web Companion still uses pairing form. Overlay, authorization, all secondary states and real native behavior require matched test fixtures.
+- Existing admin authorization must remain intact; do not remove it to mimic the prototype.
+
+## Acceptance gates
+
+For every batch, use matching synthetic data/state, Chromium version, OS/font, device scale, viewport and crop excluding review chrome. Compare screenshots and computed CSS geometry, colors, text, control order, scroll, focus, responsive behavior and interactions. Record exact differences; do not count nonmatching states as pixel comparisons. Test 420px and 320px popup, desktop and narrow settings, overlay presets and mobile/desktop joined web. Test all lifecycle, error, authorization, cancellation, revocation, reconnect, guest/owner and native browser paths. Never weaken security or accessibility to match a simulation.
+
+Run applicable pnpm format:check, lint, typecheck, test, build, test:e2e, test:native and test:compose using Node 24 and pnpm 10.15.0 with frozen lockfile. Resolve the existing native CI failure and establish comparable fixture-based production captures before claiming batch parity. Preserve the baseline and report real results; approval required before advancement or merge.
