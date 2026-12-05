@@ -625,7 +625,7 @@ try {
   let settingsTab = context.waitForEvent('page');
   await click('Settings');
   const settings = await settingsTab;
-  await settings.waitForURL(`chrome-extension://${extensionId}/options.html`);
+  await settings.waitForURL(`chrome-extension://${extensionId}/options.html#ai`);
   await expect(settings.getByRole('heading', { name: 'AI Configuration' })).toBeVisible();
   const settingsNav = settings.getByRole('navigation', { name: 'Settings categories' });
   if (shots) {
