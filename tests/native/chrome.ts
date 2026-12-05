@@ -545,6 +545,16 @@ try {
   });
   await expect(settings.getByRole('radio', { name: 'Light' })).toHaveCount(0);
   await settings.getByLabel('Answer font size').selectOption('large');
+  await expect(settings.getByText('Appearance saved.')).toBeVisible();
+  await settings.getByLabel('Default overlay size').selectOption('large');
+  await expect(settings.getByLabel('Default overlay size')).toHaveValue('large');
+  await expect(settings.getByText('Appearance saved.')).toBeVisible();
+  await settings.getByRole('button', { name: 'Reset appearance' }).click();
+  await expect(settings.getByLabel('Default overlay size')).toHaveValue('medium');
+  await expect(settings.getByLabel('Answer font size')).toHaveValue('medium');
+  await expect(settings.getByText('Appearance saved.')).toBeVisible();
+  await settings.getByLabel('Answer font size').selectOption('large');
+  await expect(settings.getByText('Appearance saved.')).toBeVisible();
   await expect(settings.locator('html')).toHaveAttribute('data-theme', 'dark');
   await settingsNav.getByRole('link', { name: 'Capture' }).click();
   await expect(settings.getByRole('heading', { name: 'Appearance' })).toHaveCount(0);
@@ -638,6 +648,32 @@ try {
   await archiveSettings.getByRole('button', { name: 'Save settings' }).click();
   await expect(archiveSettings.getByText('Settings saved.')).toBeVisible();
   await archiveSettings.close();
+  await expect(settings.getByRole('button', { name: 'Open session history' })).toBeEnabled();
+  await expect(settings.getByRole('button', { name: 'Manage context documents' })).toBeEnabled();
+  await settingsNav.getByRole('link', { name: 'Server and about' }).click();
+  await settings.getByRole('button', { name: 'Test server connection' }).click();
+  await expect(settings.getByText('Backend reachable.', { exact: true })).toBeVisible();
+  await settings.getByText('Troubleshooting and about', { exact: true }).click();
+  const diagnosticDownload = settings.waitForEvent('download');
+  await settings.getByRole('button', { name: 'Download diagnostics' }).click();
+  const diagnostic = await diagnosticDownload;
+  assert.equal(diagnostic.suggestedFilename(), 'shadow-mind-diagnostics.json');
+  const diagnosticPath = await diagnostic.path();
+  const report = JSON.parse(await readFile(diagnosticPath, 'utf8'));
+  assert.equal(report.connection, 'reachable');
+  assert.equal(report.protocol, PROTOCOL_VERSION);
+  assert.deepEqual(Object.keys(report).sort(), [
+    'application',
+    'checkedAt',
+    'connection',
+    'protocol',
+    'version',
+  ]);
+  for (const width of [320, 390, 768, 1440]) {
+    await settings.setViewportSize({ width, height: 740 });
+    await expectNoHorizontalOverflow(settings);
+  }
+  if (shots) await settings.screenshot({ path: resolve(shots, 'settings-server.png') });
   await settings.close();
   popup = await openPopup();
   await expect.poll(() => popup('document.documentElement.dataset.theme')).toBe('dark');

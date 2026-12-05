@@ -7,6 +7,8 @@ export const themeKey = 'appearance';
 export function useExtensionTheme() {
   const [appearance, setAppearance] = useState<Appearance>({ ...defaultAppearance, theme: 'dark' });
   const writes = useRef(Promise.resolve());
+  const [appearanceReady, setAppearanceReady] = useState(false);
+  const [appearanceLoadFailed, setAppearanceLoadFailed] = useState(false);
   useEffect(() => {
     let current = true;
     let changed = false;
@@ -14,16 +16,22 @@ export function useExtensionTheme() {
       if (current && area === 'local' && changes[themeKey]) {
         changed = true;
         setAppearance({ ...readAppearance(changes[themeKey].newValue), theme: 'dark' });
+        setAppearanceReady(true);
+        setAppearanceLoadFailed(false);
       }
     };
     chrome.storage.onChanged.addListener(change);
     void chrome.storage.local
       .get(themeKey)
       .then((result) => {
-        if (current && !changed)
+        if (current && !changed) {
           setAppearance({ ...readAppearance(result[themeKey]), theme: 'dark' });
+          setAppearanceReady(true);
+        }
       })
-      .catch(() => {});
+      .catch(() => {
+        if (current && !changed) setAppearanceLoadFailed(true);
+      });
     return () => {
       current = false;
       chrome.storage.onChanged.removeListener(change);
@@ -39,7 +47,11 @@ export function useExtensionTheme() {
       .catch(() => {})
       .then(async () => {
         const stored = await chrome.storage.local.get(themeKey);
-        const next = { ...readAppearance(stored[themeKey]), ...patch };
+        const next: Appearance = {
+          ...readAppearance(stored[themeKey]),
+          ...patch,
+          theme: 'dark',
+        };
         await chrome.storage.local.set({ [themeKey]: next });
         setAppearance({ ...next, theme: 'dark' });
       });
@@ -49,6 +61,8 @@ export function useExtensionTheme() {
 
   return {
     appearance,
+    appearanceReady,
+    appearanceLoadFailed,
     selectAppearance,
   };
 }

@@ -19,7 +19,7 @@ import {
   defaultAppearance,
   overlaySizes,
 } from '@shadow-mind/shared';
-import type { AnswerPreferences, AiSettings } from '@shadow-mind/shared';
+import type { AnswerPreferences, AiSettings, Appearance } from '@shadow-mind/shared';
 import { aiSettingsClient } from '../../lib/ai-settings';
 import { useExtensionTheme } from '../../lib/theme';
 import { SERVER_URL } from '../../lib/api';
@@ -171,10 +171,25 @@ export default function App() {
       }
     });
   }
-  const { appearance, selectAppearance } = useExtensionTheme();
+  const { appearance, appearanceReady, appearanceLoadFailed, selectAppearance } =
+    useExtensionTheme();
   const [appearanceNotice, setAppearanceNotice] = useState('');
-  function appearanceError() {
-    setAppearanceNotice('Could not save appearance.');
+  const [appearanceError, setAppearanceError] = useState(false);
+  const [appearanceSaving, setAppearanceSaving] = useState(false);
+  async function saveAppearance(patch: Partial<Pick<Appearance, 'answerSize' | 'overlaySize'>>) {
+    if (!appearanceReady || appearanceSaving) return;
+    setAppearanceSaving(true);
+    setAppearanceError(false);
+    setAppearanceNotice('Saving appearance…');
+    try {
+      await selectAppearance(patch);
+      setAppearanceNotice('Appearance saved.');
+    } catch {
+      setAppearanceError(true);
+      setAppearanceNotice('Could not save appearance. Try again.');
+    } finally {
+      setAppearanceSaving(false);
+    }
   }
   function providerChanged(value: AiSettings['capabilities']) {
     const updates = new BroadcastChannel('shadow-mind-settings');
@@ -244,13 +259,21 @@ export default function App() {
                 The extension uses a consistent dark appearance. Text and overlay sizes apply to the
                 popup and in-tab overlay.
               </p>
+              {!appearanceReady && (
+                <p role={appearanceLoadFailed ? 'alert' : 'status'}>
+                  {appearanceLoadFailed
+                    ? 'Could not load appearance. Reload Settings to try again.'
+                    : 'Loading appearance…'}
+                </p>
+              )}
               <label htmlFor="answer-size">Answer font size</label>
               <select
                 id="answer-size"
                 value={appearance.answerSize}
+                disabled={!appearanceReady || appearanceSaving}
                 onChange={(event) => {
                   const value = answerSizes.find((size) => size === event.currentTarget.value);
-                  if (value) void selectAppearance({ answerSize: value }).catch(appearanceError);
+                  if (value) void saveAppearance({ answerSize: value });
                 }}
               >
                 <option value="small">Small</option>
@@ -261,9 +284,10 @@ export default function App() {
               <select
                 id="overlay-size"
                 value={appearance.overlaySize}
+                disabled={!appearanceReady || appearanceSaving}
                 onChange={(event) => {
                   const value = overlaySizes.find((size) => size === event.currentTarget.value);
-                  if (value) void selectAppearance({ overlaySize: value }).catch(appearanceError);
+                  if (value) void saveAppearance({ overlaySize: value });
                 }}
               >
                 <option value="compact">Compact</option>
@@ -273,20 +297,25 @@ export default function App() {
               <div className="actions">
                 <button
                   type="button"
+                  disabled={!appearanceReady || appearanceSaving}
                   onClick={() =>
-                    void selectAppearance({
+                    void saveAppearance({
                       answerSize: defaultAppearance.answerSize,
                       overlaySize: defaultAppearance.overlaySize,
-                    }).catch(appearanceError)
+                    })
                   }
                 >
                   Reset appearance
                 </button>
               </div>
-              <p className="appearance-preview">
-                Answer preview. A cache keeps frequently used data close at hand.
-              </p>
-              {appearanceNotice && <p role="alert">{appearanceNotice}</p>}
+              <div className="appearance-preview">
+                <span>Answer preview</span>
+                <strong>What is a cache?</strong>
+                <p>A cache keeps frequently used data close at hand.</p>
+              </div>
+              {appearanceNotice && (
+                <p role={appearanceError ? 'alert' : 'status'}>{appearanceNotice}</p>
+              )}
             </section>
           )}
           {category === 'behavior' && (
@@ -329,14 +358,49 @@ export default function App() {
           {category === 'data' && (
             <section aria-labelledby="history-heading">
               <h2 id="history-heading">Data and privacy</h2>
-              <p>Choose what to retain, export sessions, or delete stored records.</p>
-              <CompanionLink page="data" label="Manage data and privacy" />
+              <p>Control retained information through your authorized Web Companion account.</p>
+              <div className="settings-group">
+                <h3>Retention and deletion</h3>
+                <p>
+                  Review session and usage retention, stored transcripts and screenshots, and
+                  available deletion controls. The companion shows your actual saved policies.
+                </p>
+                <CompanionLink page="data" label="Manage data and privacy" />
+              </div>
+              <div className="settings-group">
+                <h3>Session history and exports</h3>
+                <p>Review, export or delete retained sessions without starting capture.</p>
+                <CompanionLink page="history" label="Open session history" />
+              </div>
+              <div className="settings-group">
+                <h3>Context documents</h3>
+                <p>Review or remove documents and profiles used as AI context.</p>
+                <CompanionLink page="context" label="Manage context documents" />
+              </div>
+              <div className="settings-group">
+                <h3>Provider processing</h3>
+                <p>
+                  Authorized inputs and relevant context may be sent to your configured AI
+                  provider. Review its retention policy before sharing sensitive information.
+                </p>
+                <a
+                  href="https://github.com/jisan-sarkar/shadow-mind/blob/dev/docs/privacy.md"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Privacy documentation
+                </a>
+              </div>
             </section>
           )}
           {category === 'shortcuts' && <ShortcutSettings />}
           {category === 'server' && (
             <section aria-labelledby="about">
               <h2 id="about">Server and about</h2>
+              <p>
+                The backend address is configured when building the extension. Test connectivity
+                without starting a session.
+              </p>
               <ServerStatus endpoint={SERVER_URL} version={chrome.runtime.getManifest().version}>
                 <div className="actions">
                   <a
@@ -352,6 +416,13 @@ export default function App() {
                     rel="noreferrer"
                   >
                     Releases
+                  </a>
+                  <a
+                    href="https://github.com/jisan-sarkar/shadow-mind/blob/dev/docs/privacy.md"
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Privacy documentation
                   </a>
                 </div>
               </ServerStatus>

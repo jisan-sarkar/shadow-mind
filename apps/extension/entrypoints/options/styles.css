@@ -395,3 +395,62 @@ button:disabled {
     transition: none;
   }
 }
+
+/* Management settings keep real browser state and authorized actions easy to scan. */
+.shortcut-group {
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+}
+.shortcut-group legend {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 650;
+}
+.shortcut-list > div {
+  padding-block: 10px;
+}
+.shortcut-list dt {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.shortcut-list kbd {
+  display: inline-block;
+  border: 1px solid var(--control-border);
+  border-radius: 6px;
+  padding: 3px 6px;
+  background: var(--bg);
+  font-size: 12px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.appearance-preview {
+  display: grid;
+  gap: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+}
+.appearance-preview > span {
+  color: var(--muted);
+  font-size: 12px;
+}
+.options-content .appearance-preview p {
+  font-size: var(--answer-size);
+  color: var(--ink);
+}
+.settings-status code {
+  overflow-wrap: anywhere;
+}
+.settings-status [data-connection='reachable'] {
+  color: var(--success);
+}
+.settings-status [data-connection='unavailable'] {
+  color: var(--danger);
+}
+.settings-status [data-connection='testing'] {
+  color: var(--accent);
+}
+@media (width < 440px) {
+  .shortcut-list > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

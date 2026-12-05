@@ -14,6 +14,7 @@ export function ServerStatus({
   const [status, setStatus] = useState<'unchecked' | 'testing' | 'reachable' | 'unavailable'>(
     'unchecked',
   );
+  const [checkedAt, setCheckedAt] = useState<string>();
   const testConnection = async () => {
     setStatus('testing');
     try {
@@ -27,6 +28,8 @@ export function ServerStatus({
       setStatus(response.ok && result?.status === 'ok' ? 'reachable' : 'unavailable');
     } catch {
       setStatus('unavailable');
+    } finally {
+      setCheckedAt(new Date().toISOString());
     }
   };
   const diagnostics = () => {
@@ -35,6 +38,7 @@ export function ServerStatus({
       version: version ?? null,
       protocol: PROTOCOL_VERSION,
       connection: status,
+      checkedAt: checkedAt ?? null,
     };
     const url = URL.createObjectURL(
       new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }),
@@ -50,7 +54,7 @@ export function ServerStatus({
       <p>
         Backend <code>{new URL(endpoint).origin}</code>
       </p>
-      <p role="status">
+      <p role="status" data-connection={status}>
         {
           {
             unchecked: 'Connection not tested.',
@@ -60,6 +64,7 @@ export function ServerStatus({
           }[status]
         }
       </p>
+      {checkedAt && <p>Last checked: {new Date(checkedAt).toLocaleString()}</p>}
       <div className="history-actions actions">
         <button type="button" disabled={status === 'testing'} onClick={() => void testConnection()}>
           Test server connection
@@ -68,8 +73,9 @@ export function ServerStatus({
       <details>
         <summary>Troubleshooting and about</summary>
         {version && <p>Extension version {version}</p>}
+        <p>Diagnostics contain only application, version, protocol and connection status.</p>
         <div className="actions">
-          <button type="button" onClick={diagnostics}>
+          <button type="button" disabled={status === 'testing'} onClick={diagnostics}>
             Download diagnostics
           </button>
         </div>
