@@ -18,6 +18,7 @@ import { useExtensionTheme } from '../../lib/theme';
 import { openHistory } from '../../lib/history';
 import { LIVE_VIEWER_URL } from '../../lib/api';
 import { popupCommand } from '../../lib/messaging';
+import { commands, isShortcut } from '../../lib/commands';
 import type { MeetingDocument, PopupCommand } from '../../lib/messaging';
 import { initialStatus } from '../../session/session-state';
 import type { SessionStatus } from '../../session/session-state';
@@ -80,6 +81,8 @@ export default function App() {
   const [askOpen, setAskOpen] = useState(false);
   const askPanel = useRef<HTMLDivElement>(null);
   const [shortcut, setShortcut] = useState<string>();
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [assignedKeys, setAssignedKeys] = useState<Record<string, string> | null>();
   const [acknowledged, setAcknowledged] = useState(false);
   const [busy, setBusy] = useState(false);
   const [starting, setStarting] = useState(false);
@@ -91,6 +94,7 @@ export default function App() {
   const update = useRef(0);
   const sessionActionsButton = useRef<HTMLButtonElement>(null);
   const settingsButton = useRef<HTMLButtonElement>(null);
+  const shortcutsButton = useRef<HTMLButtonElement>(null);
   const permission = useRef<HTMLInputElement>(null);
   useEffect(() => {
     let request: AbortController | undefined;
@@ -128,6 +132,35 @@ export default function App() {
       window.removeEventListener('focus', refresh);
     };
   }, []);
+  useEffect(() => {
+    if (!shortcutsOpen) return;
+    let active = true;
+    setAssignedKeys(undefined);
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setShortcutsOpen(false);
+        shortcutsButton.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', closeOnEscape);
+    void chrome.commands
+      .getAll()
+      .then((items) => {
+        if (active)
+          setAssignedKeys(
+            Object.fromEntries(
+              items.flatMap(({ name, shortcut }) => (name ? [[name, shortcut ?? '']] : [])),
+            ),
+          );
+      })
+      .catch(() => {
+        if (active) setAssignedKeys(null);
+      });
+    return () => {
+      active = false;
+      window.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [shortcutsOpen]);
   const openSettings = () =>
     void chrome.runtime.openOptionsPage().catch(() => setError('Could not open Settings.'));
 
@@ -370,6 +403,7 @@ export default function App() {
       setScreen('session');
       setProfile('');
       setAskOpen(false);
+      setShortcutsOpen(false);
     }
   }, [status.phase]);
   useEffect(() => {
@@ -401,7 +435,11 @@ export default function App() {
       request={askRequest}
       live={live}
       compact
-      disabled={!askOpen || Boolean(masterPaused) || status.phase !== 'ready'}
+      disabled={
+        (!askOpen && status.viewerMode !== 'live') ||
+        Boolean(masterPaused) ||
+        status.phase !== 'ready'
+      }
       initialDraft={status.askDraft}
       focusSignal={status.askFocus}
       saveDraft={(draft) => {
@@ -481,7 +519,7 @@ export default function App() {
     </button>
   );
   const composerPanel = (
-    <div ref={askPanel} id="popup-ask-panel" hidden={!askOpen}>
+    <div ref={askPanel} id="popup-ask-panel" hidden={!askOpen && status.viewerMode !== 'live'}>
       {askComposer}
     </div>
   );
@@ -530,13 +568,15 @@ export default function App() {
     ready: 'Ready to assist',
   }[idleKind];
   return (
-    <main className="popup">
+    <main
+      className={`popup${status.viewerMode === 'live' && !consent && screen === 'session' ? ' connected-popup' : ''}`}
+    >
       <header>
         <div className="popup-brand">
           <h1>
             <img src="/logo.svg" width="20" height="20" alt="" /> Shadow Mind
           </h1>
-          {status.phase === 'ready' && (
+          {status.phase === 'ready' && status.viewerMode !== 'live' && (
             <p role="status" className="popup-status">
               {masterPaused
                 ? 'Paused'
@@ -551,13 +591,12 @@ export default function App() {
             <button
               className="icon"
               type="button"
+              ref={shortcutsButton}
               aria-label="Keyboard shortcuts"
               title="Keyboard shortcuts"
-              onClick={() =>
-                void chrome.tabs
-                  .create({ url: chrome.runtime.getURL('options.html') + '#shortcut-heading' })
-                  .catch(() => setError('Could not open keyboard shortcuts.'))
-              }
+              aria-expanded={shortcutsOpen}
+              aria-controls="popup-shortcuts"
+              onClick={() => setShortcutsOpen((open) => !open)}
             >
               <svg
                 aria-hidden="true"
@@ -616,16 +655,65 @@ export default function App() {
           </button>
         </div>
       </header>
-      {status.phase !== 'idle' && configurationNotice && !active && !(providerIssue || status.providerIssue) && (
-        <div className="stack configure-ai">
-          <p className="notice" role="status">
-            {configurationNotice}
-          </p>
-          <button className="quiet" type="button" onClick={openSettings}>
-            Open Settings
+      {shortcutsOpen && status.phase === 'ready' && (
+        <section id="popup-shortcuts" className="shortcut-panel stack" aria-label="Quick commands">
+          <div className="row">
+            <strong>Quick commands</strong>
+            <button
+              type="button"
+              className="quiet"
+              onClick={() => {
+                setShortcutsOpen(false);
+                shortcutsButton.current?.focus();
+              }}
+            >
+              Close
+            </button>
+          </div>
+          <dl>
+            {['assistant-toggle', 'capture-and-answer', 'audio-toggle', 'video-toggle']
+              .filter(isShortcut)
+              .map((id) => (
+                <div className="row" key={id}>
+                  <dt>{commands[id].name}</dt>
+                  <dd>
+                    {assignedKeys === undefined
+                      ? 'Checking…'
+                      : assignedKeys === null
+                        ? 'Unavailable'
+                        : assignedKeys[id]
+                          ? <kbd>{assignedKeys[id]}</kbd>
+                          : 'Unassigned'}
+                  </dd>
+                </div>
+              ))}
+          </dl>
+          <button
+            className="quiet"
+            type="button"
+            onClick={() =>
+              void chrome.tabs
+                .create({ url: chrome.runtime.getURL('options.html') + '#shortcut-heading' })
+                .catch(() => setError('Could not open keyboard shortcuts.'))
+            }
+          >
+            Manage shortcuts
           </button>
-        </div>
+        </section>
       )}
+      {status.phase !== 'idle' &&
+        configurationNotice &&
+        !active &&
+        !(providerIssue || status.providerIssue) && (
+          <div className="stack configure-ai">
+            <p className="notice" role="status">
+              {configurationNotice}
+            </p>
+            <button className="quiet" type="button" onClick={openSettings}>
+              Open Settings
+            </button>
+          </div>
+        )}
       <p className="sr-only" aria-live="polite" aria-atomic="true">
         {announcement || ''}
       </p>
@@ -910,22 +998,35 @@ export default function App() {
         </section>
       ) : status.viewerMode === 'live' ? (
         <section className="stack live-popup" aria-label="Session controls">
-          <button
-            className="primary master-control"
-            type="button"
-            disabled={
-              !status.mediaEnabled || (busy && Boolean(masterPaused || running.current?.pausing))
-            }
-            onClick={() => {
-              if (masterPaused?.audio || masterPaused?.vision) void askLive('resume');
-              else
-                void run({ type: 'control', action: { type: masterPaused ? 'resume' : 'pause' } });
-            }}
-          >
-            {masterPaused ? 'Resume session' : 'Pause session'}
-          </button>
-          <div className="media-toggles" role="group" aria-label="Capture sources">
-            {(['audio', 'vision'] as const).map((input) => {
+          <div className="row live-session-row">
+            <p className="live-session-state" data-paused={Boolean(masterPaused)} role="status">
+              {masterPaused ? 'Session paused' : 'Session active'}
+            </p>
+            <button
+              className="master-control"
+              type="button"
+              disabled={
+                !status.mediaEnabled || (busy && Boolean(masterPaused || running.current?.pausing))
+              }
+              onClick={() => {
+                if (masterPaused?.audio || masterPaused?.vision) void askLive('resume');
+                else
+                  void run({
+                    type: 'control',
+                    action: { type: masterPaused ? 'resume' : 'pause' },
+                  });
+              }}
+            >
+              {masterPaused ? 'Resume session' : 'Pause session'}
+            </button>
+          </div>
+          <AnalysisTools
+            status={status}
+            busy={busy}
+            shortcut={shortcut}
+            run={run}
+            compact
+            captureControls={(['audio', 'vision'] as const).map((input) => {
               const state = input === 'audio' ? audioState : visionState;
               const label = input === 'audio' ? 'Audio' : 'Video';
               return (
@@ -970,8 +1071,23 @@ export default function App() {
                 </div>
               );
             })}
-          </div>
-          {inputTools}
+            captureAnswer={
+              visionState === 'active' ? () => void run({ type: 'capture-answer' }) : undefined
+            }
+          />
+          <p className="capture-source">
+            {masterPaused
+              ? 'Capture suspended'
+              : audioState === 'active'
+                ? status.source === 'captions'
+                  ? 'Using visible captions'
+                  : status.captionsActive
+                    ? 'Using tab audio and captions'
+                    : 'Using tab audio'
+                : visionState === 'active'
+                  ? 'Using approved tab video'
+                  : 'No continuous capture'}
+          </p>
           {viewControls}
           {status.controls?.requestedView && (
             <p role="status">
@@ -980,41 +1096,17 @@ export default function App() {
                 : 'Connecting to Web Companion…'}
             </p>
           )}
-          {audioState === 'active' && (
-            <p className="muted">
-              {status.source === 'captions'
-                ? 'Using visible captions'
-                : status.captionsActive
-                  ? 'Using tab audio and captions'
-                  : 'Using tab audio'}
-            </p>
-          )}
-          {visionState === 'active' && (
-            <button
-              type="button"
-              aria-label="Capture and answer"
-              disabled={busy || status.takingScreenshot || status.vision === 'processing'}
-              onClick={() => void run({ type: 'capture-answer' })}
-            >
-              Capture and answer
-            </button>
-          )}
           {(status.takingScreenshot || status.vision === 'processing') && (
             <p role="status">Processing screenshot…</p>
           )}
-          {answerMode}
-          {connectedProfile && (
-            <p className="muted" dir="auto">
-              Context profile · {connectedProfile.name}
-            </p>
-          )}
+          <div className="live-preferences">
+            {selectProfile}
+            {answerMode}
+          </div>
           {recentAnswers}
-          {askLauncher}
           {composerPanel}
           <div className="popup-footer">
-            <small dir="auto">
-              {connectedProfile ? connectedProfile.name : 'No context profile'}
-            </small>
+            <small dir="auto">{connectedProfile ? 'Context enabled' : 'No context profile'}</small>
             <button type="button" className="danger" onClick={() => act('end')}>
               End Session
             </button>

@@ -48,7 +48,6 @@ const Answer = memo(function Answer({
   const date = new Date(createdAt);
   return (
     <li className="recent-answer">
-      <h3>{question}</h3>
       <p className="answer-meta">
         {!Number.isNaN(date.getTime()) && (
           <time dateTime={date.toISOString()}>
@@ -63,7 +62,8 @@ const Answer = memo(function Answer({
         {status === 'failed' && ' · Answer unavailable'}
         {status === 'cancelled' && ' · Answer interrupted'}
       </p>
-      {text && <div className="markdown">{elements(answerMarkdown(text))}</div>}
+      <h3 dir="auto">{question}</h3>
+      {text && <div className="markdown" dir="auto">{elements(answerMarkdown(text))}</div>}
       <AnswerSources
         profile={knowledgeProfile}
         sources={knowledgeSources}

@@ -1075,7 +1075,7 @@ try {
   );
   popup = await openPopup();
   const askText = 'How do OrchidCache connection retries work?';
-  await click('Ask AI');
+  await expect.poll(popupText).toContain('Ask AI');
   await popup(`(() => {
     const composer = document.querySelector('.ask-composer');
     composer.querySelector('input[type="checkbox"]').click();
@@ -1122,7 +1122,6 @@ try {
   if (shots) {
     const composerPage = await context.newPage();
     await composerPage.goto(`chrome-extension://${extensionId}/popup.html`);
-    await composerPage.getByRole('button', { name: 'Ask AI', exact: true }).click();
     const form = composerPage.getByRole('form', { name: 'Ask AI' });
     await expect(form.getByRole('textbox', { name: 'Ask AI' })).toHaveValue('What is a cache?');
     await form.screenshot({ path: resolve(shots, 'phase4-popup.png') });
@@ -1374,7 +1373,14 @@ try {
   await compactPopup.goto(`chrome-extension://${extensionId}/popup.html`);
   await expect(compactPopup.getByRole('group', { name: 'Answer view' })).toBeVisible();
   await expect(compactPopup.locator('html')).toHaveCSS('color-scheme', 'dark');
+  await expect(compactPopup.getByRole('form', { name: 'Ask AI' })).toBeVisible();
+  await expect(compactPopup.getByRole('group', { name: 'Capture sources' })).toBeVisible();
+  await compactPopup.getByRole('button', { name: 'Keyboard shortcuts' }).click();
+  await expect(compactPopup.getByRole('region', { name: 'Quick commands' })).toBeVisible();
+  await compactPopup.getByRole('button', { name: 'Close', exact: true }).click();
   for (const width of [320, 360, 380, 420, 440]) {
+    await compactPopup.setViewportSize({ width, height: 598 });
+    await expectNoHorizontalOverflow(compactPopup);
     await compactPopup.setViewportSize({ width, height: 230 });
     await expectNoHorizontalOverflow(compactPopup);
     await compactPopup

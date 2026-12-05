@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import type { ReactNode } from 'react';
 import { maxAttachments, maxAttachmentInstructionChars } from '@shadow-mind/shared';
 import type { PopupCommand, Reply } from '../lib/messaging';
 import type { SessionStatus } from '../session/session-state';
@@ -8,11 +9,17 @@ export function AnalysisTools({
   busy,
   shortcut,
   run,
+  compact,
+  captureControls,
+  captureAnswer,
 }: {
   status: SessionStatus;
   busy: boolean;
   shortcut?: string | undefined;
   run: (command: PopupCommand) => Promise<Extract<Reply, { ok: true }> | undefined>;
+  compact?: boolean;
+  captureControls?: ReactNode;
+  captureAnswer?: (() => void) | undefined;
 }) {
   const [grant, setGrant] = useState(false);
   const [preview, setPreview] = useState<{ id: string; url: string }>();
@@ -32,15 +39,27 @@ export function AnalysisTools({
     }
     await run(command);
   }
-  if (!status.mediaEnabled) return null;
+  if (!status.mediaEnabled && !compact) return null;
   return (
     <section className="analysis-tools stack" aria-label="On-demand analysis">
-      <div className="analysis-actions">
+      <div
+        className={compact ? 'analysis-actions capture-grid' : 'analysis-actions'}
+        role={compact ? 'group' : undefined}
+        aria-label={compact ? 'Capture sources' : undefined}
+      >
+        {captureControls}
         <button
-          disabled={blocked}
-          aria-label="Analyze screenshot"
+          disabled={
+            !status.mediaEnabled ||
+            blocked ||
+            Boolean(captureAnswer && (status.takingScreenshot || status.vision === 'processing'))
+          }
+          aria-label={captureAnswer ? 'Capture and answer' : 'Analyze screenshot'}
+          title={captureAnswer ? 'Analyze an approved video frame' : 'Analyze a screenshot'}
           type="button"
-          onClick={() => void capture({ type: 'analyze-visible' })}
+          onClick={() =>
+            captureAnswer ? captureAnswer() : void capture({ type: 'analyze-visible' })
+          }
         >
           <svg
             aria-hidden="true"
@@ -54,9 +73,23 @@ export function AnalysisTools({
             <path d="M4 7h4l2-3h4l2 3h4v13H4z" />
             <circle cx="12" cy="13" r="3" />
           </svg>
-          Analyze screenshot {shortcut && <kbd>{shortcut}</kbd>}
+          {compact ? 'Capture · Analyze' : 'Analyze screenshot'}
+          {!compact && shortcut && <kbd>{shortcut}</kbd>}
         </button>
+      </div>
+      <div className="analysis-actions secondary-inputs" hidden={!status.mediaEnabled}>
+        {captureAnswer && (
+          <button
+            className="quiet"
+            disabled={blocked}
+            type="button"
+            onClick={() => void capture({ type: 'analyze-visible' })}
+          >
+            Analyze screenshot
+          </button>
+        )}
         <button
+          className={compact ? 'quiet' : undefined}
           disabled={blocked || items.length >= maxAttachments}
           type="button"
           onClick={() => void capture({ type: 'analyze-visible', attachment: true })}
