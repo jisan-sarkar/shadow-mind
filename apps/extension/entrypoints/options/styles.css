@@ -621,6 +621,7 @@ button:disabled {
 }
 .behavior-page-heading {
   display: flex;
+  border-bottom: 0;
   align-items: center;
   gap: 14px;
   min-width: 0;
@@ -820,6 +821,7 @@ button:disabled {
 }
 .behavior-advanced-content {
   display: grid;
+  margin: 0;
   gap: 16px;
   min-width: 0;
   padding: 16px 0 4px;
@@ -857,7 +859,7 @@ button:disabled {
   min-width: 0;
 }
 .behavior-context-card,
-.behavior-page details.behavior-voice-card {
+.behavior-page .behavior-voice-card {
   display: grid;
   align-content: start;
   gap: 12px;
@@ -872,7 +874,7 @@ button:disabled {
     background-color 140ms ease;
 }
 .behavior-context-card:hover,
-.behavior-page details.behavior-voice-card:hover {
+.behavior-page .behavior-voice-card:hover {
   border-color: var(--control-border);
 }
 .behavior-context-card h3 {
@@ -952,8 +954,14 @@ button:disabled {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: var(--success);
+  background: var(--muted);
   content: '';
+}
+.behavior-save-status[data-state='saved']::before {
+  background: var(--success);
+}
+.behavior-save-status[data-state='saving']::before {
+  background: var(--accent);
 }
 .behavior-save-status[role='alert'] {
   color: var(--danger);

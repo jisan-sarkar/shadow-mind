@@ -374,6 +374,15 @@ export default function App() {
               <p
                 className="behavior-save-status"
                 role={preferencesError ? 'alert' : 'status'}
+                data-state={
+                  preferencesError
+                    ? 'error'
+                    : answerSettingsNotice === 'Saving preferences…'
+                      ? 'saving'
+                      : answerSettingsNotice === 'Preferences saved.'
+                        ? 'saved'
+                        : 'idle'
+                }
                 aria-live="polite"
               >
                 {answerSettingsNotice ||
