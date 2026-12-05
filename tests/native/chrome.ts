@@ -537,18 +537,18 @@ try {
       .toBeLessThanOrEqual(1);
   }
 
-  await expect.poll(popupText).toContain('Ready to assist');
-  await expect.poll(popupText).toContain('Server reachable');
-  await expect.poll(popupText).toContain('No active session');
+  await expect.poll(popupText).toContain('Start a session');
+  await expect.poll(popupText).toContain('Ready');
+  await expect.poll(popupText).toContain('General assistance');
   await expect
     .poll(() =>
       popup(
-        "Array.from(document.querySelectorAll('button')).some((button) => button.textContent?.trim() === 'Create Session' && button instanceof HTMLButtonElement && !button.disabled)",
+        "Array.from(document.querySelectorAll('button')).some((button) => button.textContent?.trim() === 'Create session' && button instanceof HTMLButtonElement && !button.disabled)",
       ),
     )
     .toBe(true);
   await expect
-    .poll(() => popup("document.querySelector('.lifecycle-symbol')?.getAttribute('aria-hidden')"))
+    .poll(() => popup("document.querySelector('.pre-status i')?.getAttribute('aria-hidden')"))
     .toBe('true');
   await expectPopupFits();
   await toolbarShot('disconnected');
@@ -557,7 +557,9 @@ try {
     const setup = await context.newPage();
     try {
       await setup.goto(`chrome-extension://${extensionId}/popup.html`);
-      await expect(setup.getByRole('heading', { name: 'Setup required' })).toBeVisible();
+      await expect(setup.getByRole('heading', { name: 'Configure your AI provider' })).toBeVisible();
+      await expect(setup.getByRole('button', { name: 'Configure AI' })).toBeEnabled();
+      await expect(setup.getByRole('button', { name: 'Create session' })).toHaveCount(0);
       await pageShot(setup, 'popup-tab-setup-required');
     } finally {
       await setup.close();
@@ -566,11 +568,11 @@ try {
     popup = await openPopup();
     createGate = Promise.withResolvers<void>();
     try {
-      await click('Create Session');
+      await click('Create session');
       await expect.poll(popupText).toContain('Connecting…');
       await toolbarShot('connecting');
       await click('Cancel');
-      await expect.poll(popupText).toContain('Ready to assist');
+      await expect.poll(popupText).toContain('Start a session');
       assert.equal(sessions.size, 0);
       console.log('Acceptance native popup cancelled a delayed Create with no session left.');
     } finally {
@@ -886,7 +888,7 @@ try {
     await expectNoHorizontalOverflow(settings);
   }
   if (shots) await settings.screenshot({ path: resolve(shots, 'settings-ai-behavior.png') });
-  await settings.setViewportSize(390, 740);
+  await settings.setViewportSize({ width: 390, height: 740 });
   const mobileSettingsNav = settings.locator('.options-nav-mobile');
   await expect(mobileSettingsNav).toBeVisible();
   await mobileSettingsNav.locator('summary').click();
@@ -968,14 +970,14 @@ try {
   await expect
     .poll(() =>
       popup(
-        'document.querySelector(\'select[aria-label="Context profile"]\')?.selectedOptions[0]?.textContent',
+        "document.querySelector('#pre-profile-value')?.textContent",
       ),
     )
     .toBe('Orchid practice');
   console.log(
     'Native Settings opens from the disconnected popup, authenticates, and persists appearance.',
   );
-  await click('Create Session');
+  await click('Create session');
   const code = await readCode();
   await toolbarShot('pairing');
   await popup("Object.defineProperty(navigator, 'clipboard', { value: undefined })");
@@ -1041,7 +1043,7 @@ try {
   await expect.poll(indicators).toEqual(stopped);
   await expectFixtureIdle(meeting);
   expect(speechCalls).toBe(callsAfterDisconnect);
-  await expect.poll(popupText).toContain('Create Session');
+  await expect.poll(popupText).toContain('Create session');
   console.log('Native Chrome passed copying, pause, worker restart, and connection loss cleanup.');
 
   pcm = await readFile(resolve(fixtures, 'sample-interview-question.wav'));
@@ -1049,7 +1051,7 @@ try {
     await meeting.goto(meetingUrl);
     await expectFixtureIdle(meeting);
     popup = await openPopup();
-    await click('Create Session');
+    await click('Create session');
     const liveCode = await readCode();
     const website = await context.newPage();
     await website.goto(`${viewerOrigin}/live`);
@@ -1401,7 +1403,7 @@ try {
   await meeting.goto(genericFixture);
   await expectFixtureIdle(meeting);
   popup = await openPopup();
-  await click('Create Session');
+  await click('Create session');
   await readCode();
   await click('In-Tab Overlay');
   await expect.poll(popupText).toContain('Audio · Off');
@@ -1429,7 +1431,7 @@ try {
 
   await meeting.goto(genericFixture);
   popup = await openPopup();
-  await click('Create Session');
+  await click('Create session');
   const analysisCode = await readCode();
   const analysisViewer = await context.newPage();
   await analysisViewer.goto(viewerOrigin);
@@ -1758,7 +1760,7 @@ try {
 
   await meeting.goto(genericFixture);
   popup = await openPopup();
-  await click('Create Session');
+  await click('Create session');
   await pairWebsite(expiryPage, await readCode());
   popup = await openPopup();
   await authorize('Audio · Off');
@@ -2079,7 +2081,21 @@ try {
     await expect(providerSetup).toBeInViewport({ ratio: 1 });
     await compactPopup.screenshot({ path: resolve(shots, 'phase9-popup-420.png') });
   }
-  // A terminal session update must unlock Create Session even if the old reply never arrives.
+  // Restore configured readiness before exercising terminal lifecycle recovery.
+  // A disabled AI capability must not allow a new session.
+  await compactPopup.evaluate(() => {
+    const settings = new BroadcastChannel('shadow-mind-settings');
+    settings.postMessage({
+      configuration: 'configured',
+      settingsEnabled: true,
+      language: true,
+      captions: true,
+      audio: true,
+      vision: true,
+    });
+    settings.close();
+  });
+  // A terminal session update must unlock Create session even if the old reply never arrives.
   await compactPopup.getByRole('button', { name: 'End Session', exact: true }).click();
   await compactPopup.evaluate(() => {
     const updates = new BroadcastChannel('shadow-mind-session');
@@ -2099,8 +2115,8 @@ try {
   });
   await expect(compactPopup.getByRole('heading', { name: 'Session ended' })).toBeVisible();
   await pageShot(compactPopup, 'fixture-popup-ended');
-  await expect(compactPopup.getByRole('button', { name: 'Create Session' })).toBeEnabled();
-  await compactPopup.getByRole('button', { name: 'Create Session' }).click();
+  await expect(compactPopup.getByRole('button', { name: 'Create session' })).toBeEnabled();
+  await compactPopup.getByRole('button', { name: 'Create session' }).click();
   await expect(compactPopup.getByRole('group', { name: 'Answer view' })).toBeVisible();
   await compactPopup.close();
   console.log('Packaged popup recovered from a terminal update with a pending end reply.');
@@ -2109,21 +2125,20 @@ try {
   app = undefined;
   const unavailablePopup = await context.newPage();
   await unavailablePopup.goto(`chrome-extension://${extensionId}/popup.html`);
-  const create = unavailablePopup.getByRole('button', { name: 'Create Session' });
-  await create.click();
-  await expect(unavailablePopup.getByText('Could not connect.', { exact: false })).toBeVisible();
-  await expect(unavailablePopup.getByRole('heading', { name: 'Connection failed' })).toBeVisible();
+  const retry = unavailablePopup.getByRole('button', { name: 'Retry connection' });
+  await expect(unavailablePopup.getByRole('heading', { name: 'Server unavailable' })).toBeVisible();
+  await expect(unavailablePopup.getByRole('button', { name: 'Create session' })).toHaveCount(0);
+  await expect(retry).toBeEnabled();
+  await retry.click();
+  await expect(unavailablePopup.getByRole('heading', { name: 'Server unavailable' })).toBeVisible();
   await unavailablePopup.reload();
-  await expect(unavailablePopup.getByRole('heading', { name: 'Connection failed' })).toBeVisible();
-  await expect(create).toBeEnabled();
-  await create.click();
-  await expect(unavailablePopup.getByRole('heading', { name: 'Connection failed' })).toBeVisible();
-  await expect(create).toBeEnabled();
+  await expect(unavailablePopup.getByRole('heading', { name: 'Server unavailable' })).toBeVisible();
+  await expect(retry).toBeEnabled();
   await expect(
     unavailablePopup.getByRole('button', { name: 'Settings', exact: true }),
   ).toBeEnabled();
   await expect(
-    unavailablePopup.getByRole('button', { name: 'Connection settings', exact: true }),
+    unavailablePopup.getByRole('button', { name: 'Troubleshooting', exact: true }),
   ).toBeEnabled();
   await pageShot(unavailablePopup, 'popup-tab-connection-failed');
   console.log('Packaged popup recovered from an unavailable backend.');
