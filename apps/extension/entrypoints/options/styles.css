@@ -125,11 +125,16 @@ button {
   padding-block-start: 16px;
 }
 .options-nav a {
-  padding: 8px;
-  border-radius: 6px;
-  gap: 10px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: var(--control-radius);
+  gap: 12px;
   color: var(--ink);
+  font-size: var(--font-body);
+  font-weight: 550;
+  text-align: left;
   text-decoration: none;
+  cursor: pointer;
 }
 .options-nav a:hover {
   background: var(--soft);
@@ -160,8 +165,8 @@ button {
 }
 
 .options-nav a[aria-current='page'] {
-  background: var(--selection);
-  font-weight: 650;
+  background: var(--soft);
+  font-weight: 600;
   color: var(--accent);
   box-shadow: inset 3px 0 var(--accent);
 }
@@ -206,7 +211,7 @@ button {
   margin-top: 4px;
 }
 .options-nav a {
-  min-height: 40px;
+  min-height: var(--control-height);
   display: flex;
   align-items: center;
   padding: 8px 12px;
@@ -273,11 +278,11 @@ button {
 }
 @media (width < 720px) {
   .options-nav a {
-    min-height: 44px;
-    padding: 8px;
+    min-height: var(--control-height);
+    padding: 8px 12px;
   }
   .options-content > section {
-    padding: 14px;
+    padding: 16px;
     margin-top: 8px;
   }
 }
@@ -1247,5 +1252,137 @@ button {
   .behavior-context-card,
   .behavior-voice-card {
     transition: none;
+  }
+}
+
+/* Shared foundation contracts for extension-only Settings primitives.
+   The AI configuration layout itself remains in its later implementation batch. */
+.options-content .key-field {
+  gap: 0;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  min-width: 0;
+}
+
+.options-content .key-field input:not([type='checkbox'], [type='radio']) {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: var(--control-height);
+  font-size: var(--font-body);
+  padding: 9px 11px;
+  border-radius: 8px 0 0 8px;
+}
+
+.options-content .key-field > button {
+  display: block;
+  flex: 0 0 auto;
+  min-width: 47px;
+  min-height: var(--control-height);
+  padding: 8px 12px;
+  font-size: var(--font-support);
+  font-weight: 550;
+  color: var(--ink);
+  background: var(--panel);
+  border: 1px solid var(--control-border);
+  border-left: 0;
+  border-radius: 0 8px 8px 0;
+  text-align: center;
+}
+
+.options-content .key-field > button:hover:not(:disabled) {
+  color: var(--ink);
+  background: var(--soft);
+  border-left: 0;
+}
+
+.options-content .key-field > button:active:not(:disabled) {
+  background: var(--control-active);
+}
+
+.options-content .key-field > button:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.options-content .ai-provider-card {
+  padding: 12px;
+  gap: 12px;
+  min-height: 72px;
+  border: 1px solid var(--border);
+  border-radius: var(--control-radius);
+  background: var(--bg);
+  color: var(--ink);
+  font-size: var(--font-body);
+  font-weight: 550;
+  box-shadow: none;
+  transform: none;
+}
+
+.options-content .ai-provider-card:hover:not(:disabled) {
+  background: var(--soft);
+  border-color: var(--control-border);
+  transform: none;
+}
+
+.options-content .ai-provider-card[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 9%, var(--bg));
+  box-shadow: none;
+}
+
+.options-content .ai-provider-card-copy strong {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.options-content .ai-provider-card-copy small {
+  font-size: 12px;
+  font-weight: 550;
+  line-height: 1.4;
+}
+
+.options-content :is(.ai-config-card, .ai-capability-card) {
+  padding: 20px;
+  gap: 16px;
+  border-radius: var(--panel-radius);
+}
+
+.options-content :is(.ai-config-card-heading, .ai-capability-heading) h3 {
+  font-size: var(--font-section);
+  font-weight: 650;
+  line-height: 1.35;
+}
+
+.options-content :is(.ai-admin-form, .ai-config-card) .field {
+  gap: 8px;
+}
+
+.options-content
+  :is(.ai-admin-form, .ai-config-card)
+  :is(input:not([type='checkbox'], [type='radio']), select) {
+  min-height: var(--control-height);
+  font-size: var(--font-body);
+  padding: 9px 11px;
+}
+
+.options-content .ai-advanced-settings {
+  border-radius: var(--panel-radius);
+}
+
+.options-content .ai-advanced-settings summary {
+  min-height: 44px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.options-content .ai-advanced-settings summary small {
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+@media (max-width: 760px) {
+  .options-content :is(.ai-config-card, .ai-capability-card) {
+    padding: 16px;
   }
 }
