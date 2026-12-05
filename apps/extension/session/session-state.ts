@@ -2,12 +2,14 @@ import type { Attachment } from '../lib/messaging';
 import type { CaptureSource, LiveControls, ViewerMode, ProviderIssue } from '@shadow-mind/shared';
 
 export type SessionStatus = {
-  phase: 'idle' | 'connecting' | 'ready' | 'ending';
+  phase: 'idle' | 'connecting' | 'ready' | 'disconnected' | 'ending';
   outcome?: 'failed' | 'ended' | 'cancelled' | 'expired' | 'cleanup-unconfirmed';
   capture: 'idle' | 'active' | 'paused';
   pairingCode: string | null;
   pairingExpiresAt: number | null;
   viewerPaired: boolean;
+  independentLive?: true;
+  workspaceOpened?: boolean;
   viewerMode?: ViewerMode | undefined;
   expiresAt: number | null;
   tabId: number | null;
