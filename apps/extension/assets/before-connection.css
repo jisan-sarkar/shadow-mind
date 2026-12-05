@@ -4,12 +4,23 @@
   min-height: 0;
   scrollbar-gutter: auto;
 }
-.popup .pre-header {
+
+.popup.pre-session:not(.v617-session) {
+  display: block;
+  width: 100%;
+  max-height: 598px;
+  overflow: auto;
+  background: var(--bg);
+}
+
+.popup.pre-session .pre-header {
   min-height: 56px;
   padding: 8px 12px;
   gap: 8px;
   flex-wrap: wrap;
   margin: 0;
+  flex: 0 0 auto;
+  background: var(--bg);
   border-bottom: 1px solid var(--border);
 }
 .pre-brand,
@@ -23,10 +34,14 @@
   min-width: 0;
   flex: 1 1 auto;
 }
-.pre-brand img {
+.pre-brand img,
+.pre-brand-mark {
   width: 26px;
   height: 26px;
   flex: none;
+  display: block;
+  border-radius: 10px;
+  overflow: hidden;
 }
 .pre-brand strong {
   font-size: 14px;
@@ -91,6 +106,12 @@
 .pre-details > div > span:last-child {
   text-align: right;
 }
+
+.pre-readiness-note {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+}
 .pre-menu {
   gap: 2px;
   padding: 4px 12px;
@@ -108,6 +129,19 @@
 }
 .pre-menu svg {
   color: var(--muted);
+}
+
+.pre-session :is(.pre-actions button, .pre-menu button, .pre-select) svg {
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.pre-session .pre-status:hover:not(:disabled),
+.pre-session .pre-menu button:hover:not(:disabled) {
+  border-color: transparent;
 }
 .pre-content {
   display: grid;
@@ -141,6 +175,7 @@
   gap: 8px;
   flex-wrap: wrap;
 }
+.pre-profile-label > label,
 .pre-profile-label > span {
   font-size: 13px;
   font-weight: 600;
@@ -162,9 +197,9 @@
   color: var(--accent-hover);
   text-decoration: underline;
 }
-.pre-manage svg {
-  width: 12px;
-  height: 12px;
+.pre-session .pre-manage svg {
+  width: 18px;
+  height: 18px;
 }
 .pre-select {
   display: flex;
@@ -187,6 +222,10 @@
   gap: 10px;
   min-width: 0;
 }
+.pre-selected span {
+  overflow-wrap: anywhere;
+}
+
 .pre-selected svg {
   color: var(--accent);
   flex: none;
@@ -211,7 +250,7 @@
   font-size: 12px;
   font-weight: 500;
 }
-.pre-options > [role='presentation'] + [role='presentation'] .pre-group {
+.pre-group:not(:first-child) {
   border-top: 1px solid var(--border);
   margin-top: 4px;
 }
@@ -224,7 +263,7 @@
   border-radius: 6px;
   font-size: 13px;
   cursor: pointer;
-  outline-offset: -2px;
+  outline-offset: -2px !important;
 }
 .pre-option > span {
   flex: 1;
@@ -258,10 +297,6 @@
   gap: 8px;
 }
 .pre-actions .primary {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
   min-height: 42px;
   width: 100%;
   font-size: 14px;
@@ -377,11 +412,15 @@
   [data-popup-tab] .popup.pre-session {
     padding: 0;
   }
-  .popup .pre-header {
+  .popup.pre-session .pre-header {
     padding: 8px;
     gap: 4px;
   }
-  .pre-brand img {
+  .pre-brand {
+    gap: 5px;
+  }
+  .pre-brand img,
+  .pre-brand-mark {
     width: 23px;
     height: 23px;
   }
@@ -391,9 +430,8 @@
   .pre-status {
     padding-inline: 3px;
   }
-  .pre-header .icon {
-    width: 30px;
-    min-width: 30px;
+  [data-popup-tab] .popup.pre-session:not(.v617-session) {
+    max-height: 598px;
   }
   .pre-content {
     padding: 12px;
@@ -403,7 +441,7 @@
 @media (prefers-reduced-motion: reduce) {
   .pre-spinner,
   .pre-progress::after {
-    animation: none;
+    animation: none !important;
   }
   .pre-progress::after {
     left: 30%;
