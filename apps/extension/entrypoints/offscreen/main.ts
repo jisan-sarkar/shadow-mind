@@ -85,6 +85,7 @@ const manager = new SessionManager(
     },
   },
   (session, live) => answers.postMessage({ session, live }),
+  import.meta.env.VITE_INDEPENDENT_LIVE === 'true',
 );
 chrome.runtime.onMessage.addListener((message, sender, respond: (reply: Reply) => void) => {
   if (
@@ -116,6 +117,7 @@ chrome.runtime.onMessage.addListener((message, sender, respond: (reply: Reply) =
       'toggle-overlay',
       'hide-overlay',
       'create',
+      'continue-in-popup',
       'knowledge-profile',
       'prepare-capture',
       'start',
