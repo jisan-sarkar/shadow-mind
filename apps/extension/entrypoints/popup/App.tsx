@@ -100,6 +100,10 @@ export default function App() {
   const [profile, setProfile] = useState('');
   const [library, setLibrary] = useState<KnowledgeCatalog>();
   const [profileChoice, setProfileChoice] = useState<string | null>();
+  const [profilePreferenceReady, setProfilePreferenceReady] = useState(false);
+  const [catalogReady, setCatalogReady] = useState(false);
+  const [catalogError, setCatalogError] = useState('');
+  const profilePreferenceKey = 'shadow-mind-pre-session-profile:' + LIVE_VIEWER_URL;
   const [contextActionsOpen, setContextActionsOpen] = useState(false);
   const [askOpen, setAskOpen] = useState(false);
   const askPanel = useRef<HTMLDivElement>(null);
@@ -203,19 +207,50 @@ export default function App() {
 
   useEffect(() => {
     let active = true;
-    const refresh = () =>
+    void chrome.storage.local
+      .get(profilePreferenceKey)
+      .then((data) => {
+        const saved: unknown = data[profilePreferenceKey];
+        if (active && (saved === null || typeof saved === 'string')) {
+          setProfileChoice((current) => (current === undefined ? saved : current));
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setProfilePreferenceReady(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [profilePreferenceKey]);
+
+  useEffect(() => {
+    let active = true;
+    let request = 0;
+    const refresh = () => {
+      const current = ++request;
       void readKnowledgeCatalog()
         .then((data) => {
-          if (active && data) setLibrary(data);
+          if (!active || current !== request) return;
+          setLibrary(data ?? undefined);
+          setCatalogError('');
         })
-        .catch(() => {});
+        .catch(() => {
+          if (active && current === request) {
+            setCatalogError('Could not load context profiles. Check the connection and retry.');
+          }
+        })
+        .finally(() => {
+          if (active && current === request) setCatalogReady(true);
+        });
+    };
     refresh();
     window.addEventListener('focus', refresh);
     return () => {
       active = false;
       window.removeEventListener('focus', refresh);
     };
-  }, []);
+  }, [readinessRetry]);
 
   useEffect(() => {
     if (consent) permission.current?.focus();
@@ -792,12 +827,17 @@ export default function App() {
           : providerConfiguration === 'missing'
             ? 'setup'
             : providerConfiguration === 'configured'
-              ? 'ready'
+              ? catalogReady && profilePreferenceReady
+                ? 'ready'
+                : 'checking'
               : 'ai-unavailable';
-    const requestedProfile = profileChoice === undefined ? library?.defaultId : profileChoice;
-    const selectedProfile =
-      library?.profiles.some(({ id }) => id === requestedProfile) && requestedProfile
-        ? requestedProfile
+    const validProfile = (id: string | null | undefined) =>
+      id === null ||
+      (typeof id === 'string' && library?.profiles.some((profile) => profile.id === id));
+    const selectedProfile = validProfile(profileChoice)
+      ? (profileChoice ?? null)
+      : validProfile(library?.defaultId)
+        ? (library?.defaultId ?? null)
         : null;
     return (
       <BeforeConnection
@@ -806,12 +846,21 @@ export default function App() {
         configuration={providerConfiguration}
         library={library}
         profileId={selectedProfile}
-        onProfile={setProfileChoice}
+        onProfile={(id) => {
+          setProfileChoice(id);
+          void chrome.storage.local.set({ [profilePreferenceKey]: id }).catch(() => {
+            setError('Could not remember your context profile.');
+          });
+        }}
         onCreate={() => {
-          if (readiness !== 'ready' || busy) return;
+          if (readiness !== 'ready' || busy || catalogError) return;
           void run({ type: 'connect', profileId: selectedProfile });
         }}
-        onSettings={openSettings}
+        onSettings={() =>
+          void chrome.tabs
+            .create({ url: chrome.runtime.getURL('options.html') + '#ai' })
+            .catch(() => setError('Could not open Settings.'))
+        }
         onConfigure={() =>
           void chrome.tabs
             .create({ url: chrome.runtime.getURL('options.html') + '#ai' })
@@ -821,6 +870,11 @@ export default function App() {
           void chrome.tabs
             .create({ url: chrome.runtime.getURL('options.html') + '#about' })
             .catch(() => setError('Could not open troubleshooting.'))
+        }
+        onAbout={() =>
+          void chrome.tabs
+            .create({ url: chrome.runtime.getURL('options.html') + '#about' })
+            .catch(() => setError('Could not open About & Help.'))
         }
         onHistory={() =>
           void openHistory().catch(() => setError('Could not open session history.'))
@@ -833,9 +887,13 @@ export default function App() {
           setProviderIssue(undefined);
           setReadinessRetry((retry) => retry + 1);
         }}
-        companionUrl={LIVE_VIEWER_URL}
-        busy={busy}
-        error={error}
+        onCompanion={() =>
+          void chrome.tabs
+            .create({ url: LIVE_VIEWER_URL })
+            .catch(() => setError('Could not open Web Companion.'))
+        }
+        busy={busy || Boolean(catalogError)}
+        error={error || (readiness === 'ready' ? catalogError : '')}
       />
     );
   }
