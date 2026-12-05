@@ -1,0 +1,336 @@
+import { useEffect, useId, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
+
+const paths = {
+  overlay: 'M3 4h18v16H3zM12 10h9v10',
+  monitor: 'M3 4h18v13H3zM12 17v4M8 21h8',
+  arrow: 'M5 12h14m-7-7 7 7-7 7',
+  external: 'M14 4h6v6m0-6-9 9M18 13v6H5V6h6',
+  qr: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h3v3h-3zM18 18h3v3h-3zM20 14h1M14 20h1',
+  copy: 'M8 8h12v12H8zM16 8V4H4v12h4',
+  share: 'M12 16V3m-5 5 5-5 5 5M5 13v7h14v-7',
+  close: 'M6 6l12 12M18 6 6 18',
+  refresh: 'M20 7v5h-5M20 12a8 8 0 0 0-14-5L4 9M4 17v-5h5M4 12a8 8 0 0 0 14 5l2-2',
+  wrench: 'M14 6a5 5 0 0 0-6 6l-6 6 4 4 6-6a5 5 0 0 0 6-6l-3 3-4-4 3-3',
+  settings:
+    'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM9 3h6l.8 2.5 2.6 1.5 2.6-.6 2 3.5-1.8 2v2.2l1.8 2-2 3.5-2.6-.6-2.6 1.5L15 23H9l-.8-2.5-2.6-1.5-2.6.6-2-3.5 1.8-2v-2.2L1 10l2-3.5 2.6.6 2.6-1.5Z',
+  menu: 'M5 12h.01M12 12h.01M19 12h.01',
+};
+
+export function SessionIcon({ name }: { name: keyof typeof paths }) {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d={paths[name]} />
+    </svg>
+  );
+}
+
+export function SessionHeader({
+  state,
+  details,
+  onSettings,
+  onHistory,
+  onSupport,
+}: {
+  state: 'Creating…' | 'Session active' | 'Failed';
+  details: readonly (readonly [string, string])[];
+  onSettings: () => void;
+  onHistory: () => void;
+  onSupport: () => void;
+}) {
+  const [panel, setPanel] = useState<'details' | 'menu' | null>(null);
+  const id = useId();
+  const statusButton = useRef<HTMLButtonElement>(null);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!panel) return;
+    const trigger = panel === 'details' ? statusButton : menuButton;
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setPanel(null);
+        trigger.current?.focus();
+      }
+    };
+    const outside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !root.current?.contains(event.target)) setPanel(null);
+    };
+    document.addEventListener('keydown', escape);
+    document.addEventListener('pointerdown', outside);
+    return () => {
+      document.removeEventListener('keydown', escape);
+      document.removeEventListener('pointerdown', outside);
+    };
+  }, [panel]);
+  return (
+    <div ref={root}>
+      <header className="pre-header">
+        <div className="pre-brand">
+          <img src="/logo.svg" width="26" height="26" alt="" />
+          <strong>Shadow Mind</strong>
+        </div>
+        <div className="pre-header-actions">
+          <button
+            type="button"
+            className={'pre-status ' + (state === 'Session active' ? 'good' : state === 'Failed' ? 'bad' : 'pending')}
+            ref={statusButton}
+            aria-label={state + '. View connection details'}
+            aria-controls={id + '-details'}
+            aria-expanded={panel === 'details'}
+            onClick={() => setPanel(panel === 'details' ? null : 'details')}
+          >
+            <i aria-hidden="true" /> {state}
+          </button>
+          <button type="button" className="icon" aria-label="Settings" onClick={onSettings}>
+            <SessionIcon name="settings" />
+          </button>
+          <button
+            type="button"
+            className="icon"
+            aria-label="More actions"
+            ref={menuButton}
+            aria-expanded={panel === 'menu'}
+            aria-controls={id + '-menu'}
+            onClick={() => setPanel(panel === 'menu' ? null : 'menu')}
+          >
+            <SessionIcon name="menu" />
+          </button>
+        </div>
+      </header>
+      <div id={id + '-details'} className="pre-details" hidden={panel !== 'details'}>
+        {details.map(([label, value]) => (
+          <div key={label}>
+            <span>{label}</span>
+            <span>{value}</span>
+          </div>
+        ))}
+      </div>
+      <nav id={id + '-menu'} className="pre-menu" aria-label="More actions" hidden={panel !== 'menu'}>
+        <button type="button" onClick={onHistory}>Session history</button>
+        <button type="button" onClick={onSupport}>Troubleshooting</button>
+        <button type="button" onClick={onSupport}>About &amp; Help</button>
+      </nav>
+    </div>
+  );
+}
+
+// Invitation data must come from a real transport, or an isolated test harness.
+// No key generation, join transport or QR encoding is performed by this view.
+export type SessionInvitation = {
+  url: string;
+  qr: ReactNode;
+  note?: string;
+};
+
+export function SessionShare({
+  invitation,
+  heading = 'Share session',
+}: {
+  invitation?: SessionInvitation | undefined;
+  heading?: string;
+}) {
+  const [qrOpen, setQrOpen] = useState(true);
+  const [notice, setNotice] = useState('');
+  const id = useId();
+  const details = useRef<HTMLDetailsElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  async function copy() {
+    if (!invitation) return;
+    try {
+      await navigator.clipboard.writeText(invitation.url);
+      setNotice('Session link copied.');
+    } catch {
+      if (details.current) details.current.open = true;
+      input.current?.focus();
+      input.current?.select();
+      setNotice('Copy the selected link manually.');
+    }
+  }
+  return (
+    <section className="v617-share" aria-label="Session invitation">
+      <div className="v617-share-head">
+        <h3>{heading}</h3>
+        <button
+          type="button"
+          className="icon"
+          aria-label={qrOpen ? 'Hide QR code' : 'Show QR code'}
+          aria-controls={id}
+          aria-expanded={qrOpen}
+          disabled={!invitation}
+          onClick={() => setQrOpen(!qrOpen)}
+        >
+          <SessionIcon name="qr" />
+        </button>
+      </div>
+      <div className="v617-qr-row">
+        <div id={id} className="v617-qr" hidden={!qrOpen}>
+          {invitation ? invitation.qr : (
+            <div className="v617-qr-unavailable" aria-label="QR code unavailable">
+              <SessionIcon name="qr" />
+              <small>Not available</small>
+            </div>
+          )}
+        </div>
+        <div className="v617-join-copy">
+          {qrOpen && <strong>Scan to join</strong>}
+          <small>{invitation ? 'Anyone with the link can join until the session ends.' : 'Session invitations are not available with the current connection.'}</small>
+          <button
+            type="button"
+            className="v617-copy-button"
+            disabled={!invitation}
+            onClick={() => void copy()}
+          >
+            <SessionIcon name="copy" /> Copy session link
+          </button>
+        </div>
+      </div>
+      <details className="v617-full-link" ref={details}>
+        <summary>Show full link</summary>
+        <input
+          ref={input}
+          aria-label="Session invitation URL"
+          readOnly
+          value={invitation?.url ?? ''}
+          placeholder="Invitation unavailable"
+          onClick={(event) => event.currentTarget.select()}
+        />
+      </details>
+      <span className="v617-copy-status" role="status">{notice}</span>
+      <small className="v617-local-note">
+        {invitation?.note ?? 'Remote joining requires the live backend.'}
+      </small>
+    </section>
+  );
+}
+
+export function SessionReady({
+  invitation,
+  onOverlay,
+  onWeb,
+  onContinue,
+  onEnd,
+  captureStatus,
+  busy,
+}: {
+  invitation?: SessionInvitation | undefined;
+  onOverlay: () => void;
+  onWeb: () => void;
+  onContinue: () => void;
+  onEnd: () => void;
+  captureStatus: string;
+  busy: boolean;
+}) {
+  return (
+    <>
+      <section className="v617-session-content v617-ready">
+        <h2>Session ready</h2>
+        <div className="v617-launch-actions">
+          <button className="primary" type="button" disabled={busy} onClick={onOverlay}>
+            <SessionIcon name="overlay" />
+            <span>Open overlay</span>
+            <SessionIcon name="arrow" />
+          </button>
+          <button type="button" disabled={busy} onClick={onWeb}>
+            <SessionIcon name="monitor" />
+            <span>Open Web Companion</span>
+            <SessionIcon name="external" />
+          </button>
+          <button className="quiet v617-continue" type="button" onClick={onContinue}>
+            Continue in popup <SessionIcon name="arrow" />
+          </button>
+        </div>
+        <SessionShare invitation={invitation} />
+      </section>
+      <footer className="v617-session-footer">
+        <span>{captureStatus}</span>
+        <button className="quiet" type="button" onClick={onEnd}>End session</button>
+      </footer>
+    </>
+  );
+}
+
+export function SessionShareDialog({
+  onClose,
+  invitation,
+}: {
+  onClose: () => void;
+  invitation?: SessionInvitation | undefined;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const id = useId();
+  useEffect(() => {
+    const dialog = ref.current;
+    if (dialog && !dialog.open) dialog.showModal();
+    return () => {
+      if (dialog?.open) dialog.close();
+    };
+  }, []);
+  return (
+    <dialog className="v617-share-dialog" ref={ref} aria-labelledby={id} onClose={onClose}>
+      <div className="v617-dialog-head">
+        <h2 id={id}>Share session</h2>
+        <button className="icon" type="button" aria-label="Close share session" onClick={() => ref.current?.close()}>
+          <SessionIcon name="close" />
+        </button>
+      </div>
+      <SessionShare invitation={invitation} heading="Invite link" />
+    </dialog>
+  );
+}
+
+export function SessionCreating({ onCancel }: { onCancel: () => void }) {
+  return (
+    <section className="v617-session-content">
+      <div className="v617-session-loading" role="status">
+        <span className="pre-spinner" aria-hidden="true" />
+        <h2>Creating session…</h2>
+        <p>Establishing a secure session with your server.</p>
+      </div>
+      <div className="pre-progress" aria-hidden="true" />
+      <div className="pre-actions">
+        <button className="quiet pre-secondary" type="button" onClick={onCancel}>Cancel</button>
+      </div>
+    </section>
+  );
+}
+
+export function SessionCreationFailed({
+  onRetry,
+  onSupport,
+  busy,
+  notice,
+}: {
+  onRetry: () => void;
+  onSupport: () => void;
+  busy: boolean;
+  notice: string;
+}) {
+  return (
+    <section className="v617-session-content">
+      <div className="pre-heading">
+        <h2>Couldn’t create session</h2>
+        <p>Your saved configuration and preferences are unchanged. Try again or check the server connection.</p>
+      </div>
+      {notice && <p className="v617-error" role="alert">{notice}</p>}
+      <div className="pre-actions">
+        <button className="primary" type="button" disabled={busy} onClick={onRetry}>
+          <SessionIcon name="refresh" /> Try again
+        </button>
+        <button className="quiet pre-secondary" type="button" onClick={onSupport}>
+          Troubleshooting <SessionIcon name="wrench" />
+        </button>
+      </div>
+    </section>
+  );
+}
