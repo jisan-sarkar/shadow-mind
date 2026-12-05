@@ -1,0 +1,333 @@
+/* V6.17 effective Batch 03 + V6.16/V6.17 session rules, scoped to extension UI. */
+.popup.v617-session {
+  min-height: 0;
+  padding: 0;
+  scrollbar-gutter: auto;
+  max-height: 598px;
+}
+
+.v617-session-content {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.v617-session-content.v617-ready {
+  gap: 10px;
+  padding-top: 14px;
+  padding-bottom: 10px;
+}
+
+.v617-ready h2 {
+  margin: 0;
+  font-size: 18px;
+  line-height: 1.3;
+  font-weight: 700;
+}
+
+.v617-launch-actions {
+  display: grid;
+  gap: 7px;
+}
+
+.v617-launch-actions button {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  min-height: 42px;
+  width: 100%;
+  text-align: left;
+}
+
+.v617-launch-actions button span {
+  flex: 1;
+  min-width: 0;
+}
+
+.v617-launch-actions svg {
+  flex: none;
+}
+
+.v617-launch-actions .v617-continue {
+  justify-content: center;
+  min-height: 30px;
+  padding: 4px 8px;
+  color: var(--accent);
+  font-size: 14px;
+}
+
+.v617-share {
+  display: grid;
+  min-width: 0;
+  gap: 7px;
+}
+
+.v617-ready .v617-share {
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.v617-share-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.v617-share-head h3 {
+  font-size: 15px;
+  margin: 0;
+}
+
+.v617-share-head .icon {
+  min-height: 30px;
+}
+
+.v617-qr-row {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  min-width: 0;
+}
+
+.v617-qr {
+  flex: none;
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+}
+
+.v617-qr[hidden] {
+  display: none;
+}
+
+.v617-qr > svg,
+.v617-qr-unavailable {
+  width: 144px;
+  height: 144px;
+  display: block;
+  border-radius: 5px;
+  image-rendering: pixelated;
+}
+
+.v617-qr-unavailable {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 6px;
+  background: var(--panel);
+  border: 1px dashed var(--control-border);
+  color: var(--muted);
+}
+
+.v617-join-copy {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.v617-join-copy strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.v617-share small {
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--muted);
+}
+
+.v617-copy-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 38px;
+  font-size: 12px;
+  white-space: normal;
+  padding: 7px 8px;
+  width: 100%;
+}
+
+.v617-copy-button svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+}
+
+.v617-full-link summary {
+  cursor: pointer;
+  color: var(--accent);
+  font-size: 12px;
+  min-height: 24px;
+  line-height: 24px;
+}
+
+.v617-full-link input {
+  width: 100%;
+  min-width: 0;
+  margin-top: 4px;
+  font-size: 12px;
+  height: 38px;
+  min-height: 38px;
+}
+
+.v617-copy-status {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.v617-copy-status:empty {
+  display: none;
+}
+
+.v617-share .v617-local-note {
+  font-size: 11px;
+  line-height: 1.3;
+}
+
+.v617-session-footer {
+  border-top: 1px solid var(--border);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.v617-session-footer button.quiet {
+  font-size: 13px;
+  min-height: 32px;
+  color: var(--danger);
+}
+
+.v617-session-loading {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: 10px;
+  padding: 20px 0 8px;
+}
+
+.v617-session-loading .pre-spinner {
+  width: 32px;
+  height: 32px;
+}
+
+.v617-session-loading h2 {
+  font-size: 20px;
+  line-height: 1.3;
+  font-weight: 650;
+  margin: 0;
+}
+
+.v617-session-loading p {
+  font-size: 14px;
+  line-height: 1.5;
+  margin: 4px 0 0;
+  color: var(--muted);
+}
+
+.v617-error {
+  font-size: 13px;
+  color: var(--danger);
+}
+
+button.v617-share-action {
+  color: var(--accent);
+}
+
+.v617-share-dialog {
+  width: min(380px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  overflow: auto;
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--panel);
+  color: var(--ink);
+  box-sizing: border-box;
+}
+
+.v617-share-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.58);
+}
+
+.v617-dialog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.v617-dialog-head h2 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.v617-share-dialog .v617-share {
+  gap: 10px;
+}
+
+@media (max-width: 420px) {
+  .popup.v617-session .pre-header {
+    padding: 8px;
+    gap: 4px;
+  }
+  .popup.v617-session .pre-brand img {
+    width: 23px;
+    height: 23px;
+  }
+  .popup.v617-session .pre-brand strong {
+    font-size: 13px;
+  }
+  .popup.v617-session .pre-header .icon {
+    width: 30px;
+    min-width: 30px;
+  }
+}
+
+@media (max-width: 360px) {
+  .v617-session-content {
+    padding: 12px;
+  }
+  .v617-session-footer {
+    padding: 8px 12px;
+  }
+  .v617-session-content.v617-ready {
+    padding-top: 12px;
+  }
+  .v617-launch-actions button {
+    font-size: 13px;
+    padding: 8px;
+  }
+  .v617-qr-row {
+    gap: 9px;
+  }
+  .v617-qr > svg,
+  .v617-qr-unavailable {
+    width: 132px;
+    height: 132px;
+  }
+  .v617-join-copy {
+    gap: 5px;
+  }
+  .v617-join-copy small,
+  .v617-copy-button {
+    font-size: 11px;
+  }
+  .v617-copy-button {
+    padding: 6px 5px;
+  }
+  .v617-share-dialog {
+    padding: 14px;
+  }
+}
