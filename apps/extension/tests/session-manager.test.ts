@@ -13,6 +13,7 @@ const transport = vi.hoisted(() => ({
   request: vi.fn(),
   check: vi.fn(),
   create: vi.fn(),
+  createLive: vi.fn(),
   end: vi.fn(),
   connectionError: null as Error | null,
 }));
@@ -34,10 +35,20 @@ const issued = () => ({
   pairingExpiresAt: Date.now() + 60_000,
   expiresAt: Date.now() + 120_000,
 });
-vi.mock('../lib/api', () => ({ createSession: transport.create, endSession: transport.end }));
+vi.mock('../lib/api', () => ({
+  createSession: transport.create,
+  createLiveSession: transport.createLive,
+  endSession: transport.end,
+}));
 
 beforeEach(() => {
   transport.create.mockReset().mockImplementation(async () => issued());
+  transport.createLive.mockReset().mockImplementation(async () => ({
+    sessionId: crypto.randomUUID(),
+    token: crypto.randomUUID(),
+    role: 'capture',
+    expiresAt: Date.now() + 120_000,
+  }));
   transport.end.mockReset().mockResolvedValue(undefined);
   transport.check.mockReset().mockResolvedValue(undefined);
   transport.request.mockReset().mockResolvedValue({ type: 'ack' });
@@ -78,6 +89,103 @@ vi.mock('../lib/websocket', () => ({
 }));
 
 describe('capture session status', () => {
+  it('initializes the independent owner and continues in the popup without pairing', async () => {
+    const manager = new SessionManager(
+      false,
+      vi.fn(),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      true,
+    );
+    transport.request.mockResolvedValueOnce({
+      type: 'live.snapshot',
+      live: { revision: 0, armed: false, notice: null, cards: [] },
+    });
+    try {
+      const ready = await manager.execute({ type: 'create' });
+      expect(ready).toMatchObject({
+        phase: 'ready',
+        independentLive: true,
+        workspaceOpened: false,
+        viewerMode: 'live',
+        viewerPaired: false,
+        pairingCode: null,
+        capture: 'idle',
+      });
+      expect(transport.createLive).toHaveBeenCalledOnce();
+      expect(transport.create).not.toHaveBeenCalled();
+      expect(transport.request).not.toHaveBeenCalledWith({ type: 'pairing.watch' });
+      await expect(manager.execute({ type: 'create' })).rejects.toThrow();
+      expect(transport.createLive).toHaveBeenCalledOnce();
+      expect(await manager.execute({ type: 'continue-in-popup' })).toMatchObject({
+        phase: 'ready',
+        session: ready.session,
+        workspaceOpened: true,
+      });
+    } finally {
+      manager.dispose();
+    }
+  });
+
+  it('retains the independent identity after loss and allows explicit HTTP cleanup', async () => {
+    const manager = new SessionManager(
+      false,
+      vi.fn(),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      true,
+    );
+    transport.request.mockResolvedValueOnce({
+      type: 'live.snapshot',
+      live: { revision: 0, armed: false, notice: null, cards: [] },
+    });
+    try {
+      const ready = await manager.execute({ type: 'create' });
+      transport.lost();
+      expect(manager.status).toMatchObject({
+        phase: 'disconnected',
+        session: ready.session,
+        capture: 'paused',
+        vision: 'off',
+        analysisAllowed: false,
+      });
+      expect(transport.end).not.toHaveBeenCalled();
+      expect(await manager.execute({ type: 'end' })).toMatchObject({
+        phase: 'idle',
+        outcome: 'ended',
+      });
+      expect(transport.end).toHaveBeenCalledOnce();
+    } finally {
+      manager.dispose();
+    }
+  });
+
+  it('does not report ready when independent initialization fails', async () => {
+    const manager = new SessionManager(
+      false,
+      vi.fn(),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      true,
+    );
+    transport.request.mockRejectedValueOnce(new Error('Synthetic initialization failure'));
+    try {
+      expect(await manager.execute({ type: 'create' })).toMatchObject({
+        phase: 'idle',
+        outcome: 'failed',
+      });
+      expect(transport.end).toHaveBeenCalledOnce();
+    } finally {
+      manager.dispose();
+    }
+  });
+
   it('does not route a previous popup draft or Ask request to a new session', async () => {
     const manager = new SessionManager(false, vi.fn());
     try {
