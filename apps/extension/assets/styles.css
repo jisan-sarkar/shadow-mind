@@ -665,15 +665,26 @@ button kbd {
 .connected-popup .live-toolbar {
   align-content: start;
 }
-.connected-popup .live-toolbar .configure-ai {
-  margin-bottom: 0;
-}
 .connected-popup .live-toolbar .notice {
   margin-top: 0;
 }
 .connected-popup .live-toolbar .configure-ai .quiet {
   min-height: 26px;
   padding-block: 3px;
+}
+.configuration-link {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  color: var(--warning);
+  font-size: 12px;
+}
+.live-popup .configuration-link button {
+  min-height: 24px;
+  padding: 2px 4px;
+  font-size: inherit;
 }
 .live-session-state {
   display: flex;
@@ -927,6 +938,17 @@ button kbd {
     gap: 2px;
     min-height: 41px;
     padding: 3px;
+  }
+}
+@media (480px < height < 598px) {
+  :root:not([data-popup-tab]) .connected-popup {
+    height: 100dvh;
+  }
+  :root:not([data-popup-tab]) .connected-popup .conversation-feed {
+    min-height: 88px;
+  }
+  :root:not([data-popup-tab]) .connected-popup #popup-ask-panel {
+    flex: 0 1 auto;
   }
 }
 @media (max-height: 480px) {

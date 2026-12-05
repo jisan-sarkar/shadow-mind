@@ -1,9 +1,14 @@
 import { providerError } from '../../apps/server/dist/providers/provider-failure.js';
-import { LIMITS, PROTOCOL_VERSION } from '../../packages/shared/dist/index.js';
+import {
+  aiSettingsPaths,
+  answerPreferencesKey,
+  LIMITS,
+  PROTOCOL_VERSION,
+} from '../../packages/shared/dist/index.js';
 import { RuntimeClient } from '../../apps/server/tests/runtime-client.ts';
 import { RequestLimiter } from '../../apps/server/dist/sessions/session.routes.js';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
@@ -33,7 +38,7 @@ assert(Number.isInteger(sustainedSeconds) && sustainedSeconds >= 8 && sustainedS
 async function attachPopup(browser: CDPSession, targetId: string) {
   const { sessionId } = await browser.send('Target.attachToTarget', { targetId, flatten: false });
   let nextId = 0;
-  return async <T>(expression: string): Promise<T> => {
+  async function send<T>(method: string, params?: object): Promise<T> {
     const id = ++nextId;
     const response = Promise.withResolvers<T>();
     const timeout = setTimeout(
@@ -44,9 +49,9 @@ async function attachPopup(browser: CDPSession, targetId: string) {
       if (event.sessionId !== sessionId) return;
       const message = JSON.parse(event.message);
       if (message.id !== id) return;
-      if (message.error || message.result.exceptionDetails)
-        response.reject(new Error(`Popup evaluation failed for ${expression}`));
-      else response.resolve(message.result.result.value as T);
+      if (message.error || message.result?.exceptionDetails)
+        response.reject(new Error(`Popup command failed: ${method}`));
+      else response.resolve(message.result as T);
     };
     browser.on('Target.receivedMessageFromTarget', receive);
     try {
@@ -54,8 +59,8 @@ async function attachPopup(browser: CDPSession, targetId: string) {
         sessionId,
         message: JSON.stringify({
           id,
-          method: 'Runtime.evaluate',
-          params: { expression, returnByValue: true, userGesture: true },
+          method,
+          params,
         }),
       });
       return await response.promise;
@@ -63,7 +68,26 @@ async function attachPopup(browser: CDPSession, targetId: string) {
       clearTimeout(timeout);
       browser.off('Target.receivedMessageFromTarget', receive);
     }
-  };
+  }
+  return Object.assign(
+    async <T>(expression: string): Promise<T> =>
+      (
+        await send<{ result: { value: T } }>('Runtime.evaluate', {
+          expression,
+          returnByValue: true,
+          userGesture: true,
+        })
+      ).result.value,
+    {
+      async screenshot(path: string) {
+        const { data } = await send<{ data: string }>('Page.captureScreenshot', {
+          format: 'png',
+          fromSurface: true,
+        });
+        await writeFile(path, Buffer.from(data, 'base64'));
+      },
+    },
+  );
 }
 
 const settingsDirectory = await mkdtemp(resolve(tmpdir(), 'shadow-native-settings-'));
@@ -198,6 +222,9 @@ try {
   let visualFrame: string | undefined;
   let visionIssue: 'invalid-key' | 'model-unavailable' | undefined;
   const submitted: Array<{ images: number; text: string }> = [];
+  let createGate: PromiseWithResolvers<void> | undefined;
+  let answerGate: PromiseWithResolvers<void> | undefined;
+  let setupFixture = false;
 
   app = buildApp(
     loadConfig({
@@ -214,6 +241,19 @@ try {
         async *stream(input) {
           if (input.system.startsWith('Answer the user’s request')) {
             yield 'Synthetic Ask AI answer.';
+            if (answerGate) {
+              await answerGate.promise;
+              yield (
+                '\n\n## Synthetic review · مراجعة تجريبية\n\n' +
+                'Check each retry before continuing. '.repeat(18) +
+                '\n\n| Input | Expected result |\n| --- | --- |\n| ذاكرة مؤقتة | Reuse a cached response |\n' +
+                '\n```ts\n' +
+                'const aVeryLongSyntheticIdentifierUsedToExerciseHorizontalScrolling = ' +
+                '"' +
+                'fixture-only-'.repeat(8) +
+                '";\n```\n'
+              );
+            }
             if (
               (JSON.parse(input.text) as { knowledgeEvidence?: unknown[] }).knowledgeEvidence
                 ?.length
@@ -268,6 +308,22 @@ try {
     sessions,
     new RequestLimiter(20, 30),
   );
+  app.addHook('onRequest', async (request, reply) => {
+    if (setupFixture && request.url === aiSettingsPaths.capabilities) {
+      await reply.send({
+        configuration: 'missing',
+        settingsEnabled: true,
+        language: false,
+        captions: false,
+        audio: false,
+        vision: false,
+      });
+      return;
+    }
+    if (request.method !== 'POST' || request.url !== '/api/sessions' || !createGate) return;
+    await createGate.promise;
+    await reply.code(503).send({ error: 'Synthetic delayed connection' });
+  });
   await app.listen({ host: '127.0.0.1', port: serverPort });
 
   function routeFixtures(testBrowser: BrowserContext) {
@@ -335,6 +391,12 @@ try {
     return current;
   }
   let popup = await openPopup();
+  async function toolbarShot(name: string) {
+    if (shots) await popup.screenshot(resolve(shots, `toolbar-${name}.png`));
+  }
+  async function pageShot(page: Page, name: string) {
+    if (shots) await page.screenshot({ path: resolve(shots, `${name}.png`) });
+  }
   function popupText() {
     return popup<string>("document.body?.innerText ?? ''");
   }
@@ -419,6 +481,7 @@ try {
     await click(action);
     await expect.poll(popupText).toContain('Everyone has consented');
     await expectPopupFits();
+    if (action === 'Resume session') await toolbarShot('consent-resume');
     await popup("document.querySelector('input[type=checkbox]').click()");
     await click('Start capture');
   }
@@ -448,6 +511,20 @@ try {
     await expect(website.getByRole('region', { name: 'Live answers' })).toBeVisible();
   }
 
+  async function checkZoom(page: Page, surface: string) {
+    for (const factor of [1, 1.25, 1.5, 2, 1]) {
+      const actual = await page.evaluate(async (value) => {
+        const tab = await chrome.tabs.getCurrent();
+        if (tab?.id === undefined) throw new Error('Zoom requires an extension tab');
+        await chrome.tabs.setZoom(tab.id, value);
+        return chrome.tabs.getZoom(tab.id);
+      }, factor);
+      assert(Math.abs(actual - factor) < 0.02, `Chrome zoom expected ${factor}, got ${actual}`);
+      await expectNoHorizontalOverflow(page);
+      console.log(`Acceptance Chrome tab zoom ${surface} ${factor * 100}% PASS`);
+    }
+  }
+
   async function expectNoHorizontalOverflow(page: Page) {
     await expect
       .poll(() =>
@@ -461,12 +538,66 @@ try {
 
   await expect.poll(popupText).toContain('Ready to assist');
   await expectPopupFits();
+  await toolbarShot('disconnected');
+  if (shots) {
+    setupFixture = true;
+    const setup = await context.newPage();
+    try {
+      await setup.goto(`chrome-extension://${extensionId}/popup.html`);
+      await expect(setup.getByRole('heading', { name: 'Setup required' })).toBeVisible();
+      await pageShot(setup, 'popup-tab-setup-required');
+    } finally {
+      await setup.close();
+      setupFixture = false;
+    }
+    popup = await openPopup();
+    createGate = Promise.withResolvers<void>();
+    try {
+      await click('Create Session');
+      await expect.poll(popupText).toContain('Connecting…');
+      await toolbarShot('connecting');
+      await click('Cancel');
+      await expect.poll(popupText).toContain('Ready to assist');
+      assert.equal(sessions.size, 0);
+      console.log('Acceptance native popup cancelled a delayed Create with no session left.');
+    } finally {
+      createGate.resolve();
+      createGate = undefined;
+    }
+  }
   let settingsTab = context.waitForEvent('page');
   await click('Settings');
   const settings = await settingsTab;
   await settings.waitForURL(`chrome-extension://${extensionId}/options.html`);
   await expect(settings.getByRole('heading', { name: 'AI Configuration' })).toBeVisible();
   const settingsNav = settings.getByRole('navigation', { name: 'Settings categories' });
+  if (shots) {
+    const start = settings.viewportSize() ?? { width: 1280, height: 720 };
+    for (const [category, name] of [
+      ['AI configuration', 'ai-configuration'],
+      ['Capture', 'capture'],
+      ['AI behavior', 'ai-behavior'],
+      ['Keyboard shortcuts', 'keyboard-shortcuts'],
+      ['Appearance', 'appearance'],
+      ['Data and privacy', 'data-privacy'],
+      ['Server and about', 'server-about'],
+    ]) {
+      const link = settingsNav.getByRole('link', { name: category, exact: true });
+      await link.click();
+      await expect(link).toHaveAttribute('aria-current', 'page');
+      for (const width of [320, 390, 768, 1024, 1440, 1920]) {
+        await settings.setViewportSize({ width, height: 900 });
+        await expectNoHorizontalOverflow(settings);
+        await expect(settings.locator('.options-content')).toBeVisible();
+        console.log(`Acceptance settings ${name} ${width}x900 PASS`);
+      }
+      await settings.setViewportSize({ width: 1024, height: 900 });
+      await settings.evaluate(() => window.scrollTo(0, 0));
+      await pageShot(settings, 'settings-' + name + '-overview');
+    }
+    await settings.setViewportSize(start);
+    await checkZoom(settings, 'settings');
+  }
   await settingsNav.getByRole('link', { name: 'Keyboard shortcuts' }).click();
   await expect(settingsNav.getByRole('link', { name: 'Keyboard shortcuts' })).toHaveAttribute(
     'aria-current',
@@ -500,6 +631,7 @@ try {
   await settings.getByRole('button', { name: 'Unlock settings' }).click();
   await expect(settings.getByLabel('AI provider')).toHaveValue('groq');
   await expect(settings.getByLabel('AI provider')).toBeFocused();
+  await pageShot(settings, 'settings-ai-configuration-unlocked');
   for (const provider of ['openai', 'gemini', 'groq', 'claude']) {
     await settings.getByLabel('AI provider').selectOption(provider);
     await expectNoHorizontalOverflow(settings);
@@ -544,6 +676,19 @@ try {
     });
   });
   await expect(settings.getByRole('radio', { name: 'Light' })).toHaveCount(0);
+  if (shots) {
+    await settings.evaluate(() => {
+      const save = chrome.storage.local.set;
+      chrome.storage.local.set = (() => {
+        chrome.storage.local.set = save;
+        return Promise.reject(new Error('Synthetic storage write failure'));
+      }) as typeof save;
+    });
+    await settings.getByLabel('Answer font size').selectOption('large');
+    await expect(settings.getByRole('alert')).toContainText('Could not save');
+    await expect(settings.getByLabel('Answer font size')).toHaveValue('medium');
+    await pageShot(settings, 'settings-appearance-failed-save');
+  }
   await settings.getByLabel('Answer font size').selectOption('large');
   await expect(settings.getByText('Appearance saved.')).toBeVisible();
   await settings.getByLabel('Default overlay size').selectOption('large');
@@ -590,6 +735,74 @@ try {
   await expect(settings.getByRole('heading', { name: 'Voice playback' })).toBeVisible();
   await expect(settings.getByLabel('Transcription language')).toBeVisible();
   await expect(settings.getByLabel('Response tone')).toBeVisible();
+  if (shots) {
+    const original = await settings.evaluate(
+      (key) => chrome.storage.local.get(key),
+      answerPreferencesKey,
+    );
+    const saved = () => settings.getByText('Preferences saved.', { exact: true }).waitFor();
+    await settings.getByText('More response options', { exact: true }).click();
+    await settings.getByText('Advanced answer behavior', { exact: true }).click();
+    for (const [field, choice] of [
+      ['Default answer mode', 'on-demand'],
+      ['Response tone', 'technical'],
+      ['Transcription language', 'es'],
+      ['Question sensitivity', 'responsive'],
+      ['Question detection language', 'fr'],
+    ]) {
+      await settings.getByLabel(field).selectOption(choice);
+      await saved();
+    }
+    for (const [field, value] of [
+      ['Answer language', 'Arabic'],
+      ['Programming language', 'TypeScript'],
+    ]) {
+      const input = settings.getByLabel(field, { exact: true });
+      await input.fill(value);
+      await input.blur();
+      await saved();
+    }
+    for (const [field, checked] of [
+      ['Use session conversation context', false],
+      ['Prevent duplicate automatic answers', false],
+      ['Adapt the answer structure to the question', false],
+      ['Include my recorded voice questions in this session', true],
+      ['Exclude my recorded voice questions from automatic context', false],
+    ] as const) {
+      await settings.getByRole('checkbox', { name: field, exact: true }).setChecked(checked);
+      await saved();
+    }
+    await settings.reload();
+    await settings.getByText('More response options', { exact: true }).click();
+    await settings.getByText('Advanced answer behavior', { exact: true }).click();
+    await expect(settings.getByLabel('Programming language')).toHaveValue('TypeScript');
+    await expect(settings.getByLabel('Answer language')).toHaveValue('Arabic');
+    await expect(settings.getByLabel('Response tone')).toHaveValue('technical');
+    const stored = await settings.evaluate(
+      async (key) => (await chrome.storage.local.get(key))[key],
+      answerPreferencesKey,
+    );
+    expect(stored).toMatchObject({
+      mode: 'on-demand',
+      tone: 'technical',
+      language: 'Arabic',
+      programmingLanguage: 'TypeScript',
+      intelligence: {
+        transcriptionLanguage: 'es',
+        sensitivity: 'responsive',
+        detectionLanguage: 'fr',
+        useContext: false,
+        suppressDuplicates: false,
+        formatAnswers: false,
+        includeVoiceContext: true,
+        ignoreOwnSpeech: false,
+      },
+    });
+    await pageShot(settings, 'settings-ai-behavior-advanced-saved');
+    await settings.evaluate((value) => chrome.storage.local.set(value), original);
+    await settings.reload();
+    console.log('Acceptance settings persisted advanced AI behavior changes across reload.');
+  }
   await settings.getByText('Voice preferences and preview', { exact: true }).click();
   await settings.getByLabel('Playback speed').selectOption('1.25');
   await expect(settings.getByText('Voice preference saved.')).toBeVisible();
@@ -689,6 +902,7 @@ try {
   );
   await click('Create Session');
   const code = await readCode();
+  await toolbarShot('pairing');
   await popup("Object.defineProperty(navigator, 'clipboard', { value: undefined })");
   await click('Copy code');
   await expect.poll(popupText).toContain('Select the code to copy it.');
@@ -766,6 +980,37 @@ try {
     await website.goto(`${viewerOrigin}/live`);
     await pairWebsite(website, liveCode);
     popup = await openPopup();
+    if (hostname === 'meet.google.com') {
+      await expect.poll(popupText).toContain('Session active');
+      await toolbarShot('active-capture-off-automatic');
+      if (shots) {
+        await expect
+          .poll(() =>
+            popup(`(() => {
+              const end = document.querySelector('.popup-footer .danger').getBoundingClientRect();
+              const feed = document.querySelector('.conversation-feed').getBoundingClientRect();
+              return end.top >= 0 && end.bottom <= innerHeight && feed.height >= 88;
+            })()`),
+          )
+          .toBe(true);
+        await expect
+          .poll(() =>
+            popup(`(() => {
+              const send = document.querySelector('.ask-composer button[type="submit"]');
+              send.scrollIntoView({ block: 'nearest' });
+              const r = send.getBoundingClientRect();
+              return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === send;
+            })()`),
+          )
+          .toBe(true);
+        console.log('Acceptance native toolbar kept the feed, Send, and End Session reachable.');
+        await toolbarShot('active-toolbar-actions-reachable');
+        await click('Keyboard shortcuts');
+        await expect.poll(popupText).toContain('Quick commands');
+        await toolbarShot('quick-commands');
+        await click('Close');
+      }
+    }
     await meeting.evaluate(() => {
       const region = document.querySelector('section[aria-label="Captions"]')!;
       region.setAttribute('role', 'region');
@@ -806,6 +1051,7 @@ try {
       await click('Transcript');
       await expect.poll(popupText).toContain('Meeting captions');
       await expect.poll(popupText).toContain('What is a process?');
+      await toolbarShot('transcript');
       if (shots) {
         const tray = await context.newPage();
         await tray.goto(`chrome-extension://${extensionId}/popup.html`);
@@ -816,6 +1062,7 @@ try {
           .poll(() => transcript.evaluate((element) => element.clientHeight))
           .toBeGreaterThanOrEqual(30);
         await transcript.screenshot({ path: resolve(shots, 'phase5-popup-transcript.png') });
+        await checkZoom(tray, 'unmocked-popup');
         await tray.close();
         popup = await openPopup();
       } else await click('Answers');
@@ -881,9 +1128,11 @@ try {
         .toBe(true);
       await expect.poll(indicators).toEqual(capturing);
       await expect.poll(popupText).toContain('What is pictured in the synthetic tab?');
+      await toolbarShot('capture-on-completed-answer');
       await meeting.bringToFront();
       const overlay = await context.newCDPSession(meeting);
       try {
+        await pageShot(meeting, 'overlay-default');
         const transcriptButton = await overlayButton(overlay, 'Transcript');
         await meeting.mouse.click(transcriptButton.x, transcriptButton.y);
         await expect
@@ -929,12 +1178,14 @@ try {
             height: initial.height + 45,
             withinViewport: true,
           });
+        await pageShot(meeting, 'overlay-resized');
         const minimize = await overlayButton(overlay, 'Minimize');
         await meeting.mouse.click(minimize.x, minimize.y);
         await expect
           .poll(async () => (await overlayBounds(meeting))?.height)
           .toBeLessThan(initial.height);
         await expect.poll(indicators).toEqual(capturing);
+        await pageShot(meeting, 'overlay-minimized');
         const expand = await overlayButton(overlay, 'Expand');
         await meeting.mouse.click(expand.x, expand.y);
         for (const size of [
@@ -944,6 +1195,8 @@ try {
         ]) {
           await meeting.setViewportSize(size);
           await expect.poll(() => overlayBounds(meeting)).toMatchObject({ withinViewport: true });
+          await pageShot(meeting, `overlay-${size.width}x${size.height}`);
+          console.log(`Acceptance overlay ${size.width}x${size.height} PASS`);
         }
         await meeting.setViewportSize({ width: 1280, height: 720 });
         if (shots) await meeting.screenshot({ path: resolve(shots, 'phase2-overlay.png') });
@@ -963,6 +1216,8 @@ try {
         }
         await click('Pause session');
         await expect(website.getByText('Paused', { exact: true })).toBeVisible();
+        await expect.poll(popupText).toContain('Session paused');
+        await toolbarShot('paused');
         await expect.poll(indicators).toEqual(stopped);
         await expect.poll(popupText).toContain('What is pictured in the synthetic tab?');
         await authorize('Resume session');
@@ -1091,6 +1346,7 @@ try {
   popup = await openPopup();
   await click('Analyze screenshot');
   await expect.poll(popupText).toContain('Send screenshots and selected text');
+  await toolbarShot('consent-analysis');
   await popup("document.querySelector('input[type=checkbox]').click()");
   await expect.poll(popupText).not.toContain('Send screenshots and selected text');
   await expect.poll(indicators).toEqual(stopped);
@@ -1120,6 +1376,7 @@ try {
       popup<boolean>(`Boolean(document.querySelector('img[alt="Captured screenshot preview"]'))`),
     )
     .toBe(true);
+  await toolbarShot('attachment-preview');
   await click('Close preview');
   await click('Remove screenshot 2');
   await expect.poll(popupText).toContain('Attachments · 1/3');
@@ -1171,7 +1428,28 @@ try {
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(input, ${JSON.stringify(askText)});
     input.dispatchEvent(new Event('input', { bubbles: true }));
   })()`);
-  await click('Send');
+  if (shots) {
+    await popup(`(() => {
+      const picker = document.querySelector('.ask-composer input[type="file"]');
+      const files = new DataTransfer();
+      files.items.add(new File(['Synthetic notes'], 'Synthetic-review-' + 'filename-'.repeat(8) + 'مراجعة.txt', { type: 'text/plain' }));
+      picker.files = files.files;
+      picker.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+    await expect.poll(popupText).toContain('Synthetic-review-');
+    await toolbarShot('ask-file-attachment');
+    answerGate = Promise.withResolvers<void>();
+  }
+  try {
+    await click('Send');
+    if (shots) {
+      await expect.poll(popupText).toContain('Stop Generation');
+      await toolbarShot('generating-answer');
+    }
+  } finally {
+    answerGate?.resolve();
+    answerGate = undefined;
+  }
   await expect(analysisViewer.getByRole('article', { name: askText })).toContainText(
     'Synthetic Ask AI answer.',
   );
@@ -1181,8 +1459,27 @@ try {
   await expect(grounded.getByText('S1 · orchid.md · Retry policy')).toBeVisible();
   if (shots) await grounded.screenshot({ path: resolve(shots, 'phase6-grounded-answer.png') });
   console.log('Native knowledge profile, document preview, and grounded source rendering passed.');
+  if (shots) {
+    await popup(`(() => {
+      const select = document.querySelector('.ask-mode select');
+      select.value = 'on-demand';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+    await expect(analysisViewer.getByRole('combobox', { name: 'Answer mode' })).toHaveValue(
+      'on-demand',
+    );
+    await toolbarShot('on-demand');
+    await analysisViewer.getByRole('combobox', { name: 'Answer mode' }).selectOption('automatic');
+    popup = await openPopup();
+    await expect
+      .poll(() => popup("document.querySelector('.ask-mode select').value"))
+      .toBe('automatic');
+    await toolbarShot('completed-answer');
+  }
   const beforeVoice = speechCalls;
   await popup(`(() => {
+    const consent = document.querySelector('.ask-composer input[type="checkbox"]');
+    if (!consent.checked) consent.click();
     const audio = new AudioContext();
     const destination = audio.createMediaStreamDestination();
     const oscillator = audio.createOscillator();
@@ -1313,6 +1610,16 @@ try {
       returnByValue: true,
     });
     assert.equal(restoredDraft.result.value, 'Synthetic unsent overlay draft');
+    if (shots) {
+      await analysisOverlay.send('Runtime.callFunctionOn', {
+        objectId: restored.object.objectId!,
+        functionDeclaration: `function () {
+          this.open = true;
+          this.parentElement.querySelector('.session-tools').open = true;
+        }`,
+      });
+      await pageShot(meeting, 'overlay-expanded-composer-and-controls');
+    }
     if (shots) await meeting.screenshot({ path: resolve(shots, 'phase4-overlay.png') });
   } finally {
     await analysisOverlay.detach();
@@ -1368,6 +1675,9 @@ try {
   await expect.poll(indicators).toEqual(stopped);
   await stopFixtureAudio(meeting);
   await expect.poll(() => sessions.size).toBe(0);
+  popup = await openPopup();
+  await expect.poll(popupText).toContain('Session expired');
+  await toolbarShot('expired');
   await expiryPage.close();
   console.log(
     'Native companion rejected expired pairing and cleared the viewer and extension at session expiry.',
@@ -1502,6 +1812,20 @@ try {
   await compactPopup.goto(`chrome-extension://${extensionId}/popup.html`);
   await expect(compactPopup.getByRole('group', { name: 'Answer view' })).toBeVisible();
   await expect(compactPopup.locator('html')).toHaveCSS('color-scheme', 'dark');
+  await compactPopup.evaluate(() => {
+    const settings = new BroadcastChannel('shadow-mind-settings');
+    settings.postMessage({
+      configuration: 'disabled',
+      settingsEnabled: true,
+      language: false,
+      captions: false,
+      audio: false,
+      vision: false,
+    });
+    settings.close();
+  });
+  const providerSetup = compactPopup.getByRole('button', { name: 'Open AI Configuration' });
+  await expect(providerSetup).toBeVisible();
   await expect(compactPopup.getByRole('form', { name: 'Ask AI' })).toBeVisible();
   const captureControls = compactPopup.getByRole('group', { name: 'Capture sources' });
   await expect(captureControls).toBeVisible();
@@ -1556,6 +1880,7 @@ try {
     .toBeLessThan(28);
   await compactPopup.getByRole('button', { name: 'Keyboard shortcuts' }).click();
   await expect(compactPopup.getByRole('region', { name: 'Quick commands' })).toBeVisible();
+  await pageShot(compactPopup, 'fixture-popup-quick-commands');
   await compactPopup.keyboard.press('Escape');
   await expect(compactPopup.getByRole('region', { name: 'Quick commands' })).toHaveCount(0);
   await expect(compactPopup.getByRole('button', { name: 'Keyboard shortcuts' })).toBeFocused();
@@ -1569,6 +1894,7 @@ try {
       compactPopup.getByRole('button', { name: 'End Session', exact: true }),
     ).toBeInViewport({ ratio: 1 });
     await expect(compactPopup.getByRole('form', { name: 'Ask AI' })).toBeInViewport();
+    await expect(providerSetup).toBeInViewport({ ratio: 1 });
     await expect(answerViewport).toBeInViewport();
     await expect(compactPopup.getByRole('combobox', { name: 'Context profile' })).toBeInViewport({
       ratio: 1,
@@ -1582,14 +1908,17 @@ try {
     await expect
       .poll(() => answerViewport.evaluate((element) => element.clientHeight))
       .toBeGreaterThanOrEqual(40);
-    await compactPopup.setViewportSize({ width, height: 230 });
-    await expectNoHorizontalOverflow(compactPopup);
-    await compactPopup
-      .getByRole('button', { name: 'End Session', exact: true })
-      .scrollIntoViewIfNeeded();
-    await expect(
-      compactPopup.getByRole('button', { name: 'End Session', exact: true }),
-    ).toBeInViewport();
+    console.log(`Acceptance fixture popup ${width}x598 PASS`);
+    for (const height of [230, 320, 480]) {
+      await compactPopup.setViewportSize({ width, height });
+      await expectNoHorizontalOverflow(compactPopup);
+      for (const name of ['Send', 'End Session']) {
+        const action = compactPopup.getByRole('button', { name, exact: true });
+        await action.scrollIntoViewIfNeeded();
+        await expect(action).toBeInViewport({ ratio: 1 });
+      }
+      console.log(`Acceptance fixture popup ${width}x${height} PASS`);
+    }
   }
   const popupStates = [
     {
@@ -1638,6 +1967,7 @@ try {
   if (shots) {
     await compactPopup.setViewportSize({ width: 420, height: 598 });
     await compactPopup.evaluate(() => window.scrollTo(0, 0));
+    await expect(providerSetup).toBeInViewport({ ratio: 1 });
     await compactPopup.screenshot({ path: resolve(shots, 'phase9-popup-420.png') });
   }
   // A terminal session update must unlock Create Session even if the old reply never arrives.
@@ -1659,6 +1989,7 @@ try {
     updates.close();
   });
   await expect(compactPopup.getByRole('heading', { name: 'Session ended' })).toBeVisible();
+  await pageShot(compactPopup, 'fixture-popup-ended');
   await expect(compactPopup.getByRole('button', { name: 'Create Session' })).toBeEnabled();
   await compactPopup.getByRole('button', { name: 'Create Session' }).click();
   await expect(compactPopup.getByRole('group', { name: 'Answer view' })).toBeVisible();
@@ -1685,6 +2016,7 @@ try {
   await expect(
     unavailablePopup.getByRole('button', { name: 'Connection settings', exact: true }),
   ).toBeEnabled();
+  await pageShot(unavailablePopup, 'popup-tab-connection-failed');
   console.log('Packaged popup recovered from an unavailable backend.');
 } finally {
   process.off('disconnect', stopBrowser);

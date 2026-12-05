@@ -592,23 +592,21 @@ export default function App() {
     visionState === 'active' ? () => void run({ type: 'capture-answer' }) : undefined;
   const connectedLayout =
     status.phase === 'ready' && status.viewerMode === 'live' && !consent && screen === 'session';
-  const configurationPrompt = (
-    <>
-      {status.phase !== 'idle' &&
-        configurationNotice &&
-        !active &&
-        !providerIssue &&
-        !status.providerIssue && (
-          <div className="stack configure-ai">
-            <p className="notice" role="status">
-              {configurationNotice}
-            </p>
-            <button className="quiet" type="button" onClick={openSettings}>
-              Open Settings
-            </button>
-          </div>
-        )}
-    </>
+  const showConfigurationPrompt =
+    status.phase !== 'idle' &&
+    configurationNotice &&
+    !active &&
+    !providerIssue &&
+    !status.providerIssue;
+  const configurationPrompt = showConfigurationPrompt && (
+    <div className="stack configure-ai">
+      <p className="notice" role="status">
+        {configurationNotice}
+      </p>
+      <button className="quiet" type="button" onClick={openSettings}>
+        Open Settings
+      </button>
+    </div>
   );
   const sessionNotices = (
     <>
@@ -1160,10 +1158,17 @@ export default function App() {
             {(status.takingScreenshot || status.vision === 'processing') && (
               <p role="status">Processing screenshot…</p>
             )}
-            {configurationPrompt}
             {sessionNotices}
           </div>
           {viewControls}
+          {showConfigurationPrompt && (
+            <p className="configuration-link" role="status">
+              <span title={configurationNotice}>AI provider unavailable</span>
+              <button className="quiet" type="button" onClick={openSettings}>
+                Open AI Configuration
+              </button>
+            </p>
+          )}
           <div className="live-preferences">
             {selectProfile}
             {answerMode}
