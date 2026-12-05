@@ -50,7 +50,11 @@ async function attachPopup(browser: CDPSession, targetId: string) {
       const message = JSON.parse(event.message);
       if (message.id !== id) return;
       if (message.error || message.result?.exceptionDetails)
-        response.reject(new Error(`Popup command failed: ${method}`));
+        response.reject(
+          new Error(
+            `Popup command failed: ${method}: ${message.error?.message ?? message.result?.exceptionDetails?.exception?.description ?? message.result?.exceptionDetails?.text ?? 'Unknown error'}`,
+          ),
+        );
       else response.resolve(message.result as T);
     };
     browser.on('Target.receivedMessageFromTarget', receive);
@@ -1647,7 +1651,7 @@ try {
   console.log('Native knowledge profile, document preview, and grounded source rendering passed.');
   if (shots) {
     await popup(`(() => {
-      const select = document.querySelector('.ask-mode select');
+      const select = document.querySelector('select[aria-label="Answer mode"]');
       select.value = 'on-demand';
       select.dispatchEvent(new Event('change', { bubbles: true }));
     })()`);
@@ -1658,7 +1662,7 @@ try {
     await analysisViewer.getByRole('combobox', { name: 'Answer mode' }).selectOption('automatic');
     popup = await openPopup();
     await expect
-      .poll(() => popup("document.querySelector('.ask-mode select').value"))
+      .poll(() => popup(`document.querySelector('select[aria-label="Answer mode"]').value`))
       .toBe('automatic');
     await toolbarShot('completed-answer');
   }
