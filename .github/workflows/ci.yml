@@ -73,6 +73,10 @@ jobs:
           SHADOW_MIND_CHECK_DEV_BROWSER: '1'
       - name: Synthetic browser integration tests
         run: pnpm test:e2e
+      - name: V6.17 isolated session UI checks
+        run: node tests/native/session-ready-ui.mjs
+        env:
+          SHADOW_MIND_UI_SHOTS: ${{ runner.temp }}/shadow-mind-ui-shots
       - name: Native Chromium extension integration tests
         id: native
         if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
