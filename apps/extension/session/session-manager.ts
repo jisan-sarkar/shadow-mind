@@ -5,7 +5,8 @@ import type { AnalysisInput } from '@shadow-mind/shared';
 import { ScreenshotQueue } from './screenshot-queue';
 import { applyLiveDelta, needsProviderSettings, providerIssueMessage } from '@shadow-mind/shared';
 import type { CaptureSource, LiveControls, LiveSnapshot, ServerEvent } from '@shadow-mind/shared';
-import { createSession, endSession } from '../lib/api';
+import { createLiveSession, createSession, endSession } from '../lib/api';
+import { LIMITS } from '@shadow-mind/shared';
 import { RealtimeClient } from '../lib/websocket';
 import { RealtimeRequestError } from '../lib/realtime-error';
 import { CaptureManager } from '../capture/capture-manager';
@@ -88,6 +89,7 @@ export class SessionManager {
   );
   #operation: AbortController | null = null;
   #expiry: ReturnType<typeof setTimeout> | undefined;
+  #ownerGrace: ReturnType<typeof setTimeout> | undefined;
   #epoch = 0;
   #busy: object | null = null;
   #ending = false;
@@ -115,6 +117,7 @@ export class SessionManager {
       session: string | undefined,
       snapshot: LiveSnapshot | null,
     ) => void,
+    private readonly independentLive = false,
   ) {
     this.#state = initialStatus(mediaEnabled);
   }
@@ -291,12 +294,42 @@ export class SessionManager {
     this.#meeting = null;
     if (this.#expiry !== undefined) clearTimeout(this.#expiry);
     this.#expiry = undefined;
+    clearTimeout(this.#ownerGrace);
+    this.#ownerGrace = undefined;
     this.#state = { ...initialStatus(this.mediaEnabled), notice, ...(outcome && { outcome }) };
     this.#publish();
   }
   #lost(): void {
     if (this.#state.phase !== 'ready') return;
     const token = this.#token;
+    if (this.#state.independentLive) {
+      this.#stopLocal();
+      this.#stopVideo();
+      this.#removeOverlay();
+      this.#visionActivation = null;
+      this.#imageMeeting = null;
+      this.#liveIntent = null;
+      this.#queue.remove();
+      this.#client.close();
+      this.#patch({
+        phase: 'disconnected',
+        capture: 'paused',
+        vision: 'off',
+        overlayReady: false,
+        analysisAllowed: false,
+        notice: 'Connection lost. Capture stopped.',
+      });
+      // Preserve identity and credential for the server's owner grace period.
+      // Automatic reconnect and snapshot recovery are implemented in Batch 03.
+      this.#ownerGrace = setTimeout(() => {
+        if (this.#token === token && this.#state.phase === 'disconnected')
+          this.#reset(
+            'Connection lost. The backend could not confirm session cleanup.',
+            'cleanup-unconfirmed',
+          );
+      }, LIMITS.reconnectWindowMs);
+      return;
+    }
     this.#reset('Connection lost. Create a session when the backend is reachable.', 'failed');
     if (token) void endSession(token).catch(() => {});
   }
@@ -435,7 +468,9 @@ export class SessionManager {
       controller.abort();
     }, 5000);
     try {
-      const result = await createSession(controller.signal);
+      const result = this.independentLive
+        ? await createLiveSession(controller.signal)
+        : await createSession(controller.signal);
       clearTimeout(deadline);
       if (epoch !== this.#epoch) {
         void endSession(result.token).catch(() => {});
@@ -445,8 +480,9 @@ export class SessionManager {
       if (result.expiresAt <= Date.now()) throw new Error('UNAUTHENTICATED');
       this.#patch({
         session: result.sessionId,
-        pairingCode: result.pairingCode,
-        pairingExpiresAt: result.pairingExpiresAt,
+        pairingCode: 'pairingCode' in result ? result.pairingCode : null,
+        pairingExpiresAt: 'pairingExpiresAt' in result ? result.pairingExpiresAt : null,
+        ...(this.independentLive && { independentLive: true as const, workspaceOpened: false }),
         expiresAt: result.expiresAt,
       });
       this.#expiry = setTimeout(
@@ -467,9 +503,18 @@ export class SessionManager {
             this.#patch({ notice: 'Connected without a knowledge profile.' });
         });
       if (epoch !== this.#epoch) return;
-      this.#patch({ phase: 'ready' });
-      void this.#watchPairing(result.token);
-      if (this.feedChanged) void this.#syncFeed();
+      if (this.independentLive) {
+        const initial = await this.#client.request({ type: 'live.sync' });
+        if (epoch !== this.#epoch) return;
+        if (initial.type !== 'live.snapshot' || !this.#client.ready)
+          throw new Error('Session initialization failed');
+        this.#storeFeed(initial.live);
+        this.#patch({ phase: 'ready', viewerMode: 'live' });
+      } else {
+        this.#patch({ phase: 'ready' });
+        void this.#watchPairing(result.token);
+        if (this.feedChanged) void this.#syncFeed();
+      }
     } catch (error) {
       if (epoch !== this.#epoch) return;
       const token = this.#token;
@@ -847,11 +892,13 @@ export class SessionManager {
         this.#storeFeed(reply.live);
         this.#patch({ overlayReady: true, viewerMode: 'live' });
       }
-      if (select)
+      if (select) {
         await this.#client.request({
           type: 'live.controls',
           action: { type: 'view', view: 'overlay' },
         });
+        if (this.#state.independentLive && current()) this.#patch({ workspaceOpened: true });
+      }
     } catch (error) {
       if (current()) await this.#overlayGone();
       throw error;
@@ -871,13 +918,17 @@ export class SessionManager {
     this.#removeOverlay();
     this.#patch({
       overlayReady: false,
-      viewerMode: this.#companionMode ?? (this.#liveMeeting ? 'live' : undefined),
+      viewerMode: this.#state.independentLive
+        ? 'live'
+        : (this.#companionMode ?? (this.#liveMeeting ? 'live' : undefined)),
     });
     if (this.#client.ready)
       await this.#client.request({ type: 'live.overlay', ready: false }).catch(() => {});
   }
 
   async #openCompanion(): Promise<void> {
+    if (this.#state.independentLive)
+      throw new Error('Session invitation joining is not enabled in this development build.');
     if (!this.platform || this.#companionOpening) return;
     this.#companionOpening = true;
     const token = this.#token;
@@ -1505,8 +1556,14 @@ export class SessionManager {
       return this.status;
     }
     if (this.#ending) throw new Error('Session is ending');
+    if (this.#state.phase === 'disconnected') throw new Error('Session connection lost');
 
     switch (command.type) {
+      case 'continue-in-popup':
+        if (!this.#state.independentLive || this.#state.phase !== 'ready')
+          throw new Error('Session unavailable');
+        this.#patch({ workspaceOpened: true });
+        return this.status;
       case 'knowledge-profile':
         await this.#selectKnowledge(command);
         return this.status;
