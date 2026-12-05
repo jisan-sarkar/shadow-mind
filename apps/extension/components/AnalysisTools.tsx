@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { maxAttachments, maxAttachmentInstructionChars } from '@shadow-mind/shared';
 import type { PopupCommand, Reply } from '../lib/messaging';
 import type { SessionStatus } from '../session/session-state';
+import { ConnectedIcon } from './ConnectedPopup';
 
 export function AnalysisTools({
   status,
@@ -57,18 +58,7 @@ export function AnalysisTools({
           type="button"
           onClick={() => void capture({ type: 'analyze-visible' })}
         >
-          <svg
-            aria-hidden="true"
-            width="16"
-            height="16"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.6"
-          >
-            <path d="M4 7h4l2-3h4l2 3h4v13H4z" />
-            <circle cx="12" cy="13" r="3" />
-          </svg>
+          <ConnectedIcon name="screenshot" />
           {compact ? 'Screenshot' : 'Analyze screenshot'}
           {!compact && shortcut && <kbd>{shortcut}</kbd>}
         </button>

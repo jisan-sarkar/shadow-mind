@@ -1,28 +1,28 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
 import { SessionIcon } from './SessionReady';
 
 const icons = {
-  audio: 'M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3ZM5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-4 0h8',
-  video: 'M3 5h14v14H3zM17 10l4-3v10l-4-3',
-  screenshot: 'M4 7h4l2-3h4l2 3h4v13H4zM15 13a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z',
-  pause: 'M8 5v14m8-14v14',
-  play: 'M8 5l12 7-12 7z',
+  audio: 'M3 10h4l5-4v12l-5-4H3zM16 9a4 4 0 0 1 0 6M19 6a8 8 0 0 1 0 12',
+  video: 'M3 5h18v12H3zM8 21h8M12 17v4',
+  screenshot: 'M4 7h4l2-3h4l2 3h4v13H4zM12 10a3 3 0 1 0 0 6 3 3 0 0 0 0-6',
+  pause: 'M9 5v14M15 5v14',
+  play: 'M8 5v14l11-7z',
   chevron: 'm6 9 6 6 6-6',
   up: 'm6 15 6-6 6 6',
-  sliders: 'M4 7h16M4 17h16M8 4v6m8 4v6',
-  keyboard: 'M3 6h18v12H3zM6 10h2m2 0h2m2 0h2m2 0h1M7 14h10',
+  sliders: 'M4 7h16M4 17h16M8 4v6M16 14v6',
+  keyboard: 'M3 6h18v12H3zM6 10h.01M9 10h.01M12 10h.01M15 10h.01M18 10h.01M7 14h10',
   check: 'm5 12 4 4L19 6',
   spark: 'M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2z',
   folder: 'M3 6h7l2 2h9v12H3z',
-  text: 'M4 5h16M4 10h16M4 15h12M4 20h8',
+  text: 'M4 5h16M4 12h12M4 19h16',
 };
 
 export function ConnectedIcon({ name }: { name: keyof typeof icons }) {
   return (
     <svg
-      width="18"
-      height="18"
+      width="16"
+      height="16"
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
@@ -137,10 +137,10 @@ export function ConnectedHeader({
 }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
-  const close = (restoreFocus = false) => {
+  const close = useCallback((restoreFocus = false) => {
     setOpen(false);
     if (restoreFocus) trigger.current?.focus({ preventScroll: true });
-  };
+  }, []);
   return (
     <header className="pre-header b04-header">
       <div className="pre-brand">
@@ -283,10 +283,10 @@ export function ConnectedMode({
   const [notice, setNotice] = useState('');
   const trigger = useRef<HTMLButtonElement>(null);
   const questionId = useId();
-  const close = (restoreFocus = false) => {
+  const close = useCallback((restoreFocus = false) => {
     setOpen(false);
     if (restoreFocus) trigger.current?.focus({ preventScroll: true });
-  };
+  }, []);
   async function run(action: () => Promise<unknown>) {
     if (pending) return;
     setPending(true);

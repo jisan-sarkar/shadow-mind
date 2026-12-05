@@ -51,28 +51,6 @@ import type { SessionStatus } from '../../session/session-state';
 
 const RecentAnswers = lazy(() => import('../../components/RecentAnswers'));
 
-function MediaIcon({ input }: { input: 'audio' | 'vision' }) {
-  return (
-    <svg
-      aria-hidden="true"
-      width="16"
-      height="16"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.6"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      {input === 'audio' ? (
-        <path d="M3 10h4l5-4v12l-5-4H3zm13-1a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12" />
-      ) : (
-        <path d="M3 5h18v12H3zM8 21h8m-4-4v4" />
-      )}
-    </svg>
-  );
-}
-
 const sourceLabels: Record<CaptureSource, string> = {
   captions: 'Visible captions',
   tab_audio: 'Tab audio',
@@ -1516,6 +1494,7 @@ export default function App() {
               }
               captureAnswer={captureFrame}
             />
+            {!masterPaused && <p className="sr-only" role="status">Session active</p>}
             {masterPaused && (
               <p className="b04-paused" role="status">
                 <ConnectedIcon name="pause" /> Session paused · Capture suspended

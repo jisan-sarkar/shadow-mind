@@ -103,6 +103,19 @@ jobs:
             ${{ runner.temp }}/shadow-mind-ui-shots/v617-session-*.png
             ${{ runner.temp }}/shadow-mind-ui-shots/v617-session-measurements.json
           if-no-files-found: warn
+      - name: V6.17 Batch 04 connected popup chrome parity
+        run: node tests/native/connected-popup-ui.mjs
+        env:
+          SHADOW_MIND_UI_SHOTS: ${{ runner.temp }}/shadow-mind-ui-shots
+      - name: Save Batch 04 parity evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shadow-mind-batch04-parity
+          path: |
+            ${{ runner.temp }}/shadow-mind-ui-shots/v617-connected-*.png
+            ${{ runner.temp }}/shadow-mind-ui-shots/v617-connected-measurements.json
+          if-no-files-found: warn
       - name: Native Chromium extension integration tests
         id: native
         if: ${{ !cancelled() && steps.browser.outcome == 'success' }}

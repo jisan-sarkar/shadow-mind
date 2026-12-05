@@ -218,3 +218,24 @@
   .b04-popup .live-popup { flex: 1 0 auto; }
   .b04-popup .conversation-feed { flex: none; height: 165px; }
 }
+
+.b04-popup .b04-header .pre-status {
+  display: flex;
+  align-items: center;
+}
+.b04-popup .b04-header .v617-share-action svg {
+  width: 18px;
+  height: 18px;
+}
+.b04-popup .capture-grid .input-control {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.b04-popup .b04-mode-line .icon svg {
+  width: 18px;
+  height: 18px;
+}
+.b04-popup .b04-popover button > svg:last-child:not(:first-child) {
+  flex: none;
+}
