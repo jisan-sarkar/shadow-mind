@@ -3,6 +3,15 @@ import type { AskRequest } from '@shadow-mind/ui';
 import '@shadow-mind/ui/ask.css';
 import { AnalysisTools } from '../../components/AnalysisTools';
 import { BeforeConnection } from '../../components/BeforeConnection';
+import {
+  SessionCreating,
+  SessionCreationFailed,
+  SessionHeader,
+  SessionIcon,
+  SessionReady,
+  SessionShareDialog,
+} from '../../components/SessionReady';
+import '../../assets/session-ready.css';
 import type { Readiness } from '../../components/BeforeConnection';
 import '../../assets/before-connection.css';
 import {
@@ -80,7 +89,9 @@ export default function App() {
   const [feed, setFeed] = useState<SessionFeed>();
   const live: LiveSnapshot | null =
     status.phase === 'ready' && feed?.session === status.session ? (feed?.live ?? null) : null;
-  const [screen, setScreen] = useState<'session' | 'actions'>('session');
+  const [screen, setScreen] = useState<'session' | 'actions' | 'ready'>('session');
+  const [shareOpen, setShareOpen] = useState(false);
+  const shareButton = useRef<HTMLButtonElement>(null);
   const [consent, setConsent] = useState<{
     meeting: MeetingDocument;
     source: CaptureSource;
@@ -437,6 +448,7 @@ export default function App() {
       setConsent(undefined);
       setAcknowledged(false);
       setScreen('session');
+      setShareOpen(false);
       setProfile('');
       setAskOpen(false);
       setShortcutsOpen(false);
@@ -682,7 +694,80 @@ export default function App() {
       )}
     </>
   );
-  // A session creation or terminal lifecycle result belongs to Batch 03.
+  const openSupport = () =>
+    void chrome.tabs
+      .create({ url: chrome.runtime.getURL('options.html') + '#about' })
+      .catch(() => setError('Could not open troubleshooting.'));
+  const openSessionHistory = () =>
+    void openHistory().catch(() => setError('Could not open session history.'));
+  const createPending = status.phase === 'connecting' || (status.phase === 'idle' && starting);
+  const createFailed =
+    status.phase === 'idle' &&
+    !starting &&
+    status.outcome === 'failed' &&
+    serverStatus === 'reachable' &&
+    providerConfiguration === 'configured';
+  const readyLauncher =
+    status.phase === 'ready' && status.viewerMode === 'live' && screen === 'ready' && !consent;
+  // The legacy pairing path remains available until independent sessions are integrated.
+  // Session Ready is available for an actually connected session; sharing is gated.
+  if (createPending || createFailed || readyLauncher) {
+    const captureStatus = masterPaused
+      ? 'Capture suspended'
+      : `Audio ${audioState === 'active' ? 'on' : 'off'} · Video ${visionState === 'active' ? 'on' : 'off'}`;
+    return (
+      <main className="popup pre-session v617-session">
+        <SessionHeader
+          state={createPending ? 'Creating…' : createFailed ? 'Failed' : 'Session active'}
+          details={[
+            ['Server', serverStatus === 'reachable' ? 'Available' : serverStatus === 'checking' ? 'Checking…' : 'Unavailable'],
+            ['Session', createPending ? 'Creating' : createFailed ? 'Not created' : 'Active'],
+            ['Extension', readyLauncher ? 'Connected' : 'Not connected'],
+            ['Continuous capture', readyLauncher ? captureStatus : 'Off'],
+          ]}
+          onSettings={openSettings}
+          onHistory={openSessionHistory}
+          onSupport={openSupport}
+        />
+        {createPending ? (
+          <SessionCreating onCancel={() => act('end')} />
+        ) : createFailed ? (
+          <SessionCreationFailed
+            busy={busy}
+            notice={error || status.notice}
+            onRetry={() => {
+              if (busy) return;
+              void run({
+                type: 'connect',
+                profileId: profileChoice === undefined ? library?.defaultId ?? null : profileChoice,
+              });
+            }}
+            onSupport={openSupport}
+          />
+        ) : (
+          <SessionReady
+            busy={busy}
+            captureStatus={captureStatus}
+            onOverlay={() => {
+              setScreen('session');
+              if (!overlayVisible) void selectOverlay();
+            }}
+            onWeb={() => {
+              setScreen('session');
+              void run({ type: 'open-companion' });
+            }}
+            onContinue={() => setScreen('session')}
+            onEnd={() => act('end')}
+          />
+        )}
+        {readyLauncher && error && (
+          <p className="v617-error" role="alert">
+            {error}
+          </p>
+        )}
+      </main>
+    );
+  }
   // The initial surface uses the actual server and configuration checks, never preview state.
   if (
     status.phase === 'idle' &&
@@ -764,6 +849,18 @@ export default function App() {
           )}
         </div>
         <div className="actions">
+          {connectedLayout && (
+            <button
+              className="icon v617-share-action"
+              type="button"
+              ref={shareButton}
+              aria-label="Share session"
+              title="Share session"
+              onClick={() => setShareOpen(true)}
+            >
+              <SessionIcon name="share" />
+            </button>
+          )}
           {status.phase === 'ready' && (
             <button
               className="icon"
@@ -1012,6 +1109,11 @@ export default function App() {
       ) : screen === 'actions' ? (
         <section className="stack" aria-label="Session actions">
           <h2>Session actions</h2>
+          {status.viewerMode === 'live' && (
+            <button type="button" onClick={() => setScreen('ready')}>
+              <SessionIcon name="qr" /> Session link &amp; QR
+            </button>
+          )}
           <details
             open={contextActionsOpen}
             onToggle={({ currentTarget }) => setContextActionsOpen(currentTarget.open)}
@@ -1407,6 +1509,14 @@ export default function App() {
         </section>
       )}
       {!connectedLayout && sessionNotices}
+      {shareOpen && connectedLayout && (
+        <SessionShareDialog
+          onClose={() => {
+            setShareOpen(false);
+            shareButton.current?.focus();
+          }}
+        />
+      )}
     </main>
   );
 }
