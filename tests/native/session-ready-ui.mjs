@@ -27,7 +27,8 @@ try {
     .poll(
       async () => {
         if (vite.exitCode !== null) throw new Error('UI fixture server exited');
-        return globalThis.fetch(fixture)
+        return globalThis
+          .fetch(fixture)
           .then((response) => response.ok)
           .catch(() => false);
       },
@@ -96,7 +97,7 @@ try {
   await popup.getByRole('button', { name: 'Copy session link' }).click();
   await expect(popup.getByText('Session link copied.')).toBeVisible();
   await expect
-    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .poll(() => page.evaluate(() => globalThis.navigator.clipboard.readText()))
     .toBe('https://example.invalid/join/ui-fixture');
   await shot(popup, 'v617-session-ready-expanded');
   await controls.getByRole('button', { name: 'Show share dialog' }).click();
