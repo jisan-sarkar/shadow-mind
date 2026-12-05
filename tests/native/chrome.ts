@@ -624,6 +624,16 @@ try {
   });
   await expect(screenshotShortcut.locator('kbd')).toHaveText(command.shortcut || 'Unassigned');
   await expect(shortcutSettings.getByText('Unassigned').first()).toBeVisible();
+  await expect(shortcutSettings.locator('.shortcut-list > div')).toHaveCount(13);
+  const moreShortcuts = shortcutSettings.locator('.shortcut-more-card');
+  await expect(moreShortcuts).toBeVisible();
+  await expect(shortcutSettings.getByText('Add Screenshot Attachment', { exact: true })).toBeHidden();
+  await moreShortcuts.locator('summary').click();
+  await expect(
+    shortcutSettings.getByText('Add Screenshot Attachment', { exact: true }),
+  ).toBeVisible();
+  await expect(shortcutSettings.getByText('Focus Ask AI', { exact: true })).toBeVisible();
+  await moreShortcuts.locator('summary').click();
   const shortcutPageOpening = context.waitForEvent('page');
   await shortcutSettings.getByRole('button', { name: 'Manage Shortcuts' }).click();
   const shortcutPage = await shortcutPageOpening;
@@ -645,7 +655,7 @@ try {
   const providerGroup = settings.getByRole('group', { name: 'AI provider' });
   const groqCard = providerGroup.getByRole('button', { name: /GroqCloud/ });
   await expect(groqCard).toHaveAttribute('aria-pressed', 'true');
-  await expect(groqCard).toBeFocused();
+  await expect(providerGroup).toBeFocused();
   await pageShot(settings, 'settings-ai-configuration-unlocked');
   const openAiCard = providerGroup.getByRole('button', { name: /OpenAI/ });
   await openAiCard.click();
@@ -756,7 +766,9 @@ try {
   await settings.setViewportSize(desktopViewport);
   await settingsNav.getByRole('link', { name: 'AI behavior', exact: true }).click();
   await expect(settingsNav.getByRole('link')).toHaveCount(7);
-  await expect(settings.locator('.behavior-voice-card').getByText('Voice playback', { exact: true })).toBeVisible();
+  await expect(
+    settings.locator('.behavior-voice-card').getByText('Voice playback', { exact: true }),
+  ).toBeVisible();
   await expect(settings.getByLabel('Transcription language')).toBeVisible();
   await expect(settings.getByLabel('Response tone')).toBeVisible();
   if (shots) {
@@ -847,9 +859,7 @@ try {
   const mobileSettingsNav = settings.locator('.options-nav-mobile');
   await expect(mobileSettingsNav).toBeVisible();
   await mobileSettingsNav.locator('summary').click();
-  await expect(
-    mobileSettingsNav.getByRole('link', { name: 'Capture', exact: true }),
-  ).toBeVisible();
+  await expect(mobileSettingsNav.getByRole('link', { name: 'Capture', exact: true })).toBeVisible();
   await mobileSettingsNav.getByRole('link', { name: 'Capture', exact: true }).click();
   await expect(settings).toHaveURL(/#capture$/);
   await expect(mobileSettingsNav).not.toHaveAttribute('open', '');

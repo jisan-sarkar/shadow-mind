@@ -226,7 +226,9 @@ export default function App() {
           <p className="settings-description">Configure your AI assistant.</p>
         </div>
       </header>
-      <div className={category === 'behavior' ? 'options-layout behavior-layout' : 'options-layout'}>
+      <div
+        className={category === 'behavior' ? 'options-layout behavior-layout' : 'options-layout'}
+      >
         <nav className="options-nav options-nav-desktop" aria-label="Settings categories">
           {renderSettingsLinks()}
         </nav>
@@ -235,7 +237,9 @@ export default function App() {
             <span>Settings</span>
             <strong>{categoryLabel}</strong>
           </summary>
-          <nav className="options-nav" aria-label="Settings categories">{renderSettingsLinks()}</nav>
+          <nav className="options-nav" aria-label="Settings categories">
+            {renderSettingsLinks()}
+          </nav>
         </details>
         <div className="options-content">
           {category === 'ai' && (

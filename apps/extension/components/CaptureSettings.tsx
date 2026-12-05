@@ -1,9 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { IntelligenceSettings } from '@shadow-mind/shared';
-import {
-  readScreenshotQuality,
-  saveScreenshotQuality,
-} from '../lib/capture-preferences';
+import { readScreenshotQuality, saveScreenshotQuality } from '../lib/capture-preferences';
 import type { ScreenshotQuality } from '../lib/capture-preferences';
 
 type SampleInterval = NonNullable<IntelligenceSettings['visualSampleMs']>;

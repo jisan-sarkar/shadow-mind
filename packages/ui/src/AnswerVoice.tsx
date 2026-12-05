@@ -78,9 +78,7 @@ export function AnswerVoice({
     return remember ? (
       <div id={elementId} className={['answer-voice', className].filter(Boolean).join(' ')}>
         <div className="answer-voice-summary">
-          <span className="answer-voice-title">
-            {summaryLabel ?? 'Voice playback'}
-          </span>
+          <span className="answer-voice-title">{summaryLabel ?? 'Voice playback'}</span>
           {summaryDescription && <small>{summaryDescription}</small>}
         </div>
         <p>This browser does not expose a local speech engine.</p>
