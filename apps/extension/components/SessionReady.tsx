@@ -51,7 +51,7 @@ export function SessionHeader({
 }: {
   state: 'Creating…' | 'Session active' | 'Failed' | 'Disconnected' | 'Reconnecting…';
   connectionNote?: string;
-  lifecycle?: { label: string; tone: 'good' | 'warn' | 'bad' | 'pending' };
+  lifecycle?: { label: string; tone: 'good' | 'warn' | 'bad' | 'pending' } | undefined;
   details: readonly (readonly [string, string])[];
   onSettings: () => void;
   onHistory: () => void;
@@ -449,13 +449,7 @@ export function SessionCreationFailed({
   );
 }
 
-function SessionFooter({
-  captureStatus,
-  onEnd,
-}: {
-  captureStatus: string;
-  onEnd: () => void;
-}) {
+function SessionFooter({ captureStatus, onEnd }: { captureStatus: string; onEnd: () => void }) {
   return (
     <footer className="v617-session-footer">
       <span>{captureStatus}</span>
@@ -489,7 +483,7 @@ export function SessionDisconnected({
           <p>
             {onReconnect
               ? 'The connection to your session was interrupted. Reconnect to continue.'
-              : 'The previous session is no longer connected. Create a new session to continue.'}
+              : 'Connection lost. The previous session is no longer connected. Create a new session to continue.'}
           </p>
         </div>
         <div className="v617-reconnect-note">

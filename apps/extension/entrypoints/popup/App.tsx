@@ -1131,13 +1131,7 @@ export default function App() {
       <p className="sr-only" aria-live="polite" aria-atomic="true">
         {announcement || ''}
       </p>
-      {status.phase === 'ending' ? (
-        <section className="stack centered lifecycle-view" aria-busy="true">
-          <span className="lifecycle-symbol loading-symbol" aria-hidden="true" />
-          <h2 role="status">Ending session…</h2>
-          <p className="lifecycle-description">Stopping capture and clearing the session.</p>
-        </section>
-      ) : status.phase === 'connecting' || (status.phase === 'idle' && starting) ? (
+      {status.phase === 'connecting' || (status.phase === 'idle' && starting) ? (
         <section className="stack centered lifecycle-view" aria-busy="true">
           <span className="lifecycle-symbol loading-symbol" aria-hidden="true" />
           <h2 role="status">Connecting…</h2>

@@ -14,9 +14,8 @@
 }
 
 .popup.v617-session .pre-header {
-  height: 56px;
   min-height: 56px;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   margin: 0;
 }
 
@@ -396,6 +395,11 @@ button.v617-share-action {
   .v617-share-dialog {
     padding: 14px;
   }
+}
+
+.v617-share-dialog .icon svg {
+  width: 16px;
+  height: 16px;
 }
 
 .v617-share-dialog .icon {

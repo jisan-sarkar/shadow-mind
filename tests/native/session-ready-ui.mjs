@@ -151,7 +151,6 @@ async function inspect(locator, root) {
   };
 }
 
-
 let browser;
 try {
   await expect
@@ -240,7 +239,10 @@ try {
         actualSelector = '.v617-share-dialog';
         mappings = dialogSelectors;
         if (state.endsWith('-hidden')) {
-          await actual.locator(actualSelector).getByRole('button', { name: 'Hide QR code' }).click();
+          await actual
+            .locator(actualSelector)
+            .getByRole('button', { name: 'Hide QR code' })
+            .click();
           await original.evaluate(() => globalThis.s16ToggleQR());
         } else if (state.endsWith('-link')) {
           await actual.locator(actualSelector).getByText('Show full link', { exact: true }).click();
@@ -318,7 +320,10 @@ try {
       const rootKeys = ['width', 'height', 'padding', 'borderRadius', 'backgroundColor'];
       for (const key of rootKeys) {
         const read = (locator) =>
-          locator.evaluate((element, property) => globalThis.getComputedStyle(element)[property], key);
+          locator.evaluate(
+            (element, property) => globalThis.getComputedStyle(element)[property],
+            key,
+          );
         const values = await Promise.all([referenceFrame, actualFrame, liveFrame].map(read));
         if (values.some((value) => value !== values[0]))
           differences.push({ key, reference: values[0], captured: values[1], live: values[2] });
@@ -348,7 +353,12 @@ try {
             animations: 'disabled',
             caret: 'hide',
             ...(shots
-              ? { path: resolve(shots, prefix + ['-reference.png', '-actual.png', '-live.png'][index]) }
+              ? {
+                  path: resolve(
+                    shots,
+                    prefix + ['-reference.png', '-actual.png', '-live.png'][index],
+                  ),
+                }
               : {}),
           }),
         ),

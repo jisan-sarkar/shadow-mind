@@ -197,7 +197,9 @@ function Fixture() {
         </button>
         <output aria-live="polite">{action}</output>
       </section>
-      {share && <SessionShareDialog invitation={activeInvitation} onClose={() => setShare(false)} />}
+      {share && (
+        <SessionShareDialog invitation={activeInvitation} onClose={() => setShare(false)} />
+      )}
       {end && (
         <SessionEndDialog
           onCancel={() => setEnd(false)}
