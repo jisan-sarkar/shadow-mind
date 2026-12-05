@@ -419,6 +419,7 @@ test('keeps the reading position through streaming and resize with wide Markdown
       ),
     )
     .toBeLessThanOrEqual(2);
+  await page.getByRole('button', { name: 'End Session' }).click({ trial: true });
   await endViewer(page);
 });
 

@@ -15,6 +15,7 @@ body {
   background: var(--bg);
   color: var(--ink);
   font-size: 15px;
+  line-height: 1.5;
 }
 .popup {
   min-height: 268px;
@@ -148,7 +149,11 @@ a.quiet {
   background: var(--panel);
   border-color: var(--danger);
 }
-.muted,
+.muted {
+  color: var(--muted);
+  font-size: 13px;
+  margin: 3px 0 8px;
+}
 .empty-code {
   color: var(--muted);
   font-size: 20px;
@@ -530,7 +535,6 @@ button kbd {
 }
 
 .popup {
-  padding: 14px;
   max-height: 598px;
   overflow-y: auto;
   scrollbar-gutter: stable;

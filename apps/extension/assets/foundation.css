@@ -6,6 +6,10 @@
   --selection: #343b53;
   --surface: var(--panel);
   --motion-fast: 140ms;
+  --space-1: 4px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
 }
 
 button,
@@ -41,6 +45,12 @@ select {
   background-color: var(--panel);
   border: 1px solid var(--control-border);
   border-radius: var(--control-radius);
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--muted);
+  opacity: 1;
 }
 
 button[aria-busy='true'] {

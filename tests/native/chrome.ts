@@ -531,7 +531,13 @@ try {
   await companionAi.close();
 
   await settings.setViewportSize({ width: 360, height: 740 });
+  await settings.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
   await settingsNav.getByRole('link', { name: 'Appearance' }).click();
+  await expect(settings.locator('html')).toHaveCSS('color-scheme', 'dark');
+  await expect(settings.getByRole('button', { name: 'Reset appearance' })).toHaveCSS(
+    'transition-duration',
+    '0s',
+  );
   await settings.evaluate(async () => {
     await chrome.storage.local.set({
       appearance: { theme: 'light', answerSize: 'medium', overlaySize: 'medium' },
@@ -1363,11 +1369,12 @@ try {
       return Promise.resolve({ ok: true, status, meeting, captionsAvailable: true });
     }) as typeof chrome.runtime.sendMessage;
   }, pairedStatus);
-  await compactPopup.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
+  await compactPopup.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
   await compactPopup.setViewportSize({ width: 320, height: 230 });
   await compactPopup.goto(`chrome-extension://${extensionId}/popup.html`);
   await expect(compactPopup.getByRole('group', { name: 'Answer view' })).toBeVisible();
-  for (const width of [320, 360]) {
+  await expect(compactPopup.locator('html')).toHaveCSS('color-scheme', 'dark');
+  for (const width of [320, 360, 380, 420, 440]) {
     await compactPopup.setViewportSize({ width, height: 230 });
     await expectNoHorizontalOverflow(compactPopup);
     await compactPopup
@@ -1427,7 +1434,7 @@ try {
     await compactPopup.screenshot({ path: resolve(shots, 'phase9-popup-420.png') });
   }
   await compactPopup.close();
-  console.log('Packaged popup reflowed at 320 and 360 CSS pixels.');
+  console.log('Packaged popup reflowed at 320–440 CSS pixels with dark-only styling.');
   await app.close();
   app = undefined;
   const unavailablePopup = await context.newPage();

@@ -350,7 +350,7 @@
     min-height: 52px;
   }
   .app-content .live-shell {
-    grid-template-rows: auto auto minmax(11.5rem, 1fr) auto;
+    grid-template-rows: max-content auto minmax(11.5rem, 1fr) auto;
     min-height: min-content;
   }
   .app-content .live-shell .session-controls {

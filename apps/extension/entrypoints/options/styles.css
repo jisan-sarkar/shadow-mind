@@ -14,7 +14,7 @@ body {
 }
 main {
   width: min(100% - 32px, 1050px);
-  margin: 44px auto;
+  margin: clamp(16px, 4vw, 32px) auto;
 }
 header,
 section {
@@ -57,6 +57,12 @@ fieldset {
   gap: 12px;
   min-width: 0;
 }
+input[type='checkbox'],
+input[type='radio'] {
+  inline-size: 16px;
+  block-size: 16px;
+  flex: none;
+}
 fieldset {
   margin: 0;
   padding: 0;
@@ -83,7 +89,7 @@ select,
 input {
   font: inherit;
 }
-input:not([type='radio']),
+input:not([type='radio'], [type='checkbox']),
 select,
 button {
   min-height: 44px;
@@ -94,7 +100,7 @@ button {
   padding: 8px 12px;
   min-width: 0;
 }
-input:not([type='radio']),
+input:not([type='radio'], [type='checkbox']),
 select {
   width: 100%;
 }
@@ -105,10 +111,11 @@ button {
   overflow-wrap: anywhere;
 }
 button:hover:not(:disabled) {
-  background: var(--soft);
+  background: var(--control-hover);
 }
 button:active:not(:disabled) {
   border-color: var(--focus);
+  background: var(--control-active);
 }
 button:disabled {
   cursor: default;
