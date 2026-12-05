@@ -74,7 +74,9 @@ function Fixture() {
     <>
       <main className="popup pre-session v617-session">
         <SessionHeader
-          state={state === 'creating' ? 'Creating…' : state === 'failed' ? 'Failed' : 'Session active'}
+          state={
+            state === 'creating' ? 'Creating…' : state === 'failed' ? 'Failed' : 'Session active'
+          }
           details={[
             ['Server', 'Available'],
             [
