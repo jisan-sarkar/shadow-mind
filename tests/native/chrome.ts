@@ -312,8 +312,7 @@ try {
     new RequestLimiter(20, 30),
   );
   app.addHook('onRequest', async (request, reply) => {
-    if (request.url === aiSettingsPaths.capabilities && readinessGate)
-      await readinessGate.promise;
+    if (request.url === aiSettingsPaths.capabilities && readinessGate) await readinessGate.promise;
     if ((setupFixture || unavailableFixture) && request.url === aiSettingsPaths.capabilities) {
       await reply.send({
         configuration: setupFixture ? 'missing' : 'unavailable',
@@ -598,7 +597,9 @@ try {
     const setup = await context.newPage();
     try {
       await setup.goto(`chrome-extension://${extensionId}/popup.html`);
-      await expect(setup.getByRole('heading', { name: 'Configure your AI provider' })).toBeVisible();
+      await expect(
+        setup.getByRole('heading', { name: 'Configure your AI provider' }),
+      ).toBeVisible();
       await expect(setup.getByRole('button', { name: 'Configure AI' })).toBeEnabled();
       await expect(setup.getByRole('button', { name: 'Create session' })).toHaveCount(0);
       await pageShot(setup, 'popup-tab-setup-required');
@@ -1009,18 +1010,14 @@ try {
   popup = await openPopup();
   await expect.poll(() => popup('document.documentElement.dataset.theme')).toBe('dark');
   await expect
-    .poll(() =>
-      popup(
-        "document.querySelector('#pre-profile-value')?.textContent",
-      ),
-    )
+    .poll(() => popup("document.querySelector('#pre-profile-value')?.textContent"))
     .toBe('Orchid practice');
   await popup("document.querySelector('.pre-select').click()");
   await expect.poll(popupText).toContain('Your profiles');
   await popup("document.querySelector('[role=option][aria-selected=true]').click()");
-  await expect.poll(() => popup("document.querySelector('#pre-profile-value')?.textContent")).toBe(
-    'Orchid practice',
-  );
+  await expect
+    .poll(() => popup("document.querySelector('#pre-profile-value')?.textContent"))
+    .toBe('Orchid practice');
   console.log(
     'Native Settings opens from the disconnected popup, authenticates, and persists appearance.',
   );
