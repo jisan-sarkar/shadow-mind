@@ -1,6 +1,7 @@
 import {
   API_PATHS,
   PROTOCOL_VERSION,
+  createLiveSessionRequestSchema,
   createPairingRequestSchema,
   createSessionRequestSchema,
   pairSessionRequestSchema,
@@ -84,6 +85,8 @@ export function registerSessionRoutes(
 
   app.post(API_PATHS.sessions, { onRequest: createGuard() }, async (request, reply) => {
     checkVersion(request.body);
+    const live = createLiveSessionRequestSchema.safeParse(request.body);
+    if (live.success) return reply.code(201).send(sessions.createLive());
     const parsed = createPairingRequestSchema.safeParse(request.body);
     if (!parsed.success) throw new AppError('INVALID_MESSAGE');
     return reply.code(201).send(sessions.create());
