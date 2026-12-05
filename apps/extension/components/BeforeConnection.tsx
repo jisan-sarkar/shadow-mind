@@ -104,12 +104,7 @@ export function BeforeConnection({
   readiness: Readiness;
   server: 'checking' | 'reachable' | 'unavailable';
   configuration:
-    | 'checking'
-    | 'configured'
-    | 'missing'
-    | 'unavailable'
-    | 'disabled'
-    | 'provider-unavailable';
+    'checking' | 'configured' | 'missing' | 'unavailable' | 'disabled' | 'provider-unavailable';
   library: KnowledgeCatalog | undefined;
   profilePresentation?: Readonly<Record<string, ProfilePresentation>>;
   readinessNote?: string;
@@ -146,7 +141,8 @@ export function BeforeConnection({
     id,
     name,
     icon: profilePresentation?.[id]?.icon ?? ('folder' as IconName),
-    description: profilePresentation?.[id]?.description ?? 'Use the selected saved context profile.',
+    description:
+      profilePresentation?.[id]?.description ?? 'Use the selected saved context profile.',
     starter: profilePresentation?.[id]?.starter ?? false,
   }));
   const starters = [general, ...saved.filter(({ starter }) => starter)];
@@ -287,7 +283,8 @@ export function BeforeConnection({
             aria-controls="pre-details"
             onClick={() => toggle('details')}
           >
-            <i aria-hidden="true" />{label}
+            <i aria-hidden="true" />
+            {label}
           </button>
           <button
             type="button"
@@ -412,7 +409,9 @@ export function BeforeConnection({
                   if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
                     event.preventDefault();
                     if (panel === 'profiles') {
-                      options.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.focus();
+                      options.current
+                        ?.querySelector<HTMLElement>('[aria-selected="true"]')
+                        ?.focus();
                     } else {
                       setPanel('profiles');
                     }
