@@ -10,6 +10,8 @@
   width: 100%;
   max-height: 598px;
   overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--control-border) var(--bg);
   background: var(--bg);
 }
 
@@ -239,6 +241,7 @@
   gap: 2px;
   max-height: 250px;
   overflow: auto;
+  scrollbar-width: thin;
   padding: 6px;
   background: var(--panel);
   border: 1px solid var(--border);

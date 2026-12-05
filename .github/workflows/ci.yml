@@ -79,6 +79,15 @@ jobs:
         run: node tests/native/before-connection-ui.mjs
         env:
           SHADOW_MIND_UI_SHOTS: ${{ runner.temp }}/shadow-mind-ui-shots
+      - name: Save Batch 02 parity evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shadow-mind-batch02-parity
+          path: |
+            ${{ runner.temp }}/shadow-mind-ui-shots/v617-before-connection-*.png
+            ${{ runner.temp }}/shadow-mind-ui-shots/v617-before-connection-measurements.json
+          if-no-files-found: warn
       - name: Synthetic browser integration tests
         run: pnpm test:e2e
       - name: V6.17 isolated session UI checks

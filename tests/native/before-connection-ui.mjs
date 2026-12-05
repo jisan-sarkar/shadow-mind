@@ -92,6 +92,7 @@ const keys = [
   'borderColor',
   'borderWidth',
   'borderRadius',
+  'scrollbarWidth',
   'padding',
   'margin',
   'gap',
@@ -126,7 +127,8 @@ try {
       { timeout: 20_000 },
     )
     .toBe(true);
-  browser = await chromium.launch();
+  // Fixed software rasterization for both screenshots; no pixel tolerance.
+  browser = await chromium.launch({ args: ['--disable-gpu', '--disable-skia-runtime-opts'] });
   const environment = {
     viewport: { width: 1440, height: 1000 },
     deviceScaleFactor: 1,
@@ -138,7 +140,8 @@ try {
   const original = await browser.newPage(environment);
   const approved = await browser.newPage(environment);
   const actual = await browser.newPage(environment);
-  for (const page of [original, approved, actual]) {
+  const captured = await browser.newPage(environment);
+  for (const page of [original, approved, actual, captured]) {
     page.on('pageerror', (error) => pageErrors.push(error.message));
   }
   await original.setContent(reference);
@@ -147,11 +150,12 @@ try {
   const control = actual.locator('section[aria-label="Fixture controls"]');
   const popup = actual.locator('.pre-session');
   const frame = approved.locator('.popup-frame');
+  const candidateFrame = captured.locator('.pre-session');
   await expect(popup.getByRole('heading', { name: 'Start a session' })).toBeVisible();
 
   for (const width of [420, 320]) {
     const viewport = { width: width === 420 ? 1440 : 344, height: 1000 };
-    for (const page of [original, approved, actual]) await page.setViewportSize(viewport);
+    for (const page of [original, approved, actual, captured]) await page.setViewportSize(viewport);
     await actual.evaluate((width) => {
       globalThis.document.body.style.width = width + 'px';
     }, width);
@@ -209,9 +213,15 @@ try {
 
       // Extract the actual rendered reference element, excluding its review wrapper.
       const html = await original.locator('.popup-frame').evaluate((element) => element.outerHTML);
-      await approved.setContent(`<!doctype html><html data-theme="dark"><head><style>${styles}
-        body { margin: 0 !important; background: var(--bg) !important; width: ${width}px !important; }
-      </style></head><body><div id="root">${html}</div></body></html>`);
+      // Both captures use a fresh document shell. Preserve the complete rendered DOM
+      // and stylesheet cascade from the real React component; do not alter its paint.
+      const shell = (content, css) =>
+        `<!doctype html><html lang="en" data-theme="dark" data-popup-tab><head>
+          <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+          <style>${css}
+            body { margin: 0 !important; background: var(--bg) !important; width: ${width}px !important; }
+          </style></head><body><div id="root">${content}</div></body></html>`;
+      await approved.setContent(shell(html, styles));
       // Review controls are outside the product. Remove their layout from the capture
       // without altering the actual component or its production styles.
       await control.evaluate((element) => {
@@ -233,17 +243,42 @@ try {
       await actual.locator('.pre-session').evaluate((element) => {
         element.scrollTop = 0;
       });
+      const candidate = await actual.evaluate(() => ({
+        html: globalThis.document.querySelector('.pre-session').outerHTML,
+        css: Array.from(globalThis.document.styleSheets)
+          .map((sheet) =>
+            Array.from(sheet.cssRules)
+              .map((rule) => rule.cssText)
+              .join('\n'),
+          )
+          .join('\n'),
+      }));
+      await captured.setContent(shell(candidate.html, candidate.css));
+      await captured.mouse.move(viewport.width - 1, viewport.height - 1);
+      // Verify that the static capture retains the live component's measured geometry
+      // and styles, rather than masking a rendering discrepancy.
       const differences = [];
       for (const [a, b] of selectors) {
         const left = await inspect(approved.locator(a), frame);
         const right = await inspect(actual.locator(b), popup);
+        const capturedRight = await inspect(captured.locator(b), candidateFrame);
+        if (JSON.stringify(right) !== JSON.stringify(capturedRight))
+          differences.push({ selector: b, live: right, captured: capturedRight });
         if (left === null && right === null) continue;
         if (JSON.stringify(left) !== JSON.stringify(right))
           differences.push({ selector: a, reference: left, actual: right });
       }
+      const scrollbar = (locator) =>
+        locator.evaluate((element) => globalThis.getComputedStyle(element).scrollbarColor);
+      const [referenceScrollbar, actualScrollbar] = await Promise.all([
+        scrollbar(frame),
+        scrollbar(popup),
+      ]);
+      if (referenceScrollbar !== actualScrollbar)
+        differences.push({ referenceScrollbar, actualScrollbar });
       const prefix = `v617-before-connection-${state}-${width}`;
       const images = await Promise.all(
-        [frame, popup].map((locator, index) =>
+        [frame, candidateFrame].map((locator, index) =>
           locator.screenshot({
             animations: 'disabled',
             caret: 'hide',
@@ -254,6 +289,13 @@ try {
         ),
       );
       const pixelMatch = images[0].equals(images[1]);
+      // Retain a direct live screenshot as additional evidence, not a masked image.
+      if (shots)
+        await popup.screenshot({
+          animations: 'disabled',
+          caret: 'hide',
+          path: resolve(shots, prefix + '-live.png'),
+        });
       await control.evaluate((element) => {
         element.hidden = false;
       });
