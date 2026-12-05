@@ -1909,11 +1909,11 @@ try {
     await expect(beforeRestart.getByLabel('GroqCloud API key', { exact: true })).toHaveValue(
       'synthetic-native-key',
     );
-    await beforeRestart.getByRole('button', { name: 'Save Settings' }).click();
+    await beforeRestart.getByRole('button', { name: 'Save Configuration' }).click();
     await expect(
       beforeRestart.getByText('Configuration verified and saved for new sessions.'),
     ).toBeVisible();
-    await expect(beforeRestart.getByRole('button', { name: 'Save Settings' })).toBeFocused();
+    await expect(beforeRestart.getByRole('button', { name: 'Save Configuration' })).toBeFocused();
     await context.close();
 
     context = await openBrowser();
