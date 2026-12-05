@@ -256,16 +256,19 @@ try {
       const referenceMarkup = await sourceFrame.evaluate((element) =>
         element.matches('.modal') ? element.parentElement.outerHTML : element.outerHTML,
       );
-      const candidate = await actual.evaluate((selector) => ({
-        html: globalThis.document.querySelector(selector).outerHTML,
-        css: Array.from(globalThis.document.styleSheets)
-          .map((sheet) => {
-            if (sheet.ownerNode?.nodeName !== 'STYLE')
-              throw new Error('Expected an inline fixture stylesheet');
-            return sheet.ownerNode.textContent;
-          })
-          .join('\n'),
-      }), actualSelector);
+      const candidate = await actual.evaluate(
+        (selector) => ({
+          html: globalThis.document.querySelector(selector).outerHTML,
+          css: Array.from(globalThis.document.styleSheets)
+            .map((sheet) => {
+              if (sheet.ownerNode?.nodeName !== 'STYLE')
+                throw new Error('Expected an inline fixture stylesheet');
+              return sheet.ownerNode.textContent;
+            })
+            .join('\n'),
+        }),
+        actualSelector,
+      );
       const shell = (markup, css) =>
         `<!doctype html><html lang="en" data-theme="dark" data-popup-tab><head>
           <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -301,9 +304,18 @@ try {
           differences.push({ key, reference: values[0], captured: values[1], live: values[2] });
       }
       for (const [leftSelector, rightSelector] of mappings) {
-        const left = await inspect(approved.locator(leftSelector), referenceFrame);
-        const right = await inspect(actual.locator(rightSelector), liveFrame);
-        const copy = await inspect(captured.locator(rightSelector), actualFrame);
+        const left = await inspect(
+          leftSelector === refSelector ? referenceFrame : referenceFrame.locator(leftSelector),
+          referenceFrame,
+        );
+        const right = await inspect(
+          rightSelector === actualSelector ? liveFrame : liveFrame.locator(rightSelector),
+          liveFrame,
+        );
+        const copy = await inspect(
+          rightSelector === actualSelector ? actualFrame : actualFrame.locator(rightSelector),
+          actualFrame,
+        );
         if (JSON.stringify(right) !== JSON.stringify(copy))
           differences.push({ selector: rightSelector, live: right, captured: copy });
         if (JSON.stringify(left) !== JSON.stringify(right))
@@ -324,7 +336,9 @@ try {
       const pixelMatch = images[0].equals(images[1]);
       results.push({ state, width, pixelMatch, differences });
       if (!pixelMatch || differences.length)
-        failures.push(`${prefix}: ${differences.length} style/geometry differences; pixel match: ${pixelMatch}`);
+        failures.push(
+          `${prefix}: ${differences.length} style/geometry differences; pixel match: ${pixelMatch}`,
+        );
       await control.evaluate((element) => {
         element.hidden = false;
       });

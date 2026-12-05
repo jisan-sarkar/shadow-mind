@@ -390,9 +390,7 @@ export function SessionCreating({
           </button>
         </div>
       </section>
-      {reconnecting && onEnd && (
-        <SessionFooter captureStatus="Capture suspended" onEnd={onEnd} />
-      )}
+      {reconnecting && onEnd && <SessionFooter captureStatus="Capture suspended" onEnd={onEnd} />}
     </>
   );
 }
@@ -480,7 +478,9 @@ export function SessionDisconnected({
         <div className="v617-reconnect-note">
           <SessionIcon name="shield" />
           <div>
-            <strong>Authorization required after reconnect</strong>
+            <strong>
+              {onReconnect ? 'Authorization required after reconnect' : 'Authorization required'}
+            </strong>
             Capture will not restart automatically.
           </div>
         </div>

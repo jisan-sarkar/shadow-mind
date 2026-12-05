@@ -9,7 +9,7 @@
   background: var(--bg);
 }
 
-.popup.v617-session *:not(.v617-qr) {
+.popup.v617-session * {
   scrollbar-width: auto;
 }
 
@@ -241,6 +241,15 @@
   gap: 8px;
   padding: 8px 16px;
   flex-wrap: wrap;
+  font-size: 14px;
+  color: var(--ink);
+}
+
+.v617-ready + .v617-session-footer {
+  font-size: 12px;
+}
+
+.v617-session-footer span {
   font-size: 12px;
   color: var(--muted);
 }
@@ -396,6 +405,21 @@ button.v617-share-action {
   min-height: 36px;
 }
 
+.v617-share-dialog,
+.v617-share-dialog *,
+.v617-end-dialog,
+.v617-end-dialog * {
+  scrollbar-width: auto;
+}
+
+.v617-share-dialog .v617-join-copy {
+  gap: 8px;
+}
+
+.v617-share-dialog .v617-share small {
+  color: var(--ink);
+}
+
 .v617-share-dialog .v617-join-copy small {
   line-height: 1.5;
 }
@@ -438,6 +462,7 @@ button.v617-share-action {
   border-radius: 16px;
   background: var(--panel);
   color: var(--ink);
+  box-shadow: 0 20px 60px #0006;
 }
 
 .v617-end-dialog::backdrop {
@@ -462,6 +487,11 @@ button.v617-share-action {
   justify-content: flex-end;
   gap: 8px;
   margin-top: 16px;
+}
+
+.v617-end-actions button {
+  font-size: 13px;
+  min-height: 42px;
 }
 
 button.v617-destructive.primary {

@@ -94,6 +94,15 @@ jobs:
         run: node tests/native/session-ready-ui.mjs
         env:
           SHADOW_MIND_UI_SHOTS: ${{ runner.temp }}/shadow-mind-ui-shots
+      - name: Save Batch 03 parity evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shadow-mind-batch03-parity
+          path: |
+            ${{ runner.temp }}/shadow-mind-ui-shots/v617-session-*.png
+            ${{ runner.temp }}/shadow-mind-ui-shots/v617-session-measurements.json
+          if-no-files-found: warn
       - name: Native Chromium extension integration tests
         id: native
         if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
@@ -111,6 +120,7 @@ jobs:
             ${{ runner.temp }}/shadow-mind-ui-shots/*.png
             ${{ runner.temp }}/shadow-mind-ui-shots/v617-foundation-measurements.json
             ${{ runner.temp }}/shadow-mind-ui-shots/v617-before-connection-measurements.json
+            ${{ runner.temp }}/shadow-mind-ui-shots/v617-session-measurements.json
           if-no-files-found: warn
       - name: Check formatting
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
