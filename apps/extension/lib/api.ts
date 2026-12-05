@@ -31,12 +31,7 @@ export async function checkServerHealth(signal?: AbortSignal): Promise<boolean> 
     });
     if (!response.ok) return false;
     const result: unknown = await response.json();
-    return (
-      result !== null &&
-      typeof result === 'object' &&
-      'status' in result &&
-      result.status === 'ok'
-    );
+    return result !== null && typeof result === 'object' && 'status' in result && result.status === 'ok';
   } catch {
     return false;
   }

@@ -16,7 +16,7 @@ import { readAiCapabilities } from '../../lib/ai-settings';
 import { readKnowledgeCatalog } from '../../lib/knowledge';
 import { useExtensionTheme } from '../../lib/theme';
 import { openHistory } from '../../lib/history';
-import { LIVE_VIEWER_URL } from '../../lib/api';
+import { checkServerHealth, LIVE_VIEWER_URL } from '../../lib/api';
 import { popupCommand } from '../../lib/messaging';
 import { commands, isShortcut } from '../../lib/commands';
 import type { MeetingDocument, PopupCommand, SessionFeed } from '../../lib/messaging';
@@ -109,9 +109,7 @@ export default function App() {
     let capabilityRequest: AbortController | undefined;
     let healthRequest: AbortController | undefined;
     const updates = new BroadcastChannel('shadow-mind-settings');
-    const show = (
-      configuration: 'configured' | 'missing' | 'unavailable' | 'disabled',
-    ) => {
+    const show = (configuration: 'configured' | 'missing' | 'unavailable' | 'disabled') => {
       setProviderConfiguration(configuration);
       const notices: Record<string, string> = {
         missing: providerIssueMessage['missing-configuration'],

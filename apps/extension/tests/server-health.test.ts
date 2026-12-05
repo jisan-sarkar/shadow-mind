@@ -21,16 +21,25 @@ it('reports a reachable backend only for a successful health response', async ()
 });
 
 it('reports non-success and invalid health responses as unavailable', async () => {
-  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ status: 'ok' }, { status: 503 })));
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => Response.json({ status: 'ok' }, { status: 503 })),
+  );
   await expect(checkServerHealth()).resolves.toBe(false);
 
-  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ status: 'warming-up' })));
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => Response.json({ status: 'warming-up' })),
+  );
   await expect(checkServerHealth()).resolves.toBe(false);
 });
 
 it('reports a network failure as unavailable without exposing fetch errors', async () => {
-  vi.stubGlobal('fetch', vi.fn(async () => {
-    throw new Error('synthetic network failure');
-  }));
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => {
+      throw new Error('synthetic network failure');
+    }),
+  );
   await expect(checkServerHealth()).resolves.toBe(false);
 });
