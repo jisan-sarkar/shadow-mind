@@ -10,10 +10,12 @@ export function AnswerBehavior({
   preferences = defaultAnswerPreferences,
   change,
   disabled,
+  compact = false,
 }: {
   preferences?: AnswerPreferences | undefined;
   change: (preferences: AnswerPreferences) => void;
   disabled?: boolean | undefined;
+  compact?: boolean;
 }) {
   const prefix = useId();
   const intelligence = preferences.intelligence ?? defaultIntelligenceSettings;
@@ -29,8 +31,11 @@ export function AnswerBehavior({
     </option>
   ));
   return (
-    <fieldset className="ask-behavior" disabled={disabled}>
-      <legend>AI Behavior</legend>
+    <fieldset
+      className={compact ? 'ask-behavior compact-behavior' : 'ask-behavior'}
+      disabled={disabled}
+    >
+      <legend>{compact ? 'Response preferences' : 'AI Behavior'}</legend>
       <label htmlFor={prefix + 'mode'}>Default answer mode</label>
       <select
         id={prefix + 'mode'}
@@ -63,9 +68,8 @@ export function AnswerBehavior({
         placeholder="Automatic"
         onBlur={({ currentTarget }) => change({ ...preferences, language: currentTarget.value })}
       />
-      <details className="ask-intelligence">
-        <summary>More response options</summary>
-        <div className="ask-behavior">
+      {compact && (
+        <>
           <label htmlFor={prefix + 'tone'}>Response tone</label>
           <select
             id={prefix + 'tone'}
@@ -79,6 +83,51 @@ export function AnswerBehavior({
             <option value="technical">Technical</option>
             <option value="simple">Simple</option>
           </select>
+          <label htmlFor={prefix + 'transcription'}>Transcription language</label>
+          <select
+            id={prefix + 'transcription'}
+            value={intelligence.transcriptionLanguage}
+            onChange={({ currentTarget }) =>
+              changeIntelligence(
+                'transcriptionLanguage',
+                currentTarget.value as IntelligenceSettings['transcriptionLanguage'],
+              )
+            }
+          >
+            {hints}
+          </select>
+          <label className="context-preference">
+            <input
+              type="checkbox"
+              checked={intelligence.useContext}
+              onChange={({ currentTarget }) =>
+                changeIntelligence('useContext', currentTarget.checked)
+              }
+            />
+            Use session conversation context
+          </label>
+        </>
+      )}
+      <details className="ask-intelligence">
+        <summary>More response options</summary>
+        <div className="ask-behavior">
+          {!compact && (
+            <>
+              <label htmlFor={prefix + 'tone'}>Response tone</label>
+              <select
+                id={prefix + 'tone'}
+                value={preferences.tone}
+                onChange={({ currentTarget }) =>
+                  change({ ...preferences, tone: currentTarget.value as AnswerPreferences['tone'] })
+                }
+              >
+                <option value="professional">Professional</option>
+                <option value="conversational">Conversational</option>
+                <option value="technical">Technical</option>
+                <option value="simple">Simple</option>
+              </select>
+            </>
+          )}
           <label htmlFor={prefix + 'programming'}>Programming language</label>
           <input
             id={prefix + 'programming'}
@@ -111,20 +160,22 @@ export function AnswerBehavior({
               <option value="responsive">Responsive</option>
             </select>
           </label>
-          <label>
-            Transcription language
-            <select
-              value={intelligence.transcriptionLanguage}
-              onChange={({ currentTarget }) =>
-                changeIntelligence(
-                  'transcriptionLanguage',
-                  currentTarget.value as IntelligenceSettings['transcriptionLanguage'],
-                )
-              }
-            >
-              {hints}
-            </select>
-          </label>
+          {!compact && (
+            <label>
+              Transcription language
+              <select
+                value={intelligence.transcriptionLanguage}
+                onChange={({ currentTarget }) =>
+                  changeIntelligence(
+                    'transcriptionLanguage',
+                    currentTarget.value as IntelligenceSettings['transcriptionLanguage'],
+                  )
+                }
+              >
+                {hints}
+              </select>
+            </label>
+          )}
           <label>
             Question detection language
             <select
@@ -147,7 +198,9 @@ export function AnswerBehavior({
               ['includeVoiceContext', 'Include my recorded voice questions in this session'],
               ['ignoreOwnSpeech', 'Exclude my recorded voice questions from automatic context'],
             ] as const
-          ).map(([key, label]) => (
+          )
+            .filter(([key]) => !compact || key !== 'useContext')
+            .map(([key, label]) => (
             <label key={key}>
               <input
                 type="checkbox"

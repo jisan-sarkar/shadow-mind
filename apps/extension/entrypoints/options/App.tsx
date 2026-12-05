@@ -9,7 +9,7 @@ import '@shadow-mind/ui/ask.css';
 import { CaptureSettings } from '../../components/CaptureSettings';
 import { ShortcutSettings } from '../../components/ShortcutSettings';
 import { openHistory } from '../../lib/history';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   answerSizes,
   answerPreferencesKey,
@@ -26,26 +26,21 @@ import { SERVER_URL } from '../../lib/api';
 import { popupCommand } from '../../lib/messaging';
 import type { SessionStatus } from '../../session/session-state';
 
-const categories = [
-  ...settingsSections.slice(0, 3),
-  ['context', 'Context'] as const,
-  ...settingsSections.slice(3),
-];
+const categories = settingsSections.filter(([key]) => key !== 'voice');
 type Category = (typeof categories)[number][0];
 const anchors: Record<Category, string> = {
   ai: 'ai',
-  context: 'knowledge-heading',
   capture: 'capture',
   behavior: 'answer-behavior-heading',
   shortcuts: 'shortcut-heading',
   appearance: 'appearance',
-  voice: 'voice',
   data: 'history-heading',
   server: 'about',
 };
 
 function selectedCategory(): Category {
   const hash = location.hash.slice(1);
+  if (['context', 'knowledge-heading', 'voice'].includes(hash)) return 'behavior';
   return categories.find(([key]) => key === hash || anchors[key] === hash)?.[0] ?? 'ai';
 }
 
@@ -96,15 +91,33 @@ export default function App() {
   }, []);
   const [previewBlocked, setPreviewBlocked] = useState(true);
   const [answerPreferences, setAnswerPreferences] = useState(defaultAnswerPreferences);
+  const [preferencesReady, setPreferencesReady] = useState(false);
   const [answerSettingsNotice, setAnswerSettingsNotice] = useState('');
+  const [preferencesError, setPreferencesError] = useState(false);
+  const saves = useRef(Promise.resolve());
+  const revision = useRef(0);
+  const persisted = useRef(defaultAnswerPreferences);
   useEffect(() => {
+    let active = true;
     void chrome.storage.local
       .get(answerPreferencesKey)
       .then((stored) => {
+        if (!active) return;
         const parsed = answerPreferencesSchema.safeParse(stored[answerPreferencesKey]);
-        if (parsed.success) setAnswerPreferences(parsed.data);
+        if (parsed.success) {
+          persisted.current = parsed.data;
+          setAnswerPreferences(parsed.data);
+        }
+        setPreferencesReady(true);
       })
-      .catch(() => {});
+      .catch(() => {
+        if (!active) return;
+        setPreferencesError(true);
+        setAnswerSettingsNotice('Could not load preferences. Reload Settings to try again.');
+      });
+    return () => {
+      active = false;
+    };
   }, []);
   useEffect(() => {
     let active = true;
@@ -130,19 +143,30 @@ export default function App() {
       status.close();
     };
   }, []);
-  async function saveAnswerPreferences(preferences: AnswerPreferences) {
+  function saveAnswerPreferences(preferences: AnswerPreferences) {
+    if (!preferencesReady) return;
     const parsed = answerPreferencesSchema.safeParse(preferences);
     if (!parsed.success) {
-      setAnswerSettingsNotice('Enter a valid language name.');
+      setPreferencesError(true);
+      setAnswerSettingsNotice('Enter valid answer preferences.');
       return;
     }
-    try {
-      await chrome.storage.local.set({ [answerPreferencesKey]: parsed.data });
-      setAnswerPreferences(parsed.data);
-      setAnswerSettingsNotice('Preferences saved.');
-    } catch {
-      setAnswerSettingsNotice('Could not save answer preferences.');
-    }
+    const current = ++revision.current;
+    setAnswerPreferences(parsed.data);
+    setPreferencesError(false);
+    setAnswerSettingsNotice('Saving preferences…');
+    saves.current = saves.current.then(async () => {
+      try {
+        await chrome.storage.local.set({ [answerPreferencesKey]: parsed.data });
+        persisted.current = parsed.data;
+        if (revision.current === current) setAnswerSettingsNotice('Preferences saved.');
+      } catch {
+        if (revision.current !== current) return;
+        setAnswerPreferences(persisted.current);
+        setPreferencesError(true);
+        setAnswerSettingsNotice('Could not save answer preferences. Try again.');
+      }
+    });
   }
   const { appearance, selectAppearance } = useExtensionTheme();
   const [appearanceNotice, setAppearanceNotice] = useState('');
@@ -162,6 +186,7 @@ export default function App() {
         <div>
           <p>Shadow Mind</p>
           <h1>Settings</h1>
+          <p className="settings-description">Configure your AI assistant.</p>
         </div>
       </header>
       <div className="options-layout">
@@ -192,6 +217,7 @@ export default function App() {
           {category === 'capture' && (
             <>
               <CaptureSettings
+                preferencesReady={preferencesReady}
                 sampleInterval={answerPreferences.intelligence?.visualSampleMs ?? 1800}
                 onSampleInterval={(visualSampleMs) =>
                   void saveAnswerPreferences({
@@ -203,7 +229,9 @@ export default function App() {
                   })
                 }
               />
-              {answerSettingsNotice && <p role="status">{answerSettingsNotice}</p>}
+              {answerSettingsNotice && (
+                <p role={preferencesError ? 'alert' : 'status'}>{answerSettingsNotice}</p>
+              )}
             </>
           )}
           {category === 'appearance' && (
@@ -260,39 +288,39 @@ export default function App() {
           )}
           {category === 'behavior' && (
             <section aria-labelledby="answer-behavior-heading">
-              <h2 id="answer-behavior-heading">Answer behavior</h2>
+              <h2 id="answer-behavior-heading">AI behavior</h2>
               <p>
-                Changes are saved for future extension sessions and applied to your active session
-                when connected.
+                Preferences are saved automatically for future extension sessions and applied to
+                the active session when connected.
               </p>
+              {!preferencesReady && !preferencesError && <p role="status">Loading preferences…</p>}
               <AnswerBehavior
                 preferences={answerPreferences}
-                change={(value) => void saveAnswerPreferences(value)}
+                change={saveAnswerPreferences}
+                disabled={!preferencesReady}
+                compact
               />
-              {answerSettingsNotice && <p role="status">{answerSettingsNotice}</p>}
-            </section>
-          )}
-          {category === 'context' && (
-            <section aria-labelledby="knowledge-heading">
-              <h2 id="knowledge-heading">Context</h2>
-              <p>
-                Manage profiles, documents, and global instructions in Web Companion. Choose a
-                profile for your session from the popup.
-              </p>
-              <CompanionLink page="context" label="Open Context in companion" />
-            </section>
-          )}
-          {category === 'voice' && (
-            <section aria-labelledby="voice">
-              <h2 id="voice">Voice playback</h2>
-              <p>
-                Local voice preferences apply when playing completed answers in the extension popup.
-              </p>
-              <AnswerVoice
-                text="This is how Shadow Mind answers sound with the selected voice and speed."
-                remember
-                audioBlocked={previewBlocked}
-              />
+              {answerSettingsNotice && (
+                <p role={preferencesError ? 'alert' : 'status'}>{answerSettingsNotice}</p>
+              )}
+              <div className="settings-group" id="knowledge-heading">
+                <h3>Context & instructions</h3>
+                <p>
+                  Manage profiles, documents and global instructions in Web Companion. Select
+                  your session profile from the popup.
+                </p>
+                <CompanionLink page="context" label="Open Context in companion" />
+              </div>
+              <div className="settings-group" id="voice">
+                <h3>Voice playback</h3>
+                <p>Local voice preferences apply to playback in the extension popup.</p>
+                <AnswerVoice
+                  text="This is how Shadow Mind answers sound with the selected voice and speed."
+                  remember
+                  initiallyOpen={location.hash === '#voice'}
+                  audioBlocked={previewBlocked}
+                />
+              </div>
             </section>
           )}
           {category === 'data' && (

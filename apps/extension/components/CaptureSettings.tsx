@@ -12,7 +12,9 @@ type SampleInterval = NonNullable<IntelligenceSettings['visualSampleMs']>;
 export function CaptureSettings({
   sampleInterval,
   onSampleInterval,
+  preferencesReady,
 }: {
+  preferencesReady: boolean;
   sampleInterval: SampleInterval;
   onSampleInterval: (interval: SampleInterval) => void;
 }) {
@@ -48,7 +50,15 @@ export function CaptureSettings({
   return (
     <section aria-labelledby="capture">
       <h2 id="capture">Capture</h2>
-      <p>Authorize audio and video for each session from the popup.</p>
+      <p>Manage how Shadow Mind receives information.</p>
+      <div className="settings-group capture-policy">
+        <h3>Audio & video</h3>
+        <p>
+          Authorize supported tab audio, captions and video for each session from the popup.
+          Creating a session does not automatically start capture.
+        </p>
+        <p>Recorded voice questions are separate from continuous tab audio.</p>
+      </div>
       <label htmlFor="screenshot-quality">Screenshot quality</label>
       <select
         id="screenshot-quality"
@@ -56,18 +66,19 @@ export function CaptureSettings({
         disabled={loading}
         onChange={(event) => void save(parseScreenshotQuality(event.currentTarget.value))}
       >
-        <option value="compact">Compact</option>
-        <option value="balanced">Balanced</option>
-        <option value="detailed">Detailed</option>
+        <option value="compact">Data saving</option>
+        <option value="balanced">Balanced (recommended)</option>
+        <option value="detailed">High quality</option>
       </select>
       <p>Applies to screenshots for analysis and attachments.</p>
-      <p role="status">{notice}</p>
+      {notice && <p role={notice.startsWith('Could not') ? 'alert' : 'status'}>{notice}</p>}
       <details>
         <summary>Advanced capture</summary>
         <label htmlFor="sample-interval">Video context sampling</label>
         <select
           id="sample-interval"
           value={sampleInterval}
+          disabled={!preferencesReady}
           onChange={(event) =>
             onSampleInterval(Number(event.currentTarget.value) as SampleInterval)
           }

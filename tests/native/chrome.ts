@@ -575,7 +575,23 @@ try {
   await settings.setViewportSize({ width: 320, height: 740 });
   await expectNoHorizontalOverflow(settings);
   await settings.setViewportSize(desktopViewport);
-  await settingsNav.getByRole('link', { name: 'Context', exact: true }).click();
+  await settingsNav.getByRole('link', { name: 'AI behavior', exact: true }).click();
+  await expect(settingsNav.getByRole('link')).toHaveCount(7);
+  await expect(settings.getByRole('heading', { name: 'Voice playback' })).toBeVisible();
+  await expect(settings.getByLabel('Transcription language')).toBeVisible();
+  await expect(settings.getByLabel('Response tone')).toBeVisible();
+  await settings.getByLabel('Response length').selectOption('detailed');
+  await expect(settings.getByText('Preferences saved.')).toBeVisible();
+  await settings.reload();
+  await expect(settings.getByLabel('Response length')).toHaveValue('detailed');
+  await settings.getByLabel('Response length').selectOption('balanced');
+  await expect(settings.getByText('Preferences saved.')).toBeVisible();
+  for (const width of [320, 390, 768, 1440]) {
+    await settings.setViewportSize({ width, height: 740 });
+    await expectNoHorizontalOverflow(settings);
+  }
+  if (shots) await settings.screenshot({ path: resolve(shots, 'settings-ai-behavior.png') });
+  await settings.setViewportSize(desktopViewport);
   const companionContextTab = context.waitForEvent('page');
   await settings.getByRole('button', { name: 'Open Context in companion' }).click();
   const knowledge = await companionContextTab;

@@ -24,17 +24,19 @@ export function AnswerVoice({
   text,
   audioBlocked = false,
   remember = false,
+  initiallyOpen = remember,
 }: {
   text: string;
   audioBlocked?: boolean;
   remember?: boolean;
+  initiallyOpen?: boolean;
 }) {
   const id = useId();
   const [state, setState] = useState<VoiceState>('ready');
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
   const [voiceURI, setVoice] = useState('');
   const [speed, setSpeed] = useState(1);
-  const [open, setOpen] = useState(remember);
+  const [open, setOpen] = useState(initiallyOpen);
   const [saveNotice, setSaveNotice] = useState('');
   const engine =
     typeof window !== 'undefined' && 'speechSynthesis' in window

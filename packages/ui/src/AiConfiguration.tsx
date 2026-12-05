@@ -54,6 +54,7 @@ function ProviderKey({
           spellCheck={false}
           disabled={disabled}
           aria-describedby={`status-${provider}`}
+          placeholder={availableKey(status) ? 'Enter a replacement key' : 'Enter API key'}
         />
         <button
           type="button"
@@ -234,7 +235,7 @@ export function AiConfiguration({
         area: 'provider',
         error: true,
         text:
-          model.trim() && !aiModelSchema.safeParse(model).success
+          model.trim() && !aiModelSchema.safeParse(model.trim()).success
             ? 'Enter a supported model ID without spaces.'
             : 'Enter valid API keys without spaces.',
       });
@@ -266,6 +267,7 @@ export function AiConfiguration({
   return (
     <section aria-labelledby="ai">
       <h2 id="ai">AI Configuration</h2>
+      <p>Choose your provider and model. Credentials are managed by your backend.</p>
       {capabilities && (
         <>
           {!capabilities.settingsEnabled && capabilities.configuration === 'configured' && (
