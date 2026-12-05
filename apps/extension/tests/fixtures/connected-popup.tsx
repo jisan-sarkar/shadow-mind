@@ -156,10 +156,12 @@ function Fixture() {
           {manual && readingArea}
           {/* This isolated Batch 04 fixture reserves the approved idle composer
               allocation. The actual composer remains a separate Batch 05 gate.
-              The retained secondary-input row already occupies 30px plus a 6px gap. */}
+              The retained secondary-input row already occupies 30px plus a 6px gap.
+              The normal connected fixture also reserves the reference's 2px
+              additional bottom allocation (314px reading area at 420px). */}
           <div
             aria-hidden="true"
-            style={{ flex: 'none', height: manual ? 77 : 47 }}
+            style={{ flex: 'none', height: manual ? 77 : 49 }}
             data-fixture-composer-reservation
           />
           <ConnectedFooter profile="General assistance" onEnd={() => setAction('End session')} />
