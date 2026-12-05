@@ -465,7 +465,6 @@ button:disabled {
   }
 }
 
-
 /* Capture settings: prioritize the two useful controls and keep session permissions informational. */
 .capture-settings {
   gap: 20px;
