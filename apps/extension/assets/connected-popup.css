@@ -277,3 +277,20 @@
   .b04-header .pre-header-actions > .icon { width: 29px; min-width: 29px; padding: 4px; }
   .b04-header .pre-status { padding: 3px 5px; font-size: 10px; }
 }
+
+/* Resolve the connected chrome's effective cascade, not the shared button default. */
+.b04-popup .b04-header button.v617-share-action {
+  color: var(--accent);
+}
+.b04-popup .b04-footer button.quiet {
+  color: var(--danger);
+  padding: 2px 6px;
+  min-height: 30px;
+}
+.b04-popup .b04-mode-line .b04-view-button {
+  border-color: var(--border);
+  background: var(--panel);
+}
+.b04-popup .b04-mode-line .b04-view-button:hover:not(:disabled) {
+  background: var(--soft);
+}
