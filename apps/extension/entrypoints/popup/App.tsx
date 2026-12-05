@@ -8,6 +8,7 @@ import {
   ConnectedHeader,
   ConnectedIcon,
   ConnectedMode,
+  ManualCaptureStrip,
   MasterTile,
 } from '../../components/ConnectedPopup';
 import '../../assets/connected-popup.css';
@@ -667,6 +668,9 @@ export default function App() {
     visionState === 'active' ? () => void run({ type: 'capture-answer' }) : undefined;
   const connectedLayout =
     status.phase === 'ready' && status.viewerMode === 'live' && !consent && screen === 'session';
+  const manualLayout =
+    status.phase === 'ready' && status.viewerMode === 'manual' && !consent && screen === 'session';
+  const workspaceLayout = connectedLayout || manualLayout;
   const showConfigurationPrompt =
     status.phase !== 'idle' &&
     configurationNotice &&
@@ -967,10 +971,11 @@ export default function App() {
     );
   }
   return (
-    <main className={connectedLayout ? 'popup connected-popup b04-popup' : 'popup'}>
-      {connectedLayout ? (
+    <main className={workspaceLayout ? 'popup connected-popup b04-popup' : 'popup'}>
+      {workspaceLayout ? (
         <ConnectedHeader
           shareButton={shareButton}
+          moreButton={shortcutsButton}
           onShare={() => setShareOpen(true)}
           onSettings={openSettings}
           onHistory={openSessionHistory}
@@ -1119,7 +1124,7 @@ export default function App() {
           </button>
         </section>
       )}
-      {!connectedLayout && configurationPrompt}
+      {!workspaceLayout && configurationPrompt}
       <p className="sr-only" aria-live="polite" aria-atomic="true">
         {announcement || ''}
       </p>
@@ -1515,6 +1520,7 @@ export default function App() {
                 setScreen('actions');
               }}
               overlayVisible={Boolean(overlayVisible)}
+              optionsButton={sessionActionsButton}
             />
             <p className="capture-source">
               {masterPaused
@@ -1564,55 +1570,55 @@ export default function App() {
             onEnd={() => setEndConfirmOpen(true)}
           />
         </section>
-      ) : active ? (
-        <section className="stack active-view">
-          {inputTools}
-          {!!live?.cards.length && recentAnswers}
-          <div className="row">
-            <h2 className="active-label">
-              {status.inputSince ? 'Session active' : 'Starting capture…'}
-            </h2>
-            <time>{duration(now - (status.startedAt ?? now))}</time>
-          </div>
-          <div className="activity-panel">
-            {status.source === 'tab_audio' && (
-              <div
-                className="meter"
-                role="img"
-                aria-label={
-                  levels.some((level) => level > 0) ? 'Audio detected' : 'No tab audio detected'
-                }
-              >
-                {levels.map((level, index) => (
-                  <i key={index} style={{ height: `${3 + 28 * level}px` }} />
-                ))}
-              </div>
+      ) : manualLayout ? (
+        <section className="stack live-popup" aria-label="Session controls">
+          <div className="live-toolbar">
+            <ManualCaptureStrip
+              source={status.source ?? status.lastInput}
+              active={active}
+              paused={Boolean(status.startedAt && !active)}
+              time={duration(now - (status.startedAt ?? now))}
+              levels={levels}
+              disabled={busy || !status.mediaEnabled}
+              onToggle={() =>
+                active ? act('pause') : void ask(status.lastInput ?? 'captions')
+              }
+            />
+            {active && status.source === 'captions' && (
+              <p className="capture-source">{heard ? 'Captions received' : 'Waiting for captions'}</p>
             )}
-            {status.source === 'captions' && (
-              <p className="input-activity">
-                {heard ? 'Captions received' : 'Waiting for captions'}
-              </p>
-            )}
-            <div className="row muted">
-              <span>Input source</span>
-              <strong>{status.source && sourceLabels[status.source]}</strong>
-            </div>
+            {active && status.source === 'captions' && !heard && status.inputSince &&
+              now - (status.activityAt ?? status.inputSince) >= 8000 && (
+                <button className="quiet" disabled={busy} onClick={() => void ask('tab_audio')}>
+                  Switch to tab audio
+                </button>
+              )}
+            <ConnectedMode
+              mode={answerPreferences.mode}
+              question={live?.conversation?.candidate?.text ?? ''}
+              disabled={!status.controls || !active}
+              generating={Boolean(live?.cards.some(({ status }) => status === 'streaming'))}
+              onMode={updateAnswerMode}
+              onGenerate={() => askRequest({ type: 'generate', authorizedUse: true })}
+              onOverlay={() => {}}
+              onCompanion={() =>
+                void chrome.tabs.create({ url: LIVE_VIEWER_URL }).catch(() => setError('Could not open Web Companion.'))
+              }
+              onOptions={() => setScreen('actions')}
+              optionsButton={sessionActionsButton}
+              overlayVisible={false}
+              overlayDisabled
+            />
+            {inputTools}
+            {sessionNotices}
           </div>
-          {status.source === 'captions' &&
-            !heard &&
-            status.inputSince &&
-            now - (status.activityAt ?? status.inputSince) >= 8000 && (
-              <button className="quiet" disabled={busy} onClick={() => void ask('tab_audio')}>
-                Switch to tab audio
-              </button>
-            )}
-          <div className="actions">
-            <button onClick={() => act('pause')}>Pause</button>
-            <button className="danger" onClick={() => act('end')}>
-              End Session
-            </button>
-          </div>
-          {openCompanion}
+          {recentAnswers}
+          {askLauncher}
+          {composerPanel}
+          <ConnectedFooter
+            profile={connectedProfile?.name ?? 'General assistance'}
+            onEnd={() => setEndConfirmOpen(true)}
+          />
         </section>
       ) : (
         <section className="stack centered">
@@ -1646,8 +1652,8 @@ export default function App() {
           {openCompanion}
         </section>
       )}
-      {!connectedLayout && sessionNotices}
-      {endConfirmOpen && connectedLayout && (
+      {!workspaceLayout && sessionNotices}
+      {endConfirmOpen && workspaceLayout && (
         <SessionEndDialog
           onCancel={() => setEndConfirmOpen(false)}
           onConfirm={() => {
@@ -1656,7 +1662,7 @@ export default function App() {
           }}
         />
       )}
-      {shareOpen && connectedLayout && (
+      {shareOpen && workspaceLayout && (
         <SessionShareDialog
           onClose={() => {
             setShareOpen(false);

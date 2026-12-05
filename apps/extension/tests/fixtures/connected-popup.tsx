@@ -6,6 +6,7 @@ import {
   ConnectedHeader,
   ConnectedIcon,
   ConnectedMode,
+  ManualCaptureStrip,
   MasterTile,
 } from '../../components/ConnectedPopup';
 import { AnalysisTools } from '../../components/AnalysisTools';
@@ -18,7 +19,10 @@ import '../../assets/styles.css';
 
 // UI-only fixture. No session, capture, networking, or permission APIs are invoked.
 const questionText = 'How would you explain the trade-offs of a distributed cache?';
-const states = ['off', 'audio', 'video', 'both', 'paused', 'on-demand', 'detected'] as const;
+const states = [
+  'off', 'audio', 'video', 'both', 'paused', 'on-demand', 'detected',
+  'manual-audio', 'manual-captions', 'manual-selection', 'manual-frame', 'manual-paused',
+] as const;
 type State = (typeof states)[number];
 function Fixture() {
   const [state, setState] = useState<State>('off');
@@ -26,7 +30,8 @@ function Fixture() {
   const [action, setAction] = useState('');
   const [allowed, setAllowed] = useState(false);
   const share = useRef<HTMLButtonElement>(null);
-  const paused = state === 'paused';
+  const manual = state.startsWith('manual-');
+  const paused = state === 'paused' || state === 'manual-paused';
   const status = { ...initialStatus(true), analysisAllowed: allowed };
   return (
     <>
@@ -42,6 +47,17 @@ function Fixture() {
         />
         <section className="stack live-popup">
           <div className="live-toolbar">
+            {manual ? (
+              <ManualCaptureStrip
+                source={state === 'manual-captions' ? 'captions' : state === 'manual-selection' ? 'selection' : state === 'manual-frame' ? 'frame' : 'tab_audio'}
+                active={!paused}
+                paused={paused}
+                time="00:00"
+                levels={Array.from({length: 30}, (_, index) => (5 + (index * 7) % 16 - 3) / 28)}
+                disabled={false}
+                onToggle={() => setAction(paused ? 'Resume authorization' : 'Pause')}
+              />
+            ) : (
             <AnalysisTools
               status={status}
               busy={paused}
@@ -81,6 +97,7 @@ function Fixture() {
                 />
               }
             />
+            )}
             {paused && (
               <p className="b04-paused" role="status">
                 <ConnectedIcon name="pause" /> Session paused · Capture suspended

@@ -36,9 +36,18 @@ export function ConnectedIcon({ name }: { name: keyof typeof icons }) {
   );
 }
 
-type MenuAction = { label: string; icon: ReactNode; action: () => void; detail?: string; current?: boolean };
+type MenuAction = {
+  label: string;
+  icon: ReactNode;
+  action: () => void;
+  detail?: string;
+  current?: boolean;
+  trailingIcon?: ReactNode;
+  disabled?: boolean;
+};
 
 function PopupMenu({
+  id,
   label,
   actions,
   open,
@@ -46,6 +55,7 @@ function PopupMenu({
   trigger,
   className = '',
 }: {
+  id: string;
   label: string;
   actions: MenuAction[];
   open: boolean;
@@ -57,7 +67,7 @@ function PopupMenu({
   useEffect(() => {
     if (!open) return;
     panel.current?.querySelector('button')?.focus({ preventScroll: true });
-    const outside = (event: PointerEvent) => {
+    const outside = (event: Event) => {
       if (
         event.target instanceof Node &&
         !panel.current?.contains(event.target) &&
@@ -84,19 +94,28 @@ function PopupMenu({
       }
     };
     document.addEventListener('pointerdown', outside);
+    document.addEventListener('focusin', outside);
     document.addEventListener('keydown', key);
     return () => {
       document.removeEventListener('pointerdown', outside);
+      document.removeEventListener('focusin', outside);
       document.removeEventListener('keydown', key);
     };
   }, [open, onClose, trigger]);
   return (
-    <div ref={panel} hidden={!open} className={'b04-popover ' + className} aria-label={label}>
-      {actions.map(({ label, icon, detail, current, action }) => (
+    <div
+      id={id}
+      ref={panel}
+      hidden={!open}
+      className={'b04-popover ' + className}
+      aria-label={label}
+    >
+      {actions.map(({ label, icon, detail, current, trailingIcon, disabled, action }) => (
         <button
           key={label}
           type="button"
           className={current ? 'current' : undefined}
+          disabled={disabled}
           onClick={() => {
             onClose(true);
             action();
@@ -112,6 +131,7 @@ function PopupMenu({
             label
           )}
           {current && <ConnectedIcon name="check" />}
+          {trailingIcon}
         </button>
       ))}
     </div>
@@ -120,6 +140,7 @@ function PopupMenu({
 
 export function ConnectedHeader({
   shareButton,
+  moreButton,
   onShare,
   onSettings,
   onHistory,
@@ -128,6 +149,7 @@ export function ConnectedHeader({
   onAbout,
 }: {
   shareButton: RefObject<HTMLButtonElement | null>;
+  moreButton?: RefObject<HTMLButtonElement | null>;
   onShare: () => void;
   onSettings: () => void;
   onHistory: () => void;
@@ -136,11 +158,13 @@ export function ConnectedHeader({
   onAbout: () => void;
 }) {
   const [open, setOpen] = useState(false);
-  const trigger = useRef<HTMLButtonElement>(null);
+  const localTrigger = useRef<HTMLButtonElement>(null);
+  const trigger = moreButton ?? localTrigger;
+  const menuId = useId();
   const close = useCallback((restoreFocus = false) => {
     setOpen(false);
     if (restoreFocus) trigger.current?.focus({ preventScroll: true });
-  }, []);
+  }, [trigger]);
   return (
     <header className="pre-header b04-header">
       <div className="pre-brand">
@@ -178,6 +202,7 @@ export function ConnectedHeader({
           type="button"
           aria-label="More actions"
           title="More actions"
+          aria-controls={menuId}
           aria-expanded={open}
           onClick={() => setOpen(!open)}
         >
@@ -185,6 +210,7 @@ export function ConnectedHeader({
         </button>
       </div>
       <PopupMenu
+        id={menuId}
         label="More actions"
         className="b04-more"
         open={open}
@@ -264,7 +290,9 @@ export function ConnectedMode({
   onOverlay,
   onCompanion,
   onOptions,
+  optionsButton,
   overlayVisible,
+  overlayDisabled = false,
 }: {
   mode: 'automatic' | 'on-demand';
   question: string;
@@ -275,7 +303,9 @@ export function ConnectedMode({
   onOverlay: () => void;
   onCompanion: () => void;
   onOptions: () => void;
+  optionsButton?: RefObject<HTMLButtonElement | null>;
   overlayVisible: boolean;
+  overlayDisabled?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
@@ -283,6 +313,7 @@ export function ConnectedMode({
   const [notice, setNotice] = useState('');
   const trigger = useRef<HTMLButtonElement>(null);
   const questionId = useId();
+  const viewId = useId();
   const close = useCallback((restoreFocus = false) => {
     setOpen(false);
     if (restoreFocus) trigger.current?.focus({ preventScroll: true });
@@ -321,24 +352,45 @@ export function ConnectedMode({
             ref={trigger}
             type="button"
             aria-label="Answer view"
+            aria-controls={viewId}
             aria-expanded={open}
             onClick={() => setOpen(!open)}
           >
             <SessionIcon name="overlay" /> Answer view <ConnectedIcon name="chevron" />
           </button>
           <PopupMenu
+            id={viewId}
             label="Answer view options"
             open={open}
             onClose={close}
             trigger={trigger}
             actions={[
               { label: 'Popup', detail: 'Read answers here', icon: <SessionIcon name="overlay" />, current: true, action: () => {} },
-              { label: overlayVisible ? 'Hide overlay' : 'In-Tab Overlay', detail: 'Read within the approved tab', icon: <SessionIcon name="overlay" />, action: onOverlay },
-              { label: 'Web Companion', detail: 'Open the full workspace', icon: <SessionIcon name="external" />, action: onCompanion },
+              {
+                label: overlayVisible ? 'Hide overlay' : 'In-Tab Overlay',
+                detail: overlayDisabled ? 'Unavailable for this session' : 'Read within the approved tab',
+                icon: <SessionIcon name="overlay" />,
+                action: onOverlay,
+                disabled: overlayDisabled,
+              },
+              {
+                label: 'Web Companion',
+                detail: 'Open the full workspace',
+                icon: <SessionIcon name="external" />,
+                trailingIcon: <SessionIcon name="external" />,
+                action: onCompanion,
+              },
             ]}
           />
         </div>
-        <button className="icon" type="button" aria-label="Session options" title="Session options" onClick={onOptions}>
+        <button
+          className="icon"
+          type="button"
+          ref={optionsButton}
+          aria-label="Session options"
+          title="Session options"
+          onClick={onOptions}
+        >
           <ConnectedIcon name="sliders" />
         </button>
       </div>
@@ -386,5 +438,67 @@ export function ConnectedFooter({ profile, onEnd }: { profile: string; onEnd: ()
       </span>
       <button type="button" className="quiet" onClick={onEnd}>End session</button>
     </footer>
+  );
+}
+
+export function ManualCaptureStrip({
+  source,
+  active,
+  paused,
+  time,
+  levels,
+  disabled,
+  onToggle,
+}: {
+  source: 'tab_audio' | 'captions' | 'selection' | 'frame' | undefined;
+  active: boolean;
+  paused: boolean;
+  time: string;
+  levels: readonly number[];
+  disabled: boolean;
+  onToggle: () => void;
+}) {
+  const label = source === 'tab_audio'
+    ? 'Tab audio'
+    : source === 'captions'
+      ? 'Visible captions'
+      : source === 'selection'
+        ? 'Selected text'
+        : source === 'frame'
+          ? 'One tab frame'
+          : 'Choose an input source';
+  const continuous = source === 'tab_audio' || source === 'captions';
+  return (
+    <div className="b04-manual">
+      <div className="b04-manual-row">
+        <ConnectedIcon name={source === 'tab_audio' ? 'audio' : source === 'captions' ? 'text' : 'screenshot'} />
+        <strong>{label}</strong>
+        <small className={active && continuous ? 'good' : 'muted'}>
+          {paused ? 'Paused' : active && continuous ? 'Capturing' : source && !continuous ? 'One-time input' : 'Off'}
+        </small>
+        {continuous && <small className="muted">{time}</small>}
+        <button
+          type="button"
+          className={'master-control' + (!active ? ' primary' : '')}
+          disabled={disabled}
+          onClick={onToggle}
+          aria-label={active ? 'Pause' : paused ? 'Resume' : 'Start session'}
+        >
+          <ConnectedIcon name={active ? 'pause' : 'play'} />
+          {active ? 'Pause' : paused ? 'Resume' : 'Start'}
+        </button>
+      </div>
+      {source === 'tab_audio' && active && (
+        <div
+          className="b04-activity-meter"
+          role="img"
+          aria-label={levels.some((level) => level > 0) ? 'Audio detected' : 'No tab audio detected'}
+        >
+          {levels.map((level, index) => (
+            <i key={index} style={{ height: Math.min(20, 3 + 28 * level) + 'px' }} />
+          ))}
+        </div>
+      )}
+    </div>
   );
 }

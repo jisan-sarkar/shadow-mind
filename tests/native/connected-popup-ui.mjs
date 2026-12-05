@@ -36,10 +36,11 @@ const results = [];
 const failures = [];
 const pageErrors = [];
 const question = 'How would you explain the trade-offs of a distributed cache?';
-const states = ['off', 'audio', 'video', 'both', 'paused', 'on-demand', 'detected', 'expanded', 'view', 'menu'];
+const states = ['off', 'audio', 'video', 'both', 'paused', 'on-demand', 'detected', 'expanded', 'view', 'menu', 'manual-audio', 'manual-captions', 'manual-selection', 'manual-frame', 'manual-paused'];
 const regions = [
   ['.batch04-header', '.b04-header'],
   ['.batch04-capture', '.capture-grid'],
+  ['.batch04-manual', '.b04-manual'],
   ['.mode-line', '.b04-mode-line'],
   ['.batch04-paused', '.b04-paused'],
   ['.batch04-detected', '.b04-detected'],
@@ -121,11 +122,17 @@ try {
       const fixtureState = state === 'expanded' ? 'detected' : ['view', 'menu'].includes(state) ? 'off' : state;
       await control.getByRole('button', { name: fixtureState, exact: true }).click();
       await original.evaluate(({ state, question, width }) => {
-        globalThis.previewPopupState(state === 'paused' ? 'paused' : 'connected');
+        globalThis.previewPopupState(
+          state === 'manual-paused' ? 'manual-paused' : state.startsWith('manual-') ? 'manual' : state === 'paused' ? 'paused' : 'connected',
+        );
+        if (state.startsWith('manual-')) {
+          globalThis.eval('source=' + JSON.stringify(state === 'manual-paused' ? 'audio' : state.slice(7)));
+          globalThis.elapsedCapture = () => '00:00';
+        }
         globalThis.eval(
           'audioOn=' + ['audio', 'both'].includes(state) +
           ';videoOn=' + ['video', 'both'].includes(state) +
-          ';paused=' + (state === 'paused') +
+          ';paused=' + (state === 'paused' || state === 'manual-paused') +
           ';answerMode=' + JSON.stringify(['on-demand', 'detected', 'expanded'].includes(state) ? 'on-demand' : 'automatic') +
           ';detected=' + JSON.stringify(['detected', 'expanded'].includes(state) ? question : '') +
           ";profileChoice='general';batch04QuestionOpen=false",
