@@ -18,24 +18,24 @@ Status: preflight partially complete; no production UI changes or parity sign-of
 
 ## Implementation scope and source map
 
-| Batch | Scope | Initial production locations |
-| --- | --- | --- |
-| 01 | Foundation | packages/shared/ui-tokens.css; apps/extension/assets/foundation.css, styles.css; options/styles.css |
-| 02 | Before connection | apps/extension/entrypoints/popup/App.tsx; lib/api.ts; background.ts |
-| 03 | Independent session and share | extension/session/session-manager.ts, session-state.ts; components/PairingCode.tsx; server/src/sessions; server/src/realtime/gateway.ts; shared/src/contracts.ts |
-| 04 | Connected popup | extension/entrypoints/popup/App.tsx; components/AnalysisTools.tsx; packages/ui/src/ConversationFeed.tsx |
-| 05 | Ask AI and feed | packages/ui/src/AskComposer.tsx, ConversationFeed.tsx, AnswerActions.tsx, ask.css; extension/components/RecentAnswers.tsx |
-| 06 | Session options and authorization | popup/App.tsx; extension/capture; background.ts; shared/src/live-controls.ts |
-| 07 | AI Configuration | packages/ui/src/AiConfiguration.tsx, ai-configuration.css; extension/options/App.tsx; server/src/settings |
-| 08 | Capture settings | extension/components/CaptureSettings.tsx; lib/capture-preferences.ts |
-| 09 | AI Behavior | packages/ui/src/AnswerBehavior.tsx; extension/options/App.tsx |
-| 10 | Shortcuts | extension/components/ShortcutSettings.tsx; lib/commands.ts; wxt.config.ts |
-| 11 | Preferences | extension/options/App.tsx; lib/theme.ts; shared/src/appearance.ts; packages/ui/src/AnswerVoice.tsx |
-| 12 | Supporting interfaces | extension/options/App.tsx; packages/ui/src/ServerStatus.tsx |
-| 13 | In-tab overlay | extension/capture/meeting-overlay.ts; lib/messaging.ts |
-| 14 | Browser-level | extension/entrypoints/background.ts; wxt.config.ts; tests/native/chrome.ts |
-| 15 | Joined Web Companion | apps/web/src/pages/LivePage.tsx; components/PairingForm.tsx; session/SessionProvider.tsx; router.tsx; server session/realtime |
-| 16 | Integration and final parity | tests/e2e; tests/native; server, extension, shared and web test suites; .github/workflows/ci.yml |
+| Batch | Scope                             | Initial production locations                                                                                                                                     |
+| ----- | --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 01    | Foundation                        | packages/shared/ui-tokens.css; apps/extension/assets/foundation.css, styles.css; options/styles.css                                                              |
+| 02    | Before connection                 | apps/extension/entrypoints/popup/App.tsx; lib/api.ts; background.ts                                                                                              |
+| 03    | Independent session and share     | extension/session/session-manager.ts, session-state.ts; components/PairingCode.tsx; server/src/sessions; server/src/realtime/gateway.ts; shared/src/contracts.ts |
+| 04    | Connected popup                   | extension/entrypoints/popup/App.tsx; components/AnalysisTools.tsx; packages/ui/src/ConversationFeed.tsx                                                          |
+| 05    | Ask AI and feed                   | packages/ui/src/AskComposer.tsx, ConversationFeed.tsx, AnswerActions.tsx, ask.css; extension/components/RecentAnswers.tsx                                        |
+| 06    | Session options and authorization | popup/App.tsx; extension/capture; background.ts; shared/src/live-controls.ts                                                                                     |
+| 07    | AI Configuration                  | packages/ui/src/AiConfiguration.tsx, ai-configuration.css; extension/options/App.tsx; server/src/settings                                                        |
+| 08    | Capture settings                  | extension/components/CaptureSettings.tsx; lib/capture-preferences.ts                                                                                             |
+| 09    | AI Behavior                       | packages/ui/src/AnswerBehavior.tsx; extension/options/App.tsx                                                                                                    |
+| 10    | Shortcuts                         | extension/components/ShortcutSettings.tsx; lib/commands.ts; wxt.config.ts                                                                                        |
+| 11    | Preferences                       | extension/options/App.tsx; lib/theme.ts; shared/src/appearance.ts; packages/ui/src/AnswerVoice.tsx                                                               |
+| 12    | Supporting interfaces             | extension/options/App.tsx; packages/ui/src/ServerStatus.tsx                                                                                                      |
+| 13    | In-tab overlay                    | extension/capture/meeting-overlay.ts; lib/messaging.ts                                                                                                           |
+| 14    | Browser-level                     | extension/entrypoints/background.ts; wxt.config.ts; tests/native/chrome.ts                                                                                       |
+| 15    | Joined Web Companion              | apps/web/src/pages/LivePage.tsx; components/PairingForm.tsx; session/SessionProvider.tsx; router.tsx; server session/realtime                                    |
+| 16    | Integration and final parity      | tests/e2e; tests/native; server, extension, shared and web test suites; .github/workflows/ci.yml                                                                 |
 
 Paths abbreviated by application where clear. This is an initial map, not exhaustive component-level audit.
 
@@ -52,3 +52,9 @@ Paths abbreviated by application where clear. This is an initial map, not exhaus
 For every batch, use matching synthetic data/state, Chromium version, OS/font, device scale, viewport and crop excluding review chrome. Compare screenshots and computed CSS geometry, colors, text, control order, scroll, focus, responsive behavior and interactions. Record exact differences; do not count nonmatching states as pixel comparisons. Test 420px and 320px popup, desktop and narrow settings, overlay presets and mobile/desktop joined web. Test all lifecycle, error, authorization, cancellation, revocation, reconnect, guest/owner and native browser paths. Never weaken security or accessibility to match a simulation.
 
 Run applicable pnpm format:check, lint, typecheck, test, build, test:e2e, test:native and test:compose using Node 24 and pnpm 10.15.0 with frozen lockfile. Resolve the existing native CI failure and establish comparable fixture-based production captures before claiming batch parity. Preserve the baseline and report real results; approval required before advancement or merge.
+
+## Batches 01–02: implementation status
+
+- Batch 01 foundation CI (47553606031): typecheck, build, unit/component tests, lint, browser integration, and all three workspace-command jobs passed. Native capture settings and advanced preference checks advanced past the original stale selector failure; native execution subsequently failed at a pre-existing invalid two-argument Playwright viewport call. Documentation table formatting also failed. Both issues have been corrected on the integration branch; revalidation required.
+- Batch 02 implements five pre-session readiness states and keyboard-accessible profile selection on the existing health/capability/catalog APIs. No simulated profiles, capture changes, or new session transport. The current catalog does not expose descriptions or built-in starter profiles; these and distinct support destinations remain parity gaps. A configured capability is not proof of a live provider request succeeding. Session creation and post-session screens remain Batch 03 scope.
+- The full app cannot be built locally in this execution environment. Latest branch CI and matched screenshots remain required; do not treat these changes as an approved parity gate or merge to dev.
