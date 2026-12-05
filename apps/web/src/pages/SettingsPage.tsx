@@ -7,6 +7,7 @@ import {
   createAiSettingsClient,
   ServerStatus,
   settingsSections,
+  SettingsNavIcon,
 } from '@shadow-mind/ui';
 import {
   defaultAnswerPreferences,
@@ -58,7 +59,8 @@ export default function SettingsPage() {
               aria-current={key === current[0] ? 'page' : undefined}
               onClick={() => setNotice('')}
             >
-              {label}
+              <SettingsNavIcon section={key} />
+              <span>{label}</span>
             </Link>
           ))}
         </nav>

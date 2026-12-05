@@ -639,12 +639,20 @@ try {
   await expect(groqCard).toHaveAttribute('aria-pressed', 'true');
   await expect(groqCard).toBeFocused();
   await pageShot(settings, 'settings-ai-configuration-unlocked');
+  const openAiCard = providerGroup.getByRole('button', { name: /OpenAI/ });
+  await openAiCard.click();
+  await expect(openAiCard).toHaveAttribute('aria-pressed', 'true');
+  await expect(settings.getByLabel('Base URL (optional)')).toHaveValue('https://api.openai.com/v1');
+  await expect(settings.getByLabel('Base URL (optional)')).toHaveAttribute('readonly', '');
+  await settings.getByRole('button', { name: 'Reset' }).click();
+  await expect(groqCard).toHaveAttribute('aria-pressed', 'true');
   for (const provider of [/OpenAI/, /Google Gemini/, /GroqCloud/, /Anthropic Claude/]) {
     const card = providerGroup.getByRole('button', { name: provider });
     await card.click();
     await expect(card).toHaveAttribute('aria-pressed', 'true');
     await expectNoHorizontalOverflow(settings);
   }
+  await settings.getByText('Advanced options', { exact: true }).click();
   await expect(settings.getByLabel('Speech recognition provider')).toBeVisible();
   await expect(settings.getByLabel('Speech recognition provider')).toHaveValue('');
   await settings.getByLabel('Speech recognition provider').selectOption('gemini');
@@ -659,7 +667,6 @@ try {
     await settings.setViewportSize({ width, height });
     await expectNoHorizontalOverflow(settings);
   }
-  await settings.getByText('Advanced provider settings', { exact: true }).click();
   const companionAiTab = context.waitForEvent('page');
   await settings
     .getByRole('button', { name: 'Authorize AI configuration in Web Companion' })
@@ -1779,10 +1786,10 @@ try {
     await restartedSettingsNav.getByRole('link', { name: 'AI configuration' }).click();
     await afterRestart.getByLabel('Backend admin token').fill(settingsAdmin);
     await afterRestart.getByRole('button', { name: 'Unlock settings' }).click();
-    await expect(afterRestart.getByText('Key saved on the backend')).toBeVisible();
+    await expect(afterRestart.getByText('Key saved securely on the backend')).toBeVisible();
     await expect(afterRestart.getByLabel('AI model ID')).toHaveValue('fixture-model');
     await expect(afterRestart.getByLabel('GroqCloud API key', { exact: true })).toHaveValue('');
-    await afterRestart.getByText('Advanced provider settings', { exact: true }).click();
+    await afterRestart.getByText('Advanced options', { exact: true }).click();
     afterRestart.once('dialog', (dialog) => void dialog.accept());
     await afterRestart
       .getByRole('button', { name: 'Remove all saved AI credentials before uninstall' })

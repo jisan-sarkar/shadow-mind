@@ -4,6 +4,7 @@ import {
   AnswerVoice,
   ServerStatus,
   settingsSections,
+  SettingsNavIcon,
 } from '@shadow-mind/ui';
 import '@shadow-mind/ui/ask.css';
 import { CaptureSettings } from '../../components/CaptureSettings';
@@ -216,7 +217,8 @@ export default function App() {
               href={'#' + anchors[key]}
               aria-current={category === key ? 'page' : undefined}
             >
-              {label}
+              <SettingsNavIcon section={key} />
+              <span>{label}</span>
             </a>
           ))}
         </nav>

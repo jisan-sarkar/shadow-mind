@@ -66,6 +66,9 @@
   margin: 24px auto;
   gap: 16px;
 }
+.settings-page.management-shell {
+  width: min(100% - 32px, 1360px);
+}
 .app-content h1 {
   font-size: 1.625rem;
   font-weight: 650;
@@ -194,7 +197,7 @@
 
 .settings-layout {
   display: grid;
-  grid-template-columns: 190px minmax(0, 740px);
+  grid-template-columns: 220px minmax(0, 1fr);
   gap: 24px;
   align-items: start;
 }
@@ -203,6 +206,10 @@
   gap: 4px;
 }
 .settings-layout nav a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 42px;
   padding: 8px 10px;
   text-decoration: none;
   border-radius: 6px;
@@ -212,6 +219,19 @@
 .settings-layout nav a[aria-current],
 .settings-layout nav a:hover {
   background: var(--raised);
+}
+.settings-layout nav a[aria-current] {
+  color: var(--accent);
+  font-weight: 650;
+}
+.settings-nav-icon {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
+  color: var(--muted);
+}
+.settings-layout nav a[aria-current] .settings-nav-icon {
+  color: var(--accent);
 }
 .settings-content,
 .settings-content section,

@@ -13,7 +13,7 @@ body {
     sans-serif;
 }
 main {
-  width: min(100% - 32px, 1050px);
+  width: min(100% - 32px, 1360px);
   margin: clamp(16px, 4vw, 32px) auto;
 }
 header,
@@ -211,8 +211,8 @@ button:disabled {
 
 .options-layout {
   display: grid;
-  grid-template-columns: 180px minmax(0, 740px);
-  gap: 24px;
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: 28px;
 }
 .options-nav {
   display: grid;
@@ -226,6 +226,7 @@ button:disabled {
 .options-nav a {
   padding: 8px;
   border-radius: 6px;
+  gap: 10px;
   color: var(--ink);
   text-decoration: none;
 }

@@ -14,4 +14,5 @@ export type { KnowledgeView } from './KnowledgeSettings';
 export { AiConfiguration } from './AiConfiguration';
 export { createAiSettingsClient } from './ai-settings-client';
 export { settingsSections } from './settings-sections';
+export { SettingsNavIcon } from './SettingsNavIcon';
 export { ServerStatus } from './ServerStatus';
