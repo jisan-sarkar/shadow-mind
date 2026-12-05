@@ -71,6 +71,10 @@ jobs:
         run: node --test scripts/workspace.test.mjs
         env:
           SHADOW_MIND_CHECK_DEV_BROWSER: '1'
+      - name: V6.17 Batch 01 foundation parity
+        run: node tests/native/foundation-ui.mjs
+        env:
+          SHADOW_MIND_UI_SHOTS: ${{ runner.temp }}/shadow-mind-ui-shots
       - name: Synthetic browser integration tests
         run: pnpm test:e2e
       - name: V6.17 isolated session UI checks
@@ -90,7 +94,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: shadow-mind-ui-shots
-          path: ${{ runner.temp }}/shadow-mind-ui-shots/*.png
+          path: |
+            ${{ runner.temp }}/shadow-mind-ui-shots/*.png
+            ${{ runner.temp }}/shadow-mind-ui-shots/v617-foundation-measurements.json
           if-no-files-found: warn
       - name: Check formatting
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
