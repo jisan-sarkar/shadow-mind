@@ -2,6 +2,17 @@
 
 Status: preflight partially complete; no production UI changes or parity sign-off.
 
+## Current scope — extension UI/UX only (owner direction)
+
+This section supersedes the earlier full-stack implementation scope and backend acceptance gates below. The approved V6.17 HTML remains the frozen design reference.
+
+- Implement extension popup, settings, in-tab overlay and extension-owned browser-facing controls batch by batch, using the exact effective HTML markup, CSS, icons, copy, layout and interaction states as the visual reference. Review responsive states at matching viewport sizes.
+- Preserve the existing backend, API contracts, session transport, persistence, capture permissions and Web Companion application. Do not introduce new server-side session or invitation features as part of this UI pass.
+- Where a V6.17 screen depends on an unavailable backend capability (such as independent session creation or a reusable invitation/QR), implement the presentation and validate it with clearly isolated synthetic UI fixtures. Do not present fake connection success, fabricated invitations, or simulated capture as live functionality. Keep unsupported live actions gated until integration is separately requested.
+- The extension-owned Web Companion launch and sharing controls are in scope; redesign of the standalone Web Companion web application and its joining workflow is deferred.
+- Prioritize exact rendered UI/UX and existing functional regression checks. Full backend integration and new multi-device end-to-end workflows are not prerequisites for this visual pass. Record visual differences, unsupported interactions and actual test results; do not claim exact parity without matched evidence.
+- Continue on the integration branch targeting dev. No changes to main, no merge or deployment without approval.
+
 ## Frozen reference and branch
 
 - Approved HTML SHA-256: `5a132da1fc6c8c5d9945f0da9bf15c7a14ac8b7fd65d7b8a9a0fa81b2d79f72d`. Standalone upload and implementation-pack copy match.
