@@ -175,6 +175,14 @@ button.icon {
   color: var(--muted);
 }
 
+/* Settings icon buttons retain the approved 36px target; popup icons are compact. */
+.options-content button.icon {
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
+  min-height: 36px;
+}
+
 button.icon:hover:not(:disabled) {
   background: var(--soft);
   border-color: transparent;
@@ -216,6 +224,20 @@ select {
   border: 1px solid var(--control-border);
   border-radius: var(--control-radius);
   outline: none;
+}
+
+/* Shared labeled field geometry. Surface-specific controls remain scoped. */
+:is(.popup, .options-content) :is(.field, .form-field) label {
+  font-size: var(--font-label) !important;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+:is(.popup, .options-content)
+  :is(.field, .form-field)
+  :is(input:not([type='checkbox'], [type='radio']), select) {
+  min-height: var(--control-height);
+  font-size: var(--font-body);
 }
 
 textarea {
