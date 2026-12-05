@@ -23,6 +23,8 @@ const vite = spawn(
   process.execPath,
   [
     resolve('apps/extension/node_modules/vite/bin/vite.js'),
+    '--config',
+    resolve('apps/extension/tests/fixtures/connected-popup.vite.config.mjs'),
     '--host',
     '127.0.0.1',
     '--port',
@@ -33,6 +35,7 @@ const vite = spawn(
 );
 
 const results = [];
+const comparisons = [];
 const failures = [];
 const pageErrors = [];
 const question = 'How would you explain the trade-offs of a distributed cache?';
@@ -128,6 +131,8 @@ try {
     page.on('pageerror', (error) => pageErrors.push(error.message));
   await original.setContent(reference);
   await actual.goto(fixture);
+  await expect(actual.locator('.b04-popup')).toBeVisible();
+  assert.deepEqual(pageErrors, [], 'Connected fixture must initialize without browser errors');
   const control = actual.locator('section[aria-label="Fixture controls"]');
   const popup = actual.locator('.b04-popup');
   for (const width of [420, 390, 320]) {
@@ -276,6 +281,7 @@ try {
         const actualProperties = await inspect(right, right);
         const liveProperties = await inspect(live, live);
         const pixelMatch = images[0].equals(images[1]);
+        comparisons.push({ state, width, region: referenceSelector, pixelMatch });
         if (
           !pixelMatch ||
           JSON.stringify(expected) !== JSON.stringify(actualProperties) ||
@@ -381,12 +387,14 @@ try {
   log('V6.17 Batch 04 chrome comparisons:', results.length);
   log('V6.17 Batch 04 discrepancies:', failures);
   assert.deepEqual(pageErrors, []);
+  assert.equal(results.length, 45, 'All responsive states must complete');
+  assert.equal(comparisons.length, 201, 'All required region pairs must be captured');
   assert.equal(failures.length, 0, failures.join('\n'));
 } finally {
   if (shots)
     await writeFile(
       resolve(shots, 'v617-connected-measurements.json'),
-      JSON.stringify({ results, failures, pageErrors }, null, 2),
+      JSON.stringify({ results, comparisons, failures, pageErrors }, null, 2),
     );
   await browser?.close();
   vite.kill();

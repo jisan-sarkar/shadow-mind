@@ -446,7 +446,8 @@ try {
         await click('More actions');
         label = 'Quick commands';
       }
-      if (label === 'In-Tab Overlay' || label === 'Hide overlay') await click('Answer view');
+      if (label === 'In-Tab Overlay' || label === 'Hide overlay' || label === 'Web Companion')
+        await click('Answer view');
     }
     const code = JSON.stringify(label);
     await expect
@@ -1477,7 +1478,13 @@ try {
   await click('Create session');
   await readCode();
   await click('In-Tab Overlay');
-  await expect.poll(popupText).toContain('Audio · Off');
+  await expect
+    .poll(() =>
+      popup<boolean>(
+        `Boolean(document.querySelector('button[aria-label="Audio · Off"]:not(:disabled)'))`,
+      ),
+    )
+    .toBe(true);
   await authorize('Audio · Off');
   await expect.poll(indicators).toEqual(capturing);
   const speechBeforeOverlay = speechCalls;
