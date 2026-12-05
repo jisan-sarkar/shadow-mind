@@ -540,8 +540,16 @@ try {
   await expect.poll(popupText).toContain('Ready to assist');
   await expect.poll(popupText).toContain('Server reachable');
   await expect.poll(popupText).toContain('No active session');
-  await expect(popup.getByRole('button', { name: 'Create Session' })).toBeEnabled();
-  await expect(popup.locator('.lifecycle-symbol')).toHaveAttribute('aria-hidden', 'true');
+  await expect
+    .poll(() =>
+      popup(
+        "Array.from(document.querySelectorAll('button')).some((button) => button.textContent?.trim() === 'Create Session' && button instanceof HTMLButtonElement && !button.disabled)",
+      ),
+    )
+    .toBe(true);
+  await expect
+    .poll(() => popup("document.querySelector('.lifecycle-symbol')?.getAttribute('aria-hidden')"))
+    .toBe('true');
   await expectPopupFits();
   await toolbarShot('disconnected');
   if (shots) {
@@ -634,7 +642,7 @@ try {
   );
   await settings.getByLabel('Backend admin token').fill(settingsAdmin);
   await settings.getByRole('button', { name: 'Unlock settings' }).click();
-  const providerGroup = settings.getByRole('group', { name: 'Select AI provider' });
+  const providerGroup = settings.getByRole('group', { name: 'AI provider' });
   const groqCard = providerGroup.getByRole('button', { name: /GroqCloud/ });
   await expect(groqCard).toHaveAttribute('aria-pressed', 'true');
   await expect(groqCard).toBeFocused();
@@ -674,7 +682,7 @@ try {
   const companionAi = await companionAiTab;
   await companionAi.getByLabel('Backend admin token').fill(settingsAdmin);
   await companionAi.getByRole('button', { name: 'Unlock settings' }).click();
-  await expect(companionAi.getByRole('group', { name: 'Select AI provider' })).toBeVisible();
+  await expect(companionAi.getByRole('group', { name: 'AI provider' })).toBeVisible();
   if (shots) await companionAi.screenshot({ path: resolve(shots, 'phase9-ai-settings.png') });
   await companionAi.close();
 

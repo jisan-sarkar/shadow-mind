@@ -142,7 +142,7 @@ export function AiConfiguration({
   const [feedback, setFeedback] = useState<Feedback>();
   const [busy, setBusy] = useState(false);
   const working = useRef<AbortController | null>(null);
-  const providerSelect = useRef<HTMLButtonElement>(null);
+  const providerGroupRef = useRef<HTMLDivElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
   const unlocked = Boolean(settings);
   useEffect(() => {
@@ -160,7 +160,7 @@ export function AiConfiguration({
     };
   }, [client]);
   useEffect(() => {
-    if (unlocked) providerSelect.current?.focus();
+    if (unlocked) providerGroupRef.current?.focus();
   }, [unlocked]);
   useEffect(() => {
     if (busy || !returnFocus.current) return;
@@ -168,7 +168,7 @@ export function AiConfiguration({
     returnFocus.current = null;
     if (document.activeElement === document.body) {
       const target =
-        control.isConnected && !control.matches(':disabled') ? control : providerSelect.current;
+        control.isConnected && !control.matches(':disabled') ? control : providerGroupRef.current;
       target?.focus();
     }
   }, [busy, feedback]);
@@ -253,9 +253,7 @@ export function AiConfiguration({
   );
   const savedSpeech = settings?.primary === 'claude' ? settings.speech : null;
   const savedEndpoint =
-    settings && settings.endpoint === settings.custom?.endpoint
-      ? (settings.endpoint ?? '')
-      : '';
+    settings && settings.endpoint === settings.custom?.endpoint ? (settings.endpoint ?? '') : '';
   const draftDirty = Boolean(
     settings &&
     (primary !== (settings.primary ?? 'groq') ||
@@ -478,14 +476,15 @@ export function AiConfiguration({
                 <p>This provider powers AI answers and analysis.</p>
               </div>
               <div
+                ref={providerGroupRef}
                 className="ai-provider-grid"
                 role="group"
-                aria-labelledby="ai-provider-selection"
+                aria-label="AI provider"
+                tabIndex={-1}
               >
                 {aiProviders.map((provider) => (
                   <button
                     key={provider}
-                    ref={provider === primary ? providerSelect : undefined}
                     type="button"
                     className="ai-provider-card"
                     aria-pressed={primary === provider}

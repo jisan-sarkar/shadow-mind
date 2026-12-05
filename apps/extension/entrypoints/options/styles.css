@@ -274,7 +274,6 @@ button:disabled {
   color: var(--accent);
 }
 
-
 .options-content > section:first-child {
   border-bottom: 0;
 }
