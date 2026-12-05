@@ -34,6 +34,7 @@ const vite = spawn(
 
 const results = [];
 const failures = [];
+const pageErrors = [];
 const states = [
   ['ready', 'idle'],
   ['setup', 'setup'],
@@ -137,13 +138,13 @@ try {
   const original = await browser.newPage(environment);
   const approved = await browser.newPage(environment);
   const actual = await browser.newPage(environment);
-  const pageErrors = [];
   for (const page of [original, approved, actual]) {
     page.on('pageerror', (error) => pageErrors.push(error.message));
   }
   await original.setContent(reference);
   await actual.goto(fixture);
-  const control = actual.getByRole('region', { name: 'Fixture controls' });
+  // Keep this locator valid while its review-only container is hidden for screenshots.
+  const control = actual.locator('section[aria-label="Fixture controls"]');
   const popup = actual.locator('.pre-session');
   const frame = approved.locator('.popup-frame');
   await expect(popup.getByRole('heading', { name: 'Start a session' })).toBeVisible();
@@ -334,15 +335,15 @@ try {
   await expect(popup.getByRole('button', { name: 'Create session' })).toHaveCount(0);
   log('Batch 02 state and interaction checks executed:', results.length);
   log('Batch 02 parity discrepancies:', failures);
+  assert.deepEqual(pageErrors, []);
+  assert.equal(failures.length, 0, failures.join('\n'));
+} finally {
   if (shots) {
     await writeFile(
       resolve(shots, 'v617-before-connection-measurements.json'),
       JSON.stringify({ results, failures, pageErrors }, null, 2),
     );
   }
-  assert.deepEqual(pageErrors, []);
-  assert.equal(failures.length, 0, failures.join('\n'));
-} finally {
   await browser?.close();
   vite.kill();
 }
