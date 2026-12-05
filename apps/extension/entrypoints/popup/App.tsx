@@ -1164,7 +1164,15 @@ export default function App() {
           {showConfigurationPrompt && (
             <p className="configuration-link" role="status">
               <span title={configurationNotice}>AI provider unavailable</span>
-              <button className="quiet" type="button" onClick={openSettings}>
+              <button
+                className="quiet"
+                type="button"
+                onClick={() =>
+                  void chrome.tabs
+                    .create({ url: chrome.runtime.getURL('options.html#ai') })
+                    .catch(() => setError('Could not open AI Configuration.'))
+                }
+              >
                 Open AI Configuration
               </button>
             </p>

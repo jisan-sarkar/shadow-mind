@@ -169,6 +169,7 @@ async function overlayButton(cdp: CDPSession, label: string) {
   assert(button, `Overlay button "${label}" missing`);
   const { model } = await cdp.send('DOM.getBoxModel', { nodeId: button.nodeId });
   return {
+    nodeId: button.nodeId,
     x: (model.border[0]! + model.border[4]!) / 2,
     y: (model.border[1]! + model.border[5]!) / 2,
   };
@@ -1155,6 +1156,16 @@ try {
           })
           .toBe(true);
         const move = await overlayButton(overlay, 'Move');
+        await overlay.send('DOM.focus', { nodeId: move.nodeId });
+        await meeting.keyboard.press('ArrowLeft');
+        await expect
+          .poll(() => overlayBounds(meeting))
+          .toMatchObject({
+            x: initial.x - 12,
+            withinViewport: true,
+          });
+        await meeting.keyboard.press('ArrowRight');
+        await expect.poll(() => overlayBounds(meeting)).toMatchObject({ x: initial.x });
         await meeting.mouse.move(move.x, move.y);
         await meeting.mouse.down();
         await meeting.mouse.move(move.x - 100, move.y + 55, { steps: 8 });
@@ -1167,6 +1178,17 @@ try {
             withinViewport: true,
           });
         const resize = await overlayButton(overlay, 'Resize');
+        await overlay.send('DOM.focus', { nodeId: resize.nodeId });
+        await meeting.keyboard.press('ArrowDown');
+        await expect
+          .poll(() => overlayBounds(meeting))
+          .toMatchObject({
+            height: initial.height + 12,
+            withinViewport: true,
+          });
+        await meeting.keyboard.press('ArrowUp');
+        await expect.poll(() => overlayBounds(meeting)).toMatchObject({ height: initial.height });
+        console.log('Native overlay responded to keyboard move and resize actions.');
         await meeting.mouse.move(resize.x, resize.y);
         await meeting.mouse.down();
         await meeting.mouse.move(resize.x + 95, resize.y + 45, { steps: 8 });
@@ -1920,6 +1942,19 @@ try {
       console.log(`Acceptance fixture popup ${width}x${height} PASS`);
     }
   }
+  const existingSettings = await context.newPage();
+  await existingSettings.goto(`chrome-extension://${extensionId}/options.html#about`);
+  await expect(existingSettings.getByRole('heading', { name: 'Server and about' })).toBeVisible();
+  const aiConfigurationOpening = context.waitForEvent('page');
+  await providerSetup.click();
+  const aiConfiguration = await aiConfigurationOpening;
+  await aiConfiguration.waitForURL(`chrome-extension://${extensionId}/options.html#ai`);
+  await expect(aiConfiguration.getByRole('heading', { name: 'AI Configuration' })).toBeVisible();
+  await aiConfiguration.close();
+  await existingSettings.close();
+  console.log(
+    'Native provider recovery opened AI Configuration with Server and About already open.',
+  );
   const popupStates = [
     {
       status: {
