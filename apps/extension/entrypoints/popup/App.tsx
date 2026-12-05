@@ -1130,7 +1130,7 @@ export default function App() {
           </button>
           <p className="muted">Session sharing is not enabled in this development build.</p>
           <div className="pairing-footer">
-            <small>Audio off · Video off</small>
+            <small>Audio {audioState} · Video {visionState}</small>
             <button className="danger" onClick={() => act('end')}>
               End session
             </button>
