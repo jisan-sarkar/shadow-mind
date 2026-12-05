@@ -314,11 +314,19 @@ export class RealtimeGateway {
     peer.identity = identity;
     peer.digest = digest;
     peer.lastPingAt = now;
-    this.#snapshot(peer, 'auth.ok', event.requestId, snapshot);
     if (identity.role === 'capture' && this.sessions.isIndependentLive(identity.sessionId)) {
-      if (!state.controls) this.#updateControls(identity.sessionId, state, {});
-      else this.#send(peer, { version, type: 'live.controls', controls: state.controls });
+      state.controls ??= {
+        revision: 0,
+        view: 'companion',
+        audio: 'off',
+        vision: 'off',
+        profileAttached: false,
+      };
+      // New live sessions require managed source authorization from the first input.
+      state.audioChangedAt ??= state.controls.revision;
+      state.visionChangedAt ??= state.controls.revision;
     }
+    this.#snapshot(peer, 'auth.ok', event.requestId, snapshot);
   }
 
   #readyLive(id: string, state: SessionTransport): Peer | undefined {
