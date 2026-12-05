@@ -28,6 +28,7 @@ vi.mock('../capture/tab-capture', async (original) => ({
 }));
 vi.mock('../capture/frame-capture', () => ({ captureFrame: media.frame }));
 const issued = () => ({
+  sessionId: crypto.randomUUID(),
   token: crypto.randomUUID(),
   pairingCode: '012345',
   pairingExpiresAt: Date.now() + 60_000,
@@ -77,6 +78,43 @@ vi.mock('../lib/websocket', () => ({
 }));
 
 describe('capture session status', () => {
+  it('does not route a previous popup draft or Ask request to a new session', async () => {
+    const manager = new SessionManager(false, vi.fn());
+    try {
+      const original = (await manager.execute({ type: 'create' })).session!;
+      await manager.execute({ type: 'end' });
+      const next = (await manager.execute({ type: 'create' })).session!;
+      await manager.execute({ type: 'ask-draft', session: next, draft: 'Current question' });
+      await manager.execute({ type: 'ask-draft', session: original, draft: 'Previous question' });
+      expect(manager.status.askDraft).toBe('Current question');
+      transport.request.mockClear();
+      await expect(
+        manager.ask({ type: 'generate', authorizedUse: true }, undefined, original),
+      ).rejects.toThrow('The session changed');
+      expect(transport.request).not.toHaveBeenCalled();
+    } finally {
+      manager.dispose();
+    }
+  });
+
+  it('ignores an old pause failure after a replacement session is ready', async () => {
+    const manager = new SessionManager(false, vi.fn());
+    try {
+      await manager.execute({ type: 'create' });
+      const delayed = Promise.withResolvers<never>();
+      transport.request.mockReturnValueOnce(delayed.promise);
+      const pause = manager.execute({ type: 'control', action: { type: 'pause' } });
+      const rejected = expect(pause).rejects.toThrow('Old connection closed');
+      await manager.execute({ type: 'end' });
+      const replacement = await manager.execute({ type: 'create' });
+      delayed.reject(new Error('Old connection closed'));
+      await rejected;
+      expect(manager.status).toMatchObject({ phase: 'ready', session: replacement.session });
+    } finally {
+      manager.dispose();
+    }
+  });
+
   it('applies the default profile before completing session setup', async () => {
     const manager = new SessionManager(false, vi.fn());
     try {

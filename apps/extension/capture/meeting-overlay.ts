@@ -278,8 +278,6 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
       body.hidden = collapsed || created.showingTranscript;
       transcript.hidden = collapsed || !created.showingTranscript;
       questionPreview.hidden = collapsed || !questionPreview.textContent;
-      stop.hidden =
-        collapsed || !created.current.live?.cards.some(({ status }) => status === 'streaming');
       fit();
       if (!collapsed) restoreScroll();
     }
@@ -295,7 +293,11 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
       request(control, { type: created.pause.dataset.action }),
     );
     const audio = button('Audio', (control) =>
-      request(control, { type: 'audio', enabled: control.getAttribute('aria-pressed') !== 'true' }),
+      request(control, {
+        type: 'audio',
+        enabled:
+          control.getAttribute('aria-pressed') !== 'true' && control.dataset.pending !== 'true',
+      }),
     );
     const video = button('Video', (control) =>
       request(control, {
@@ -412,7 +414,15 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
       });
     });
     authorized.addEventListener('change', updateSend);
-    textarea.addEventListener('input', updateSend);
+    textarea.addEventListener('input', () => {
+      updateSend();
+      void chrome.runtime
+        .sendMessage({
+          target: 'meeting-overlay',
+          action: { type: 'ask-draft', draft: textarea.value },
+        })
+        .catch(() => {});
+    });
     composer.addEventListener('keydown', (event) => {
       event.stopPropagation();
       if (
@@ -672,8 +682,7 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
   panel.mode.disabled = paused;
   panel.generate.hidden = panel.mode.value !== 'on-demand';
   panel.generate.disabled = paused;
-  panel.stop.hidden =
-    panel.collapsed || !data.live?.cards.some(({ status }) => status === 'streaming');
+  panel.stop.hidden = !data.live?.cards.some(({ status }) => status === 'streaming');
   panel.updateSend();
   const attachmentKey = JSON.stringify([
     data.askSelection ?? false,

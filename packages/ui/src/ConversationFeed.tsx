@@ -119,6 +119,7 @@ export function ConversationFeed({
           aria-label="Transcript entries"
           role="region"
           onScroll={({ currentTarget }) => {
+            if (currentTarget.clientHeight === 0) return;
             setFollowing(
               currentTarget.scrollHeight - currentTarget.clientHeight - currentTarget.scrollTop <
                 40,

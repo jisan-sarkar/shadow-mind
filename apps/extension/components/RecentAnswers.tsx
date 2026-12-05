@@ -81,14 +81,21 @@ const Answer = memo(function Answer({
             .catch(() => {})
         }
       />
-      {request && (
-        <AnswerActions
-          card={{ id, question, text, status, createdAt }}
-          request={request}
-          disabled={disabled}
-        />
+      {(request || status === 'completed') && (
+        <details className="popup-answer-actions">
+          <summary>Answer actions</summary>
+          {request && (
+            <AnswerActions
+              card={{ id, question, text, status, createdAt }}
+              request={request}
+              disabled={disabled}
+            />
+          )}
+          {status === 'completed' && (
+            <AnswerVoice text={text} audioBlocked={Boolean(audioBlocked)} />
+          )}
+        </details>
       )}
-      {status === 'completed' && <AnswerVoice text={text} audioBlocked={Boolean(audioBlocked)} />}
     </li>
   );
 });
@@ -111,9 +118,8 @@ export default function RecentAnswers({
   }, [live, atLatest]);
 
   return (
-    <section className="recent-answers" aria-labelledby="recent-answers">
+    <section className="recent-answers" aria-label="Recent answers">
       <div className="row">
-        <h2 id="recent-answers">Recent answers</h2>
         {!atLatest && (
           <button
             className="quiet"
@@ -132,11 +138,12 @@ export default function RecentAnswers({
         role="region"
         aria-label="Live answers"
         ref={viewport}
-        onScroll={({ currentTarget }) =>
+        onScroll={({ currentTarget }) => {
+          if (currentTarget.clientHeight === 0) return;
           setAtLatest(
             currentTarget.scrollHeight - currentTarget.clientHeight - currentTarget.scrollTop < 28,
-          )
-        }
+          );
+        }}
       >
         {live?.cards.length ? (
           <ol>

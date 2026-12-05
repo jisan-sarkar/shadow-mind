@@ -80,9 +80,27 @@ export function openTabStream(
   kind: 'audio' | 'video' | 'both',
 ): Promise<MediaStream> {
   const source = { mandatory: { chromeMediaSource: 'tab', chromeMediaSourceId: streamId } };
-  return navigator.mediaDevices.getUserMedia({
+  const opening = navigator.mediaDevices.getUserMedia({
     audio: kind !== 'video' ? (source as unknown as MediaTrackConstraints) : false,
     video: kind !== 'audio' ? (source as unknown as MediaTrackConstraints) : false,
+  });
+  return new Promise((resolve, reject) => {
+    let timedOut = false;
+    const deadline = setTimeout(() => {
+      timedOut = true;
+      reject(new Error('Tab capture timed out'));
+    }, 8000);
+    void opening.then(
+      (stream) => {
+        clearTimeout(deadline);
+        if (timedOut) stopStream(stream);
+        else resolve(stream);
+      },
+      (error) => {
+        clearTimeout(deadline);
+        reject(error);
+      },
+    );
   });
 }
 export function stopStream(stream: MediaStream | null): void {

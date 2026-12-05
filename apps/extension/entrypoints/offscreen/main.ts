@@ -84,7 +84,7 @@ const manager = new SessionManager(
       return reply.mask;
     },
   },
-  (snapshot) => answers.postMessage(snapshot),
+  (session, live) => answers.postMessage({ session, live }),
 );
 chrome.runtime.onMessage.addListener((message, sender, respond: (reply: Reply) => void) => {
   if (
@@ -114,6 +114,7 @@ chrome.runtime.onMessage.addListener((message, sender, respond: (reply: Reply) =
       'attachment-remove',
       'attachment-submit',
       'toggle-overlay',
+      'hide-overlay',
       'create',
       'knowledge-profile',
       'prepare-capture',
@@ -143,7 +144,7 @@ chrome.runtime.onMessage.addListener((message, sender, respond: (reply: Reply) =
     return false;
   const ask =
     command.type === 'ask'
-      ? manager.ask(command.action, command.meeting)
+      ? manager.ask(command.action, command.meeting, command.session)
       : command.type === 'ask-shortcut'
         ? manager.askShortcut(command.operation)
         : undefined;

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { AUDIO_LEVEL_BARS, audioChunk, audioLevels, pcm16 } from '../capture/audio-processor';
-import { allowedTab } from '../capture/tab-capture';
+import { allowedTab, openTabStream } from '../capture/tab-capture';
 import { CaptureManager } from '../capture/capture-manager';
 import { audioChunkSchema, LIMITS } from '@shadow-mind/shared';
 
@@ -68,6 +68,32 @@ describe('authorized media utilities', () => {
 });
 
 describe('capture resource cleanup', () => {
+  it('stops every track if Chrome opens a stream after its acquisition deadline', async () => {
+    vi.useFakeTimers();
+    const opening = Promise.withResolvers<Pick<MediaStream, 'getTracks'>>();
+    const audio = vi.fn();
+    const video = vi.fn();
+    vi.stubGlobal('navigator', {
+      mediaDevices: { getUserMedia: () => opening.promise },
+    });
+    try {
+      const timedOut = expect(openTabStream('synthetic-stream', 'both')).rejects.toThrow(
+        'Tab capture timed out',
+      );
+      await vi.advanceTimersByTimeAsync(8000);
+      await timedOut;
+      opening.resolve({
+        getTracks: () => [{ stop: audio }, { stop: video }] as unknown as MediaStreamTrack[],
+      });
+      await opening.promise;
+      expect(audio).toHaveBeenCalledOnce();
+      expect(video).toHaveBeenCalledOnce();
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+
   it('restores audio through one direct route and releases media even if disconnection throws', async () => {
     const stop = vi.fn();
     const close = vi.fn(async () => {});

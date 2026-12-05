@@ -130,7 +130,8 @@ export default function App() {
       setPreviewBlocked(
         value.controls?.audio === 'active' ||
           value.controls?.audio === 'authorization' ||
-          Boolean(value.startedAt && (value.source === 'tab_audio' || value.source === 'captions')),
+          (value.capture === 'active' &&
+            (value.source === 'tab_audio' || value.source === 'captions')),
       );
     status.onmessage = ({ data }: MessageEvent<SessionStatus>) => {
       updated = true;

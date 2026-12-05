@@ -372,11 +372,11 @@ export function AskComposer({
       <textarea
         id={heading}
         ref={textarea}
-        rows={Math.min(4, Math.max(2, draft.split('\n').length))}
+        rows={Math.min(4, Math.max(compact ? 1 : 2, draft.split('\n').length))}
         placeholder="Ask anything about your current session…"
         maxLength={maxAskText}
         value={draft}
-        disabled={Boolean(submitted)}
+        disabled={pending || Boolean(submitted)}
         onChange={({ currentTarget }) => edit(currentTarget.value)}
         onKeyDown={(event) => {
           if (
@@ -396,8 +396,10 @@ export function AskComposer({
           checked={consent}
           onChange={({ currentTarget }) => setConsent(currentTarget.checked)}
         />
-        Everyone has consented and this session permits AI assistance. Submitted content and voice
-        are sent to the configured provider.
+        Everyone has consented and this session permits AI assistance.{' '}
+        {compact
+          ? 'Text, files and voice go to your AI provider.'
+          : 'Submitted content and voice are sent to the configured provider.'}
       </label>
       <div className="ask-bar">
         <input
@@ -411,8 +413,13 @@ export function AskComposer({
             currentTarget.value = '';
           }}
         />
-        <button type="button" disabled={blocked} onClick={() => picker.current?.click()}>
-          Attach file
+        <button
+          type="button"
+          aria-label="Attach file"
+          disabled={blocked}
+          onClick={() => picker.current?.click()}
+        >
+          {compact ? 'File' : 'Attach file'}
         </button>
         {screenshot && (
           <button
@@ -424,13 +431,23 @@ export function AskComposer({
           </button>
         )}
         {selectText && (
-          <button type="button" disabled={blocked || !consent} onClick={() => void run(selectText)}>
-            Attach selection
+          <button
+            type="button"
+            aria-label="Attach selection"
+            disabled={blocked || !consent}
+            onClick={() => void run(selectText)}
+          >
+            {compact ? 'Selection' : 'Attach selection'}
           </button>
         )}
         {!recording && (
-          <button type="button" disabled={blocked || !consent} onClick={() => void voiceQuestion()}>
-            Record question
+          <button
+            type="button"
+            aria-label="Record question"
+            disabled={blocked || !consent}
+            onClick={() => void voiceQuestion()}
+          >
+            {compact ? 'Record' : 'Record question'}
           </button>
         )}
         {recording === 'recording' && (

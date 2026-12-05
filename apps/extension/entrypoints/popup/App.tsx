@@ -8,7 +8,7 @@ import {
   providerIssueMessage,
 } from '@shadow-mind/shared';
 import type { KnowledgeCatalog, LiveSnapshot, ProviderIssue } from '@shadow-mind/shared';
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import type { CaptureSource } from '@shadow-mind/shared';
 import { AUDIO_LEVEL_BARS } from '../../capture/audio-processor';
 import { PairingCode } from '../../components/PairingCode';
@@ -19,7 +19,7 @@ import { openHistory } from '../../lib/history';
 import { LIVE_VIEWER_URL } from '../../lib/api';
 import { popupCommand } from '../../lib/messaging';
 import { commands, isShortcut } from '../../lib/commands';
-import type { MeetingDocument, PopupCommand } from '../../lib/messaging';
+import type { MeetingDocument, PopupCommand, SessionFeed } from '../../lib/messaging';
 import { initialStatus } from '../../session/session-state';
 import type { SessionStatus } from '../../session/session-state';
 
@@ -67,7 +67,9 @@ export default function App() {
   const [configurationNotice, setConfigurationNotice] = useState('');
   const [status, setStatus] = useState(initialStatus());
   const [loading, setLoading] = useState(true);
-  const [live, setLive] = useState<LiveSnapshot | null>(null);
+  const [feed, setFeed] = useState<SessionFeed>();
+  const live: LiveSnapshot | null =
+    status.phase === 'ready' && feed?.session === status.session ? (feed?.live ?? null) : null;
   const [screen, setScreen] = useState<'session' | 'actions'>('session');
   const [consent, setConsent] = useState<{
     meeting: MeetingDocument;
@@ -228,21 +230,20 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (status.phase !== 'ready') {
-      setLive(null);
-      return;
-    }
-    setLive(null);
+    const session = status.session;
+    if (status.phase !== 'ready' || !session) return;
     let active = true;
     let received = false;
     const answers = new BroadcastChannel('shadow-mind-answers');
-    answers.onmessage = ({ data }: MessageEvent<LiveSnapshot | null>) => {
+    answers.onmessage = ({ data }: MessageEvent<SessionFeed>) => {
+      if (data.session !== session) return;
       received = true;
-      setLive(data);
+      setFeed(data);
     };
     void popupCommand({ type: 'feed' })
       .then((reply) => {
-        if (active && !received && reply.ok) setLive(reply.live ?? null);
+        if (active && !received && reply.ok && reply.status.session === session)
+          setFeed({ session, live: reply.live ?? null });
       })
       .catch(() => {});
     return () => {
@@ -318,8 +319,8 @@ export default function App() {
     });
   }
   async function selectOverlay() {
-    if (status.controls?.view === 'overlay') {
-      await run({ type: 'open-companion' });
+    if (overlayVisible) {
+      await run({ type: 'hide-overlay' });
       return;
     }
     if (status.overlayReady) {
@@ -360,11 +361,12 @@ export default function App() {
   }
 
   useEffect(() => {
-    if (!status.resumePrompt || status.phase !== 'ready' || !status.controls?.paused) return;
+    if (busy || !status.resumePrompt || status.phase !== 'ready' || !status.controls?.paused)
+      return;
     void (async () => {
       if (await run({ type: 'resume-prompt', visible: false })) await askLive('resume');
     })();
-  }, [status.resumePrompt, status.phase]);
+  }, [busy, status.resumePrompt, status.phase]);
 
   const code = status.pairingExpiresAt && status.pairingExpiresAt > now ? status.pairingCode : null;
   const levels =
@@ -378,15 +380,16 @@ export default function App() {
   const visionState =
     status.controls?.vision ?? (status.vision && status.vision !== 'off' ? 'active' : 'off');
   const view = status.controls?.view ?? (status.viewerMode === 'live' ? 'companion' : undefined);
+  const overlayVisible = status.overlayReady && view === 'overlay';
   const viewControls = (
     <div className="session-views" role="group" aria-label="Answer view">
       <button
         type="button"
         disabled={busy}
-        aria-pressed={view === 'overlay'}
+        aria-pressed={Boolean(overlayVisible)}
         onClick={() => void selectOverlay()}
       >
-        {view === 'overlay' ? 'Hide overlay' : 'In-Tab Overlay'}
+        {overlayVisible ? 'Hide overlay' : 'In-Tab Overlay'}
       </button>
       <button
         type="button"
@@ -422,14 +425,18 @@ export default function App() {
     return () => cancelAnimationFrame(frame);
   }, [status.askFocus]);
 
-  const askRequest: AskRequest = async (action) => {
-    const reply = await popupCommand({ type: 'ask', action });
-    if (!reply.ok) throw new Error(reply.message);
-    return {
-      ...(reply.analysisId && { analysisId: reply.analysisId }),
-      ...(reply.transcript && { text: reply.transcript }),
-    };
-  };
+  const askRequest = useCallback<AskRequest>(
+    async (action) => {
+      if (!status.session) throw new Error('Create or reconnect to a session first.');
+      const reply = await popupCommand({ type: 'ask', action, session: status.session });
+      if (!reply.ok) throw new Error(reply.message);
+      return {
+        ...(reply.analysisId && { analysisId: reply.analysisId }),
+        ...(reply.transcript && { text: reply.transcript }),
+      };
+    },
+    [status.session],
+  );
   async function attachmentCommand(command: PopupCommand) {
     if (!status.analysisAllowed) {
       const grant = await popupCommand({ type: 'allow-analysis', authorized: true });
@@ -452,7 +459,8 @@ export default function App() {
       initialDraft={status.askDraft}
       focusSignal={status.askFocus}
       saveDraft={(draft) => {
-        void popupCommand({ type: 'ask-draft', draft }).catch(() => {});
+        if (status.session)
+          void popupCommand({ type: 'ask-draft', draft, session: status.session }).catch(() => {});
       }}
       externalImages={status.attachments?.length}
       selection={status.askSelection}
@@ -1142,7 +1150,6 @@ export default function App() {
                     ? 'Using approved tab video'
                     : 'No continuous capture'}
             </p>
-            {viewControls}
             {status.controls?.requestedView && (
               <p role="status">
                 {status.controls.requestedView === 'overlay'
@@ -1153,12 +1160,13 @@ export default function App() {
             {(status.takingScreenshot || status.vision === 'processing') && (
               <p role="status">Processing screenshot…</p>
             )}
-            <div className="live-preferences">
-              {selectProfile}
-              {answerMode}
-            </div>
             {configurationPrompt}
             {sessionNotices}
+          </div>
+          {viewControls}
+          <div className="live-preferences">
+            {selectProfile}
+            {answerMode}
           </div>
           {recentAnswers}
           {composerPanel}

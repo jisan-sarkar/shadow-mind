@@ -812,6 +812,9 @@ try {
         await tray.getByRole('button', { name: 'Transcript', exact: true }).click();
         const transcript = tray.getByRole('region', { name: 'Transcript entries' });
         await expect(transcript).toContainText('What is a process?');
+        await expect
+          .poll(() => transcript.evaluate((element) => element.clientHeight))
+          .toBeGreaterThanOrEqual(30);
         await transcript.screenshot({ path: resolve(shots, 'phase5-popup-transcript.png') });
         await tray.close();
         popup = await openPopup();
@@ -852,7 +855,7 @@ try {
         beforeScreenshot,
         'live context must not answer an unspoken question',
       );
-      await click('Capture and answer');
+      await click('Analyze video frame');
       await expect(
         website.getByRole('heading', { name: 'What is pictured in the synthetic tab?' }),
       ).toBeVisible();
@@ -986,7 +989,7 @@ try {
         });
         await startFixtureAudio(meeting);
         popup = await openPopup();
-        await click('Capture and answer');
+        await click('Analyze video frame');
         await expect.poll(() => visionCalls).toBeGreaterThan(priorVision);
         assert.notEqual(visualFrame, lastFrame);
         assert.equal(speechCalls, priorSpeech);
@@ -1032,6 +1035,18 @@ try {
     await website.close();
     console.log(`Native Live Answers passed on ${hostname}: synchronized inputs and cleanup.`);
   }
+  const themeSetup = await context.newPage();
+  await themeSetup.goto(viewerOrigin);
+  await themeSetup.evaluate(() => {
+    localStorage.setItem(
+      'shadow-mind.appearance',
+      JSON.stringify({
+        theme: 'light',
+        answerSize: 'small',
+      }),
+    );
+  });
+  await themeSetup.close();
   await meeting.goto(genericFixture);
   await expectFixtureIdle(meeting);
   popup = await openPopup();
@@ -1048,6 +1063,8 @@ try {
   await click('Web Companion');
   const genericViewer = await companionOpened;
   await expect(genericViewer.getByRole('heading', { name: 'What is a cache?' })).toBeVisible();
+  await expect(genericViewer.locator('html')).toHaveAttribute('data-theme', 'light');
+  await expect(genericViewer.locator('html')).toHaveAttribute('data-answer-size', 'small');
   await expect.poll(indicators).toEqual(capturing);
   genericViewer.once('dialog', (dialog) => void dialog.accept());
   await genericViewer.getByRole('button', { name: 'End Session' }).click();
@@ -1093,9 +1110,9 @@ try {
   await expect.poll(popupText).toContain('Synthetic analysis.');
   await expect.poll(indicators).toEqual(stopped);
 
-  await click('Add attachment');
+  await click('Attach image');
   await expect.poll(popupText).toContain('Attachments · 1/3');
-  await click('Add attachment');
+  await click('Attach image');
   await expect.poll(popupText).toContain('Attachments · 2/3');
   await click('Preview screenshot 1');
   await expect
@@ -1106,7 +1123,7 @@ try {
   await click('Close preview');
   await click('Remove screenshot 2');
   await expect.poll(popupText).toContain('Attachments · 1/3');
-  await click('Add attachment');
+  await click('Attach image');
   await expect.poll(popupText).toContain('Attachments · 2/3');
   if (shots) {
     const trayPage = await context.newPage();
@@ -1267,6 +1284,35 @@ try {
         return result.result.value;
       })
       .toBe('');
+    await analysisOverlay.send('Runtime.callFunctionOn', {
+      objectId: resolved.object.objectId!,
+      functionDeclaration: `function () {
+        const field = this.querySelector('textarea');
+        field.value = 'Synthetic unsent overlay draft';
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+      }`,
+    });
+    popup = await openPopup();
+    await click('Hide overlay');
+    await expect.poll(() => overlayBounds(meeting)).toBeNull();
+    await expect.poll(() => sessions.size).toBe(1);
+    await click('In-Tab Overlay');
+    await expect.poll(() => overlayBounds(meeting)).not.toBeNull();
+    const restoredNodes = await analysisOverlay.send('DOM.getDocument', {
+      depth: -1,
+      pierce: true,
+    });
+    const restoredComposer = findComposer(restoredNodes.root);
+    assert(restoredComposer, 'Restored Ask AI overlay composer missing');
+    const restored = await analysisOverlay.send('DOM.resolveNode', {
+      nodeId: restoredComposer.nodeId,
+    });
+    const restoredDraft = await analysisOverlay.send('Runtime.callFunctionOn', {
+      objectId: restored.object.objectId!,
+      functionDeclaration: "function () { return this.querySelector('textarea').value; }",
+      returnByValue: true,
+    });
+    assert.equal(restoredDraft.result.value, 'Synthetic unsent overlay draft');
     if (shots) await meeting.screenshot({ path: resolve(shots, 'phase4-overlay.png') });
   } finally {
     await analysisOverlay.detach();
@@ -1427,6 +1473,7 @@ try {
     viewerMode: 'live',
     tabId: 1,
     mediaEnabled: true,
+    session: 'layout-session',
     vision: 'ready',
     visionGrant: 'layout-fixture',
     notice: '',
@@ -1459,14 +1506,14 @@ try {
   const captureControls = compactPopup.getByRole('group', { name: 'Capture sources' });
   await expect(captureControls).toBeVisible();
   await expect(captureControls.getByRole('button', { name: 'Analyze screenshot' })).toBeEnabled();
-  await expect(compactPopup.getByRole('button', { name: 'Capture and answer' })).toBeEnabled();
+  await expect(compactPopup.getByRole('button', { name: 'Analyze video frame' })).toBeEnabled();
   await compactPopup.getByRole('button', { name: 'Transcript', exact: true }).click();
   await expect(compactPopup.getByRole('region', { name: 'Transcript entries' })).toBeVisible();
   await compactPopup.getByRole('button', { name: 'Answers', exact: true }).click();
   await expect(compactPopup.getByRole('region', { name: 'Live answers' })).toBeVisible();
-  await compactPopup.evaluate(() => {
+  await compactPopup.evaluate((session) => {
     const feed = new BroadcastChannel('shadow-mind-answers');
-    feed.postMessage({
+    const live = {
       revision: 1,
       armed: true,
       notice: null,
@@ -1478,10 +1525,19 @@ try {
         source: 'ask',
         createdAt: Date.now() - index * 1000,
       })),
+    };
+    feed.postMessage({ session, live });
+    feed.postMessage({
+      session: 'previous-session',
+      live: {
+        ...live,
+        cards: [{ ...live.cards[0], question: 'Unrelated session answer' }],
+      },
     });
     feed.close();
-  });
+  }, pairedStatus.session);
   await expect(compactPopup.getByText('Synthetic question 0', { exact: true })).toBeVisible();
+  await expect(compactPopup.getByText('Unrelated session answer')).toHaveCount(0);
   const answerViewport = compactPopup.getByRole('region', { name: 'Live answers' });
   await expect
     .poll(() => answerViewport.evaluate((element) => element.scrollHeight > element.clientHeight))
@@ -1514,6 +1570,18 @@ try {
     ).toBeInViewport({ ratio: 1 });
     await expect(compactPopup.getByRole('form', { name: 'Ask AI' })).toBeInViewport();
     await expect(answerViewport).toBeInViewport();
+    await expect(compactPopup.getByRole('combobox', { name: 'Context profile' })).toBeInViewport({
+      ratio: 1,
+    });
+    await expect(compactPopup.getByRole('combobox', { name: 'Answer mode' })).toBeInViewport({
+      ratio: 1,
+    });
+    await expect(compactPopup.getByRole('button', { name: 'Send', exact: true })).toBeInViewport({
+      ratio: 1,
+    });
+    await expect
+      .poll(() => answerViewport.evaluate((element) => element.clientHeight))
+      .toBeGreaterThanOrEqual(40);
     await compactPopup.setViewportSize({ width, height: 230 });
     await expectNoHorizontalOverflow(compactPopup);
     await compactPopup
@@ -1565,7 +1633,7 @@ try {
   await expect(compactPopup.getByLabel('Role and résumé context')).toBeVisible();
   await expectNoHorizontalOverflow(compactPopup);
   await compactPopup.getByRole('button', { name: 'Back to session' }).click();
-  await compactPopup.getByRole('button', { name: 'Capture and answer' }).click();
+  await compactPopup.getByRole('button', { name: 'Analyze video frame' }).click();
   await expectNoHorizontalOverflow(compactPopup);
   if (shots) {
     await compactPopup.setViewportSize({ width: 420, height: 598 });

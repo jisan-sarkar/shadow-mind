@@ -9,6 +9,7 @@ import type { Appearance, CaptureSource, VisualFrame } from '@shadow-mind/shared
 import type { AnswerNode } from '@shadow-mind/shared/answer-markdown';
 import type { SessionStatus } from '../session/session-state';
 type Simple<K extends string> = { [P in K]: { type: P } }[K];
+export type SessionFeed = { session: string | undefined; live: LiveSnapshot | null };
 export type KnowledgeSelection = { credential: string; profileId: string | null };
 export type LiveInputs = { audio: boolean; vision: boolean };
 export type OverlayRender = {
@@ -40,8 +41,8 @@ export type AnalysisCommand =
   | { type: 'attachment-remove'; id?: string }
   | { type: 'attachment-submit'; instruction?: string };
 type AskCommand =
-  | { type: 'ask'; action: AskAction; meeting?: MeetingDocument }
-  | { type: 'ask-draft'; draft: string }
+  | { type: 'ask'; action: AskAction; meeting?: MeetingDocument; session?: string }
+  | { type: 'ask-draft'; draft: string; session: string }
   | { type: 'ask-focus' }
   | { type: 'clear-selection' };
 export type PopupCommand =
@@ -49,7 +50,7 @@ export type PopupCommand =
   | AskCommand
   | { type: 'analyze-visible'; attachment?: true }
   | { type: 'analyze-selection'; attachment?: true }
-  | Simple<'status' | 'end' | 'renew' | 'inspect-meeting' | 'feed'>
+  | Simple<'status' | 'end' | 'renew' | 'inspect-meeting' | 'feed' | 'hide-overlay'>
   | { type: 'connect'; profileId?: string | null }
   | { type: 'knowledge-profile'; profileId: string | null }
   | { type: 'pause'; sourceChange?: true; speechOnly?: true }
@@ -77,7 +78,7 @@ export type WorkerCommand =
   | { type: 'ask-shortcut'; operation: 'generate' | 'stop' | 'regenerate' }
   | { type: 'analysis-notice'; message: string }
   | { type: 'toggle-overlay'; meeting: MeetingDocument }
-  | Simple<'status' | 'validate' | 'end' | 'renew' | 'refresh-overlay' | 'feed'>
+  | Simple<'status' | 'validate' | 'end' | 'renew' | 'refresh-overlay' | 'feed' | 'hide-overlay'>
   | { type: 'pause'; sourceChange?: true; speechOnly?: true }
   | { type: 'create'; knowledge?: KnowledgeSelection; archiveCredential?: string }
   | ({ type: 'knowledge-profile' } & KnowledgeSelection)
@@ -93,6 +94,7 @@ export type WorkerCommand =
         | 'close'
         | 'allow-analysis'
         | 'clear-selection'
+        | { type: 'ask-draft'; draft: string }
         | { type: 'remove-ask-attachment'; id: string }
         | LiveControlAction;
     }

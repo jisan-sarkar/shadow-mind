@@ -6,6 +6,7 @@ import {
   answerPreferencesKey,
   maxAttachmentBytes,
   maxAttachments,
+  maxAskText,
   maxSelectionChars,
   readAppearance,
 } from '@shadow-mind/shared';
@@ -276,7 +277,12 @@ export default defineBackground(() => {
 
   function streamId(tabId: number): Promise<string> {
     return new Promise((resolve, reject) => {
+      const deadline = setTimeout(
+        () => reject(new DOMException('Tab capture timed out', 'TimeoutError')),
+        8000,
+      );
       chrome.tabCapture.getMediaStreamId({ targetTabId: tabId }, (id) => {
+        clearTimeout(deadline);
         if (chrome.runtime.lastError || !id) reject(new Error('Tab capture unavailable'));
         else resolve(id);
       });
@@ -308,8 +314,9 @@ export default defineBackground(() => {
         try {
           id = await streamId(meeting.tabId);
           break;
-        } catch {
-          if (attempt === 7) throw new Error('Tab capture unavailable');
+        } catch (error) {
+          if (attempt === 7 || (error instanceof DOMException && error.name === 'TimeoutError'))
+            throw error;
           await new Promise((resolve) => setTimeout(resolve, 70));
         }
       }
@@ -390,15 +397,7 @@ export default defineBackground(() => {
           return false;
         }
       });
-    const saved: Record<string, unknown> = await chrome.storage.local
-      .get(themeKey)
-      .catch(() => ({}));
-    const appearance = readAppearance(saved[themeKey]);
-    const fragment = new URLSearchParams({
-      appearance: `${appearance.theme},${appearance.answerSize}`,
-    });
-    if (code) fragment.set('handoff', code);
-    companion.hash = fragment.toString();
+    if (code) companion.hash = new URLSearchParams({ handoff: code }).toString();
     if (tab?.id !== undefined) {
       await chrome.tabs.update(tab.id, { active: true, url: companion.href });
       await chrome.windows.update(tab.windowId, { focused: true });
@@ -575,7 +574,7 @@ export default defineBackground(() => {
       }
       const reply = await currentSession();
       if (!reply.ok) return await feedback(reply.message, true);
-      const { phase, controls, viewerMode } = reply.status;
+      const { phase, controls, viewerMode, overlayReady } = reply.status;
       if (command === 'end-session' || command === 'open-companion') {
         const result = await handle({ type: command === 'end-session' ? 'end' : 'open-companion' });
         if (!result.ok) await feedback(result.message, true);
@@ -610,7 +609,8 @@ export default defineBackground(() => {
       if (command === 'focus-ask') {
         const result = await workerCommand({ type: 'ask-focus' });
         if (!result.ok) await feedback(result.message, true);
-        else if (controls?.view !== 'overlay') await chrome.action.openPopup?.().catch(() => {});
+        else if (!overlayReady || controls?.view !== 'overlay')
+          await chrome.action.openPopup?.().catch(() => {});
         return;
       }
       if (
@@ -762,6 +762,16 @@ export default defineBackground(() => {
       const action: unknown = message?.action;
       const control = liveControlActionSchema.safeParse(action);
       const ask = askActionSchema.safeParse(action);
+      const draft =
+        action &&
+        typeof action === 'object' &&
+        'type' in action &&
+        action.type === 'ask-draft' &&
+        'draft' in action &&
+        typeof action.draft === 'string' &&
+        action.draft.length <= maxAskText
+          ? action.draft
+          : undefined;
       const removal =
         action &&
         typeof action === 'object' &&
@@ -783,6 +793,7 @@ export default defineBackground(() => {
           action !== 'ask-attachment' &&
           action !== 'ask-selection' &&
           action !== 'clear-selection' &&
+          draft === undefined &&
           !removal?.success &&
           !ask.success &&
           !control.success)
@@ -850,9 +861,11 @@ export default defineBackground(() => {
         action:
           action === 'capture' || action === 'close' || action === 'clear-selection'
             ? action
-            : removal?.success
-              ? { type: 'remove-ask-attachment', id: removal.data }
-              : control.data!,
+            : draft !== undefined
+              ? { type: 'ask-draft', draft }
+              : removal?.success
+                ? { type: 'remove-ask-attachment', id: removal.data }
+                : control.data!,
       }).then(
         (reply) => respond(reply?.ok === true),
         () => respond(false),

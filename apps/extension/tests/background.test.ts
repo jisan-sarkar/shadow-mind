@@ -113,6 +113,24 @@ it('restores session status in a top-level extension popup tab', async () => {
   expect(messaging.workerCommand).toHaveBeenCalledWith({ type: 'validate' });
 });
 
+it('focuses Ask AI in the popup if the previously selected overlay was closed', async () => {
+  const { onCommand } = await setup();
+  messaging.workerCommand.mockResolvedValue({
+    ok: true,
+    status: {
+      ...initialStatus(true),
+      phase: 'ready',
+      overlayReady: false,
+      controls: { view: 'overlay' },
+    },
+  });
+  onCommand.mock.calls[0]?.[0]('focus-ask');
+  await vi.waitFor(() => {
+    expect(messaging.workerCommand).toHaveBeenCalledWith({ type: 'ask-focus' });
+    expect(chrome.action.openPopup).toHaveBeenCalledOnce();
+  });
+});
+
 it('coalesces End and rejects Create until the previous session is cleared', async () => {
   const { send } = await setup();
   const ending = Promise.withResolvers<Reply>();
@@ -161,6 +179,23 @@ it('ignores a native stream ID returned after Pause', async () => {
   expect(messaging.workerCommand).not.toHaveBeenCalledWith(
     expect.objectContaining({ type: 'start' }),
   );
+});
+
+it('releases a capture attempt when Chrome does not return a stream ID', async () => {
+  const { send, getMediaStreamId } = await setup();
+  vi.useFakeTimers();
+  try {
+    const start = send({ type: 'begin', source: 'tab_audio', authorized: true, meeting });
+    await vi.advanceTimersByTimeAsync(8000);
+    await expect(start).resolves.toMatchObject({ ok: false });
+    const retry = send({ type: 'begin', source: 'tab_audio', authorized: true, meeting });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(getMediaStreamId).toHaveBeenCalledTimes(2);
+    getMediaStreamId.mock.calls[1]?.[1]('fresh-stream');
+    await expect(retry).resolves.toMatchObject({ ok: true });
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it('cancels a caption start during document lookup', async () => {

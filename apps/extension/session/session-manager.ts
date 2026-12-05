@@ -56,11 +56,13 @@ export class SessionManager {
   #feed: LiveSnapshot | null = null;
   #queue = new ScreenshotQueue(() => this.#patch({ attachments: this.#queue.items }));
   #analysisOperation: object | null = null;
+  #overlayDraft = '';
   #attachmentResult: {
     cardId: string;
     ids: string[];
     selection?: string | undefined;
     draft?: string | undefined;
+    overlay?: boolean;
   } | null = null;
   #rendering = false;
   #renderPending = false;
@@ -109,7 +111,10 @@ export class SessionManager {
       openCompanion: (code?: string) => Promise<boolean>;
       mask: (meeting: MeetingDocument) => Promise<FrameMask | undefined>;
     },
-    private readonly feedChanged?: (snapshot: LiveSnapshot | null) => void,
+    private readonly feedChanged?: (
+      session: string | undefined,
+      snapshot: LiveSnapshot | null,
+    ) => void,
   ) {
     this.#state = initialStatus(mediaEnabled);
   }
@@ -270,9 +275,10 @@ export class SessionManager {
     this.#feed = null;
     this.#analysisOperation = null;
     this.#attachmentResult = null;
+    this.#overlayDraft = '';
     this.#queue.remove();
     this.#feedRequest = null;
-    this.feedChanged?.(null);
+    this.feedChanged?.(this.#state.session, null);
     this.#liveMeeting = null;
     this.#companionMode = undefined;
     this.#liveIntent = null;
@@ -749,7 +755,7 @@ export class SessionManager {
       if (pending && this.#state.notice === 'Analyzing input…') this.#state.notice = '';
       this.#publish();
     }
-    this.feedChanged?.(live);
+    this.feedChanged?.(this.#state.session, live);
     this.#renderOverlay();
   }
 
@@ -774,7 +780,7 @@ export class SessionManager {
         capturing: Boolean(this.#shortcutRequest) || processing,
         analyzing: Boolean(this.status.analysisPending),
         ...(this.#state.askFocus && { askFocus: this.#state.askFocus }),
-        ...(this.#state.askDraft && { askDraft: this.#state.askDraft }),
+        askDraft: this.#overlayDraft,
         askSelection: Boolean(this.#state.askSelection),
         askAttachments: this.#queue.items,
         analysisAllowed: Boolean(this.#state.analysisAllowed),
@@ -827,6 +833,7 @@ export class SessionManager {
           vision: false,
           capturing: false,
           notice: '',
+          askDraft: this.#overlayDraft,
         });
         if (!mounted || !(await this.confirmMeeting?.(meeting)) || !current()) {
           await this.platform.render(meeting, null);
@@ -867,7 +874,7 @@ export class SessionManager {
       viewerMode: this.#companionMode ?? (this.#liveMeeting ? 'live' : undefined),
     });
     if (this.#client.ready)
-      await this.#client.request({ type: 'live.overlay', ready: false }).catch(() => this.#lost());
+      await this.#client.request({ type: 'live.overlay', ready: false }).catch(() => {});
   }
 
   async #openCompanion(): Promise<void> {
@@ -1336,7 +1343,8 @@ export class SessionManager {
       this.#queue.remove(batch.ids);
       if (batch.selection !== undefined && this.#state.askSelection === batch.selection)
         this.#patch({ askSelection: undefined });
-      if (batch.draft !== undefined && this.#state.askDraft === batch.draft)
+      if (batch.overlay && this.#overlayDraft === batch.draft) this.#overlayDraft = '';
+      if (!batch.overlay && batch.draft !== undefined && this.#state.askDraft === batch.draft)
         this.#patch({ askDraft: undefined });
     }
   }
@@ -1393,7 +1401,7 @@ export class SessionManager {
     }
   }
 
-  async ask(action: AskAction, meeting?: MeetingDocument) {
+  async ask(action: AskAction, meeting?: MeetingDocument, expectedSession?: string) {
     if (
       meeting &&
       (this.#overlay?.documentId !== meeting.documentId ||
@@ -1404,11 +1412,13 @@ export class SessionManager {
     const session = this.#state.session;
     if (this.#state.phase !== 'ready' || !session)
       throw new Error('Create or reconnect to a session first.');
+    if (expectedSession !== undefined && expectedSession !== session)
+      throw new Error('The session changed. Review your draft and try again.');
     if (action.type !== 'stop' && this.#state.controls?.paused)
       throw new Error('Resume the session first.');
     let ids: string[] = [];
     const selection = this.#state.askSelection;
-    const submittedDraft = this.#state.askDraft;
+    const submittedDraft = meeting ? this.#overlayDraft : this.#state.askDraft;
     if (action.type === 'submit') {
       ids = this.#queue.items.map(({ id }) => id);
       if (action.input.images.length + ids.length > maxAttachments)
@@ -1431,7 +1441,11 @@ export class SessionManager {
     }
     const parsed = askActionSchema.safeParse(action);
     if (!parsed.success) throw new Error('Check the question and attachments before sending.');
-    if (this.#state.session !== session || (action.type !== 'stop' && this.#state.controls?.paused))
+    if (
+      this.#state.phase !== 'ready' ||
+      this.#state.session !== session ||
+      (action.type !== 'stop' && this.#state.controls?.paused)
+    )
       throw new Error('The session changed. Review your draft and try again.');
     try {
       const reply = await this.#client.request({ type: 'ask.action', action: parsed.data });
@@ -1443,6 +1457,7 @@ export class SessionManager {
             ids,
             selection,
             draft: submittedDraft,
+            overlay: Boolean(meeting),
           };
           this.#settleAttachments();
         }
@@ -1501,6 +1516,7 @@ export class SessionManager {
       case 'ask-draft':
         if (
           this.#state.phase === 'ready' &&
+          command.session === this.#state.session &&
           typeof command.draft === 'string' &&
           command.draft.length <= maxAskText
         )
@@ -1596,11 +1612,15 @@ export class SessionManager {
           await this.execute({ type: 'allow-analysis', authorized: true });
         } else if (command.action === 'clear-selection')
           await this.execute({ type: 'clear-selection' });
-        else if (command.action.type === 'remove-ask-attachment') {
+        else if (command.action.type === 'ask-draft') {
+          if (this.#state.phase === 'ready' && command.action.draft.length <= maxAskText)
+            this.#overlayDraft = command.action.draft;
+        } else if (command.action.type === 'remove-ask-attachment') {
           await this.execute({ type: 'attachment-remove', id: command.action.id });
         } else await this.execute({ type: 'control', action: command.action });
         return this.status;
-      case 'control':
+      case 'control': {
+        const token = this.#token;
         if (command.action.type === 'pause') {
           this.#stopLocal();
           this.#stopVideo();
@@ -1612,12 +1632,16 @@ export class SessionManager {
         try {
           await this.#client.request({ type: 'live.controls', action: command.action });
         } catch (error) {
-          if (command.action.type === 'pause' && this.#state.phase === 'ready') this.#lost();
+          if (command.action.type === 'pause' && this.#token === token) this.#lost();
           throw error;
         }
         return this.status;
+      }
       case 'open-companion':
         await this.#openCompanion();
+        return this.status;
+      case 'hide-overlay':
+        await this.#overlayGone();
         return this.status;
       case 'overlay-ready':
         await this.#mountOverlay(command.meeting, command.select);

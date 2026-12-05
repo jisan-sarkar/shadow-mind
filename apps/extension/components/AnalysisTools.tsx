@@ -67,7 +67,7 @@ export function AnalysisTools({
             <path d="M4 7h4l2-3h4l2 3h4v13H4z" />
             <circle cx="12" cy="13" r="3" />
           </svg>
-          {compact ? 'Screenshot · Analyze' : 'Analyze screenshot'}
+          {compact ? 'Screenshot' : 'Analyze screenshot'}
           {!compact && shortcut && <kbd>{shortcut}</kbd>}
         </button>
       </div>
@@ -77,27 +77,30 @@ export function AnalysisTools({
             className="quiet"
             disabled={blocked || status.takingScreenshot || status.vision === 'processing'}
             type="button"
+            aria-label="Analyze video frame"
             title="Analyze an approved video frame"
             onClick={captureAnswer}
           >
-            Capture and answer
+            Video frame
           </button>
         )}
         <button
           className={compact ? 'quiet' : undefined}
           disabled={blocked || items.length >= maxAttachments}
           type="button"
+          aria-label="Attach image"
           onClick={() => void capture({ type: 'analyze-visible', attachment: true })}
         >
-          Add attachment
+          Attach image
         </button>
         <button
           className="quiet"
           disabled={blocked}
           type="button"
+          aria-label="Analyze selected text"
           onClick={() => void capture({ type: 'analyze-selection' })}
         >
-          Analyze selected text
+          {compact ? 'Selected text' : 'Analyze selected text'}
         </button>
       </div>
       {grant && !status.analysisAllowed && (
