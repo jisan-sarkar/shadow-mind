@@ -5,7 +5,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./ask.css": "./src/ask.css"
+    "./ask.css": "./src/ask.css",
+    "./ai-configuration.css": "./src/ai-configuration.css"
   },
   "dependencies": {
     "@shadow-mind/shared": "workspace:*"
