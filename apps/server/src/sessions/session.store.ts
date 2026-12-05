@@ -11,6 +11,7 @@ export type SessionRecord = {
   pairing: { digest: string; expiresAt: number } | null;
   handoff?: { digest: string; expiresAt: number };
   ownerAuthDeadline: number | null;
+  independentLive?: true;
 };
 
 type Credential = { sessionId: string; role: Role };
@@ -57,6 +58,10 @@ export class SessionStore {
     return this.#sessions.get(id)?.captureDigest === null;
   }
 
+  isIndependentLive(id: string): boolean {
+    return this.#sessions.get(id)?.independentLive === true;
+  }
+
   insert(record: SessionRecord): void {
     const id = record.snapshot.sessionId;
     if (this.size >= this.capacity) throw new AppError('BACKPRESSURE');
@@ -64,11 +69,15 @@ export class SessionStore {
     if (
       this.#sessions.has(id) ||
       (captureDigest === null
-        ? viewerDigest === null || this.hasCredential(viewerDigest) || pairing !== null
+        ? record.independentLive === true ||
+          viewerDigest === null ||
+          this.hasCredential(viewerDigest) ||
+          pairing !== null
         : this.hasCredential(captureDigest) ||
           viewerDigest !== null ||
-          pairing === null ||
-          !this.canIssuePairing(pairing.digest))
+          (record.independentLive === true
+            ? pairing !== null
+            : pairing === null || !this.canIssuePairing(pairing.digest)))
     ) {
       throw new AppError('INTERNAL_ERROR');
     }
@@ -163,7 +172,7 @@ export class SessionStore {
 
   issueHandoff(id: string, digest: string, now: number): boolean {
     const record = this.#current(id, now);
-    if (!record?.captureDigest) return false;
+    if (!record?.captureDigest || record.independentLive) return false;
     if (record.viewerDigest) {
       this.#credentials.delete(record.viewerDigest);
       record.viewerDigest = null;
@@ -195,7 +204,7 @@ export class SessionStore {
 
   replacePairing(id: string, pairing: NonNullable<SessionRecord['pairing']>, now: number): boolean {
     const record = this.#current(id, now);
-    if (!record?.captureDigest) return false;
+    if (!record?.captureDigest || record.independentLive) return false;
     if (record.viewerDigest !== null) this.#credentials.delete(record.viewerDigest);
     if (record.pairing !== null) this.#retirePairing(record.pairing);
     record.viewerDigest = null;
