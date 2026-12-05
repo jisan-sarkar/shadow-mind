@@ -19,7 +19,9 @@ async function bundledStyles(entrypoint) {
     .map((tag) => tag.match(/\bhref=["']([^"']+)["']/)?.[1]);
   assert(links.length && links.every(Boolean), 'Missing bundled CSS: ' + entrypoint);
   return (
-    await Promise.all(links.map((href) => readFile(resolve(output, href.replace(/^\//, '')), 'utf8')))
+    await Promise.all(
+      links.map((href) => readFile(resolve(output, href.replace(/^\//, '')), 'utf8')),
+    )
   ).join('\n');
 }
 
@@ -205,7 +207,9 @@ try {
       pages.push(page);
       const css = isReference ? reference : { popup, settings, overlay }[surface];
       const className = isReference
-        ? { popup: 'popup-frame', settings: 'settings-document', overlay: 'overlay-window' }[surface]
+        ? { popup: 'popup-frame', settings: 'settings-document', overlay: 'overlay-window' }[
+            surface
+          ]
         : { popup: 'popup', settings: 'options-content', overlay: '' }[surface];
       const content = `<section id="fixture" class="${className}">${markup(isReference ? 'icon-button' : 'icon')}</section>`;
       if (!isReference && surface === 'overlay') {
@@ -327,8 +331,9 @@ try {
         const joined = ref
           ? '<div class="field"><div class="key-field"><input id="key-input" type="password" placeholder="Enter API key"><button id="key-toggle" class="b07-key-toggle">Show</button></div></div>'
           : '<div class="field"><div class="key-field ai-key-field"><input id="key-input" type="password" placeholder="Enter API key"><button id="key-toggle" class="ai-admin-key-toggle">Show</button></div></div>';
+        // V6.17 renders these cards inside .b07-ai; the later context overrides historical defaults.
         const card = ref
-          ? '<button id="provider-normal" class="provider-card">Provider</button><button id="provider-selected" class="provider-card active">Provider</button>'
+          ? '<div class="b07-ai"><button id="provider-normal" class="provider-card b07-edit">Provider</button><button id="provider-selected" class="provider-card b07-edit active">Provider</button></div>'
           : '<button id="provider-normal" class="ai-provider-card" aria-pressed="false">Provider</button><button id="provider-selected" class="ai-provider-card" aria-pressed="true">Provider</button>';
         await page.emulateMedia({ reducedMotion: 'reduce' });
         await page.setContent(
