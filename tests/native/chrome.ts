@@ -757,23 +757,21 @@ try {
   await expect(settings.locator('html')).toHaveAttribute('data-theme', 'dark');
   await settingsNav.getByRole('link', { name: 'Capture' }).click();
   await expect(settings.getByRole('heading', { name: 'Appearance' })).toHaveCount(0);
-  await settings.getByRole('combobox', { name: 'Screenshot quality' }).selectOption('detailed');
+  const screenshotQuality = settings.getByRole('group', { name: 'Screenshot quality' });
+  const highQuality = screenshotQuality.getByRole('radio', { name: /^High quality/ });
+  await highQuality.check();
   await expect(settings.getByText('Screenshot quality saved.')).toBeVisible();
-  await settings.getByText('Advanced capture', { exact: true }).click();
-  await settings.getByLabel('Video context sampling').selectOption('3000');
+  await settings.getByLabel('Sampling interval').selectOption('3000');
   await expect(settings.getByText('Preferences saved.')).toBeVisible();
   await settings.reload();
   await expect(settingsNav.getByRole('link', { name: 'Capture' })).toHaveAttribute(
     'aria-current',
     'page',
   );
-  await expect(settings.getByRole('combobox', { name: 'Screenshot quality' })).toHaveValue(
-    'detailed',
-  );
-  await settings.getByText('Advanced capture', { exact: true }).click();
-  await expect(settings.getByLabel('Video context sampling')).toHaveValue('3000');
+  await expect(highQuality).toBeChecked();
+  await expect(settings.getByLabel('Sampling interval')).toHaveValue('3000');
   // Reset the cadence so this editor check leaves the timing of the capture scenarios predictable.
-  await settings.getByLabel('Video context sampling').selectOption('1800');
+  await settings.getByLabel('Sampling interval').selectOption('1800');
   await expect(settings.getByText('Preferences saved.')).toBeVisible();
   if (shots) {
     await settings.setViewportSize(desktopViewport);
