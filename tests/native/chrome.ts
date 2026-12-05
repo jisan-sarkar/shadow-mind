@@ -724,6 +724,19 @@ try {
     'transition-duration',
     '0s',
   );
+  // V6.17 shared foundation; check real extension controls, not a standalone mock.
+  const resetAppearance = settings.getByRole('button', { name: 'Reset appearance' });
+  await expect(resetAppearance).toBeEnabled();
+  await expect(settings.locator('body')).toHaveCSS('font-size', '14px');
+  await expect(resetAppearance).toHaveCSS('font-weight', '550');
+  await expect(resetAppearance).toHaveCSS('min-height', '38px');
+  await expect(resetAppearance).toHaveCSS('border-radius', '8px');
+  await expect(resetAppearance).toHaveCSS('background-color', 'rgb(29, 34, 46)');
+  await expect(resetAppearance).toHaveCSS('border-top-color', 'rgb(104, 116, 138)');
+  await expect(settings.getByLabel('Answer font size')).toHaveCSS(
+    'background-color',
+    'rgb(20, 24, 33)',
+  );
   await settings.evaluate(async () => {
     await chrome.storage.local.set({
       appearance: { theme: 'light', answerSize: 'medium', overlaySize: 'medium' },
