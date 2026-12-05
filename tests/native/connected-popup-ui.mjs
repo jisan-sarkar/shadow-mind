@@ -129,6 +129,11 @@ try {
   const captured = await context.newPage();
   for (const page of [original, approved, actual, captured])
     page.on('pageerror', (error) => pageErrors.push(error.message));
+  // Freeze the preview clock before its interval handlers are installed.
+  // The reference's meter initially uses deterministic fixture bars, then
+  // the lifecycle tick animates them. Compare the same initial input state.
+  await original.clock.install({ time: new Date('2026-01-01T00:00:00Z') });
+  await original.clock.pauseAt(new Date('2026-01-01T00:01:00Z'));
   await original.setContent(reference);
   await actual.goto(fixture);
   await expect(actual.locator('.b04-popup')).toBeVisible();
@@ -248,6 +253,32 @@ try {
       for (const page of [approved, captured])
         await page.mouse.move(viewport.width - 1, viewport.height - 1);
       const differences = [];
+      // Capture the full layout beneath open menus to diagnose inherited
+      // backgrounds and absolute positions, not just menu-local bounds.
+      const workspace = await Promise.all(
+        [approved, captured, actual].map((page) =>
+          page.evaluate(() =>
+            [
+              ...globalThis.document.querySelectorAll(
+                '.popup-frame, .b04-popup, .batch04-header, .b04-header, .live-top, .live-toolbar, .mode-line, .b04-mode-line, .conversation-panel, .conversation-feed, .conversation-tabs, .conversation-switch, .batch04-popover, .b04-popover',
+              ),
+            ]
+              .filter((element) => element.getClientRects().length)
+              .map((element) => {
+                const rect = element.getBoundingClientRect();
+                const style = globalThis.getComputedStyle(element);
+                return {
+                  className: element.className,
+                  bounds: [rect.x, rect.y, rect.width, rect.height],
+                  backgroundColor: style.backgroundColor,
+                  borderRadius: style.borderRadius,
+                  boxShadow: style.boxShadow,
+                  overflow: style.overflow,
+                };
+              }),
+          ),
+        ),
+      );
       for (const [referenceSelector, candidateSelector] of regions) {
         const left = approved.locator(referenceSelector).first();
         const right = captured.locator(candidateSelector).first();
@@ -332,7 +363,7 @@ try {
             ),
           });
       }
-      results.push({ state, width, differences });
+      results.push({ state, width, differences, workspace });
       if (differences.length)
         failures.push(state + '-' + width + ': ' + differences.length + ' differing regions');
       // Reading area is a real layout allocation, not simulated answer content.

@@ -1391,9 +1391,19 @@ try {
         await expect.poll(indicators).toEqual(stopped);
         await expect.poll(popupText).toContain('What is pictured in the synthetic tab?');
         await authorize('Resume session');
-        await expect(website.getByRole('button', { name: 'Audio · On' })).toBeVisible();
-        await expect(website.getByRole('button', { name: 'Video · On' })).toBeVisible();
-        await expect.poll(indicators).toEqual(capturing);
+        try {
+          await expect(website.getByRole('button', { name: 'Audio · On' })).toBeVisible();
+          await expect(website.getByRole('button', { name: 'Video · On' })).toBeVisible();
+          await expect.poll(indicators).toEqual(capturing);
+        } catch (error) {
+          console.error('Resume failure on ' + hostname, await popupText());
+          console.error(
+            'Companion session controls',
+            await website.getByRole('region', { name: 'Session controls' }).innerText(),
+          );
+          console.error('Capture indicators', await indicators());
+          throw error;
+        }
         await website.getByRole('button', { name: 'Audio · On' }).click();
         await expect(website.getByRole('button', { name: 'Audio · off' })).toBeVisible();
         await expect(website.getByRole('button', { name: 'Video · On' })).toBeVisible();

@@ -675,16 +675,18 @@
   flex: 1 1 0;
   min-height: 0;
 }
-.b04-popup .conversation-feed {
+/* The shared popup stylesheet is imported later. Use a scoped specificity
+   that preserves the approved reading surface beneath both menus. */
+.popup.b04-popup .conversation-feed {
   background: var(--bg);
   border-radius: 12px;
 }
-.b04-popup .conversation-switch {
+.popup.b04-popup .conversation-switch {
   background: var(--panel);
   min-height: 33px;
   padding: 0 6px;
 }
-.b04-popup .conversation-switch button {
+.popup.b04-popup .conversation-switch button {
   border-radius: 0;
   min-height: 32px;
   padding: 4px 10px;
