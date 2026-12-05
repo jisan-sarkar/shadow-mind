@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { IntelligenceSettings } from '@shadow-mind/shared';
 import {
-  parseScreenshotQuality,
   readScreenshotQuality,
   saveScreenshotQuality,
 } from '../lib/capture-preferences';
@@ -176,8 +175,8 @@ export function CaptureSettings({
       </div>
 
       <p className="capture-session-note">
-        Audio, captions and video are controlled from the session popup. Creating a session does
-        not automatically start capture.
+        Audio, captions and video are controlled from the session popup. Creating a session does not
+        automatically start capture.
       </p>
     </section>
   );

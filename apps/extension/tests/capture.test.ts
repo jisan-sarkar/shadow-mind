@@ -167,7 +167,6 @@ describe('capture resource cleanup', () => {
   });
 });
 
-
 describe('screenshot quality preferences', () => {
   it.each([
     ['compact', 'compact'],
