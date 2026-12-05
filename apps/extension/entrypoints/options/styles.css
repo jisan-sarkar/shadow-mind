@@ -264,6 +264,16 @@ button:disabled {
   color: var(--accent);
   box-shadow: inset 3px 0 var(--accent);
 }
+.settings-nav-icon {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
+  color: var(--muted);
+}
+.options-nav a[aria-current='page'] .settings-nav-icon {
+  color: var(--accent);
+}
+
 
 .options-content > section:first-child {
   border-bottom: 0;
