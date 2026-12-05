@@ -580,10 +580,17 @@ try {
   await expect(settings.getByRole('heading', { name: 'Voice playback' })).toBeVisible();
   await expect(settings.getByLabel('Transcription language')).toBeVisible();
   await expect(settings.getByLabel('Response tone')).toBeVisible();
+  await settings.getByText('Voice preferences and preview', { exact: true }).click();
+  await settings.getByLabel('Playback speed').selectOption('1.25');
+  await expect(settings.getByText('Voice preference saved.')).toBeVisible();
   await settings.getByLabel('Response length').selectOption('detailed');
   await expect(settings.getByText('Preferences saved.')).toBeVisible();
   await settings.reload();
   await expect(settings.getByLabel('Response length')).toHaveValue('detailed');
+  await settings.getByText('Voice preferences and preview', { exact: true }).click();
+  await expect(settings.getByLabel('Playback speed')).toHaveValue('1.25');
+  await settings.getByLabel('Playback speed').selectOption('1');
+  await settings.getByText('Voice preferences and preview', { exact: true }).click();
   await settings.getByLabel('Response length').selectOption('balanced');
   await expect(settings.getByText('Preferences saved.')).toBeVisible();
   for (const width of [320, 390, 768, 1440]) {
@@ -1441,9 +1448,7 @@ try {
   await expect(compactPopup.getByText('Synthetic question 0', { exact: true })).toBeVisible();
   const answerViewport = compactPopup.getByRole('region', { name: 'Live answers' });
   await expect
-    .poll(() =>
-      answerViewport.evaluate((element) => element.scrollHeight > element.clientHeight),
-    )
+    .poll(() => answerViewport.evaluate((element) => element.scrollHeight > element.clientHeight))
     .toBe(true);
   await answerViewport.evaluate((element) => {
     element.scrollTop = 0;

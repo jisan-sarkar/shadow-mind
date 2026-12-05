@@ -83,7 +83,6 @@ export default function App() {
   useEffect(() => {
     const navigate = () => {
       setCategory(selectedCategory());
-      setAnswerSettingsNotice('');
       window.scrollTo(0, 0);
     };
     window.addEventListener('hashchange', navigate);

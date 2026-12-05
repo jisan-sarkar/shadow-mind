@@ -30,6 +30,23 @@ export function AnswerBehavior({
       {name}
     </option>
   ));
+  const toneField = (
+    <>
+      <label htmlFor={prefix + 'tone'}>Response tone</label>
+      <select
+        id={prefix + 'tone'}
+        value={preferences.tone}
+        onChange={({ currentTarget }) =>
+          change({ ...preferences, tone: currentTarget.value as AnswerPreferences['tone'] })
+        }
+      >
+        <option value="professional">Professional</option>
+        <option value="conversational">Conversational</option>
+        <option value="technical">Technical</option>
+        <option value="simple">Simple</option>
+      </select>
+    </>
+  );
   return (
     <fieldset
       className={compact ? 'ask-behavior compact-behavior' : 'ask-behavior'}
@@ -70,19 +87,7 @@ export function AnswerBehavior({
       />
       {compact && (
         <>
-          <label htmlFor={prefix + 'tone'}>Response tone</label>
-          <select
-            id={prefix + 'tone'}
-            value={preferences.tone}
-            onChange={({ currentTarget }) =>
-              change({ ...preferences, tone: currentTarget.value as AnswerPreferences['tone'] })
-            }
-          >
-            <option value="professional">Professional</option>
-            <option value="conversational">Conversational</option>
-            <option value="technical">Technical</option>
-            <option value="simple">Simple</option>
-          </select>
+          {toneField}
           <label htmlFor={prefix + 'transcription'}>Transcription language</label>
           <select
             id={prefix + 'transcription'}
@@ -100,9 +105,7 @@ export function AnswerBehavior({
             <input
               type="checkbox"
               checked={intelligence.useContext}
-              onChange={({ currentTarget }) =>
-                changeIntelligence('useContext', currentTarget.checked)
-              }
+              onChange={({ currentTarget }) => changeIntelligence('useContext', currentTarget.checked)}
             />
             Use session conversation context
           </label>
@@ -111,23 +114,7 @@ export function AnswerBehavior({
       <details className="ask-intelligence">
         <summary>More response options</summary>
         <div className="ask-behavior">
-          {!compact && (
-            <>
-              <label htmlFor={prefix + 'tone'}>Response tone</label>
-              <select
-                id={prefix + 'tone'}
-                value={preferences.tone}
-                onChange={({ currentTarget }) =>
-                  change({ ...preferences, tone: currentTarget.value as AnswerPreferences['tone'] })
-                }
-              >
-                <option value="professional">Professional</option>
-                <option value="conversational">Conversational</option>
-                <option value="technical">Technical</option>
-                <option value="simple">Simple</option>
-              </select>
-            </>
-          )}
+          {!compact && toneField}
           <label htmlFor={prefix + 'programming'}>Programming language</label>
           <input
             id={prefix + 'programming'}
@@ -201,16 +188,16 @@ export function AnswerBehavior({
           )
             .filter(([key]) => !compact || key !== 'useContext')
             .map(([key, label]) => (
-            <label key={key}>
-              <input
-                type="checkbox"
-                checked={intelligence[key]}
-                disabled={key === 'ignoreOwnSpeech' && !intelligence.includeVoiceContext}
-                onChange={({ currentTarget }) => changeIntelligence(key, currentTarget.checked)}
-              />
-              {label}
-            </label>
-          ))}
+              <label key={key}>
+                <input
+                  type="checkbox"
+                  checked={intelligence[key]}
+                  disabled={key === 'ignoreOwnSpeech' && !intelligence.includeVoiceContext}
+                  onChange={({ currentTarget }) => changeIntelligence(key, currentTarget.checked)}
+                />
+                {label}
+              </label>
+            ))}
         </fieldset>
       </details>
     </fieldset>
