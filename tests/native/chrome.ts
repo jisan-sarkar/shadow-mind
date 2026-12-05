@@ -756,7 +756,7 @@ try {
   await settings.setViewportSize(desktopViewport);
   await settingsNav.getByRole('link', { name: 'AI behavior', exact: true }).click();
   await expect(settingsNav.getByRole('link')).toHaveCount(7);
-  await expect(settings.getByRole('heading', { name: 'Voice playback' })).toBeVisible();
+  await expect(settings.locator('.behavior-voice-card').getByText('Voice playback', { exact: true })).toBeVisible();
   await expect(settings.getByLabel('Transcription language')).toBeVisible();
   await expect(settings.getByLabel('Response tone')).toBeVisible();
   if (shots) {
@@ -767,7 +767,7 @@ try {
     const saved = () => settings.getByText('Preferences saved.', { exact: true }).waitFor();
     await settings.getByText('Advanced settings', { exact: true }).click();
     for (const [field, choice] of [
-      ['Default answer mode', 'on-demand'],
+      ['Answer mode', 'on-demand'],
       ['Response tone', 'technical'],
       ['Transcription language', 'es'],
       ['Question sensitivity', 'responsive'],
@@ -786,7 +786,7 @@ try {
       await saved();
     }
     for (const [field, checked] of [
-      ['Use session conversation context', false],
+      ['Use current session context', false],
       ['Prevent duplicate automatic answers', false],
       ['Adapt the answer structure to the question', false],
       ['Include my recorded voice questions in this session', true],
@@ -825,17 +825,17 @@ try {
     await settings.reload();
     console.log('Acceptance settings persisted advanced AI behavior changes across reload.');
   }
-  await settings.getByText('Voice and speed', { exact: true }).click();
+  await settings.locator('.behavior-voice-card > summary').click();
   await settings.getByLabel('Playback speed').selectOption('1.25');
   await expect(settings.getByText('Voice preference saved.')).toBeVisible();
   await settings.getByLabel('Response length').selectOption('detailed');
   await expect(settings.getByText('Preferences saved.')).toBeVisible();
   await settings.reload();
   await expect(settings.getByLabel('Response length')).toHaveValue('detailed');
-  await settings.getByText('Voice and speed', { exact: true }).click();
+  await settings.locator('.behavior-voice-card > summary').click();
   await expect(settings.getByLabel('Playback speed')).toHaveValue('1.25');
   await settings.getByLabel('Playback speed').selectOption('1');
-  await settings.getByText('Voice and speed', { exact: true }).click();
+  await settings.locator('.behavior-voice-card > summary').click();
   await settings.getByLabel('Response length').selectOption('balanced');
   await expect(settings.getByText('Preferences saved.')).toBeVisible();
   for (const width of [320, 390, 768, 1440]) {
@@ -843,9 +843,21 @@ try {
     await expectNoHorizontalOverflow(settings);
   }
   if (shots) await settings.screenshot({ path: resolve(shots, 'settings-ai-behavior.png') });
+  await settings.setViewportSize(390, 740);
+  const mobileSettingsNav = settings.locator('.options-nav-mobile');
+  await expect(mobileSettingsNav).toBeVisible();
+  await mobileSettingsNav.locator('summary').click();
+  await expect(
+    mobileSettingsNav.getByRole('link', { name: 'Capture', exact: true }),
+  ).toBeVisible();
+  await mobileSettingsNav.getByRole('link', { name: 'Capture', exact: true }).click();
+  await expect(settings).toHaveURL(/#capture$/);
+  await expect(mobileSettingsNav).not.toHaveAttribute('open', '');
+  await expectNoHorizontalOverflow(settings);
   await settings.setViewportSize(desktopViewport);
+  await settingsNav.getByRole('link', { name: 'AI behavior', exact: true }).click();
   const companionContextTab = context.waitForEvent('page');
-  await settings.getByRole('button', { name: 'Manage context in Web Companion' }).click();
+  await settings.getByRole('button', { name: 'Open in Web Companion' }).click();
   const knowledge = await companionContextTab;
   await knowledge.getByRole('button', { name: 'Documents', exact: true }).click();
   await knowledge.getByLabel('Upload document').setInputFiles({

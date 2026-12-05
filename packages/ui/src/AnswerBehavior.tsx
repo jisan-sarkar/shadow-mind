@@ -50,144 +50,83 @@ export function AnswerBehavior({
 
   if (compact) {
     return (
-      <fieldset className="ask-behavior compact-behavior" disabled={disabled}>
-        <legend>Response preferences</legend>
-        <div className="behavior-preference-grid">
-          <div className="behavior-field">
-            <label htmlFor={prefix + 'mode'}>Default answer mode</label>
-            <select
-              id={prefix + 'mode'}
-              value={preferences.mode}
-              onChange={({ currentTarget }) =>
-                change({ ...preferences, mode: currentTarget.value as AnswerPreferences['mode'] })
-              }
-            >
-              <option value="automatic">Automatic</option>
-              <option value="on-demand">On-demand</option>
-            </select>
-          </div>
-          <div className="behavior-field">
-            <label htmlFor={prefix + 'length'}>Response length</label>
-            <select
-              id={prefix + 'length'}
-              value={preferences.length}
-              onChange={({ currentTarget }) =>
-                change({
-                  ...preferences,
-                  length: currentTarget.value as AnswerPreferences['length'],
-                })
-              }
-            >
-              <option value="concise">Concise</option>
-              <option value="balanced">Balanced</option>
-              <option value="detailed">Detailed</option>
-            </select>
-          </div>
-          <div className="behavior-field">
-            <label htmlFor={prefix + 'tone'}>Response tone</label>
-            <select
-              id={prefix + 'tone'}
-              value={preferences.tone}
-              onChange={({ currentTarget }) =>
-                change({ ...preferences, tone: currentTarget.value as AnswerPreferences['tone'] })
-              }
-            >
-              <option value="professional">Professional</option>
-              <option value="conversational">Conversational</option>
-              <option value="technical">Technical</option>
-              <option value="simple">Simple</option>
-            </select>
-          </div>
-          <div className="behavior-field">
-            <label htmlFor={prefix + 'language'}>Answer language</label>
-            <input
-              id={prefix + 'language'}
-              maxLength={30}
-              defaultValue={preferences.language}
-              key={preferences.language}
-              placeholder="Automatic"
-              onBlur={({ currentTarget }) =>
-                change({ ...preferences, language: currentTarget.value })
-              }
-            />
-          </div>
-          <div className="behavior-field">
-            <label htmlFor={prefix + 'transcription'}>Transcription language</label>
-            <select
-              id={prefix + 'transcription'}
-              value={intelligence.transcriptionLanguage}
-              onChange={({ currentTarget }) =>
-                changeIntelligence(
-                  'transcriptionLanguage',
-                  currentTarget.value as IntelligenceSettings['transcriptionLanguage'],
-                )
-              }
-            >
-              {hints}
-            </select>
-          </div>
-        </div>
-
-        <div className="behavior-context">
-          <label htmlFor={prefix + 'context'} className="behavior-context-label">
-            <input
-              id={prefix + 'context'}
-              type="checkbox"
-              checked={intelligence.useContext}
-              onChange={({ currentTarget }) =>
-                changeIntelligence('useContext', currentTarget.checked)
-              }
-            />
-            Use session conversation context
-          </label>
-          <p>Use recent conversation details to make answers more relevant.</p>
-        </div>
-
-        <details className="ask-intelligence behavior-advanced">
-          <summary>Advanced settings</summary>
-          <p className="behavior-advanced-description">
-            Fine-tune question detection and optional response behavior.
+      <>
+        <fieldset
+          className="ask-behavior compact-behavior behavior-response-card"
+          disabled={disabled}
+        >
+          <legend>Response preferences</legend>
+          <p className="behavior-section-description">
+            Choose your default response style and language.
           </p>
-          <div className="behavior-advanced-fields">
+          <div className="behavior-preference-grid">
             <div className="behavior-field">
-              <label htmlFor={prefix + 'programming'}>Programming language</label>
+              <label htmlFor={prefix + 'mode'}>Answer mode</label>
+              <select
+                id={prefix + 'mode'}
+                value={preferences.mode}
+                onChange={({ currentTarget }) =>
+                  change({ ...preferences, mode: currentTarget.value as AnswerPreferences['mode'] })
+                }
+              >
+                <option value="automatic">Automatic</option>
+                <option value="on-demand">On-demand</option>
+              </select>
+            </div>
+            <div className="behavior-field">
+              <label htmlFor={prefix + 'length'}>Response length</label>
+              <select
+                id={prefix + 'length'}
+                value={preferences.length}
+                onChange={({ currentTarget }) =>
+                  change({
+                    ...preferences,
+                    length: currentTarget.value as AnswerPreferences['length'],
+                  })
+                }
+              >
+                <option value="concise">Concise</option>
+                <option value="balanced">Balanced</option>
+                <option value="detailed">Detailed</option>
+              </select>
+            </div>
+            <div className="behavior-field">
+              <label htmlFor={prefix + 'tone'}>Response tone</label>
+              <select
+                id={prefix + 'tone'}
+                value={preferences.tone}
+                onChange={({ currentTarget }) =>
+                  change({ ...preferences, tone: currentTarget.value as AnswerPreferences['tone'] })
+                }
+              >
+                <option value="professional">Professional</option>
+                <option value="conversational">Conversational</option>
+                <option value="technical">Technical</option>
+                <option value="simple">Simple</option>
+              </select>
+            </div>
+            <div className="behavior-field">
+              <label htmlFor={prefix + 'language'}>Answer language</label>
               <input
-                id={prefix + 'programming'}
+                id={prefix + 'language'}
                 maxLength={30}
-                defaultValue={preferences.programmingLanguage}
-                key={preferences.programmingLanguage}
-                placeholder="Any"
+                defaultValue={preferences.language}
+                key={preferences.language}
+                placeholder="Automatic"
                 onBlur={({ currentTarget }) =>
-                  change({ ...preferences, programmingLanguage: currentTarget.value })
+                  change({ ...preferences, language: currentTarget.value })
                 }
               />
             </div>
             <div className="behavior-field">
-              <label htmlFor={prefix + 'sensitivity'}>Question sensitivity</label>
+              <label htmlFor={prefix + 'transcription'}>Transcription language</label>
               <select
-                id={prefix + 'sensitivity'}
-                value={intelligence.sensitivity}
+                id={prefix + 'transcription'}
+                value={intelligence.transcriptionLanguage}
                 onChange={({ currentTarget }) =>
                   changeIntelligence(
-                    'sensitivity',
-                    currentTarget.value as IntelligenceSettings['sensitivity'],
-                  )
-                }
-              >
-                <option value="conservative">Conservative</option>
-                <option value="balanced">Balanced</option>
-                <option value="responsive">Responsive</option>
-              </select>
-            </div>
-            <div className="behavior-field">
-              <label htmlFor={prefix + 'detection'}>Question detection language</label>
-              <select
-                id={prefix + 'detection'}
-                value={intelligence.detectionLanguage}
-                onChange={({ currentTarget }) =>
-                  changeIntelligence(
-                    'detectionLanguage',
-                    currentTarget.value as IntelligenceSettings['detectionLanguage'],
+                    'transcriptionLanguage',
+                    currentTarget.value as IntelligenceSettings['transcriptionLanguage'],
                   )
                 }
               >
@@ -195,28 +134,101 @@ export function AnswerBehavior({
               </select>
             </div>
           </div>
-          <div className="behavior-advanced-toggles">
-            {(
-              [
-                ['suppressDuplicates', 'Prevent duplicate automatic answers'],
-                ['formatAnswers', 'Adapt the answer structure to the question'],
-                ['includeVoiceContext', 'Include my recorded voice questions in this session'],
-                ['ignoreOwnSpeech', 'Exclude my recorded voice questions from automatic context'],
-              ] as const
-            ).map(([key, label]) => (
-              <label key={key}>
-                <input
-                  type="checkbox"
-                  checked={intelligence[key]}
-                  disabled={key === 'ignoreOwnSpeech' && !intelligence.includeVoiceContext}
-                  onChange={({ currentTarget }) => changeIntelligence(key, currentTarget.checked)}
-                />
-                {label}
-              </label>
-            ))}
+
+          <div className="behavior-context">
+            <label htmlFor={prefix + 'context'} className="behavior-context-label">
+              <input
+                id={prefix + 'context'}
+                type="checkbox"
+                checked={intelligence.useContext}
+                onChange={({ currentTarget }) =>
+                  changeIntelligence('useContext', currentTarget.checked)
+                }
+              />
+              <span>Use current session context</span>
+            </label>
+            <p>Make answers more relevant using the conversation in this session.</p>
           </div>
+        </fieldset>
+
+        <details className="behavior-advanced-card">
+          <summary>
+            <span className="behavior-advanced-summary">
+              <strong>Advanced settings</strong>
+              <span>Fine-tune detection, formatting and response behavior.</span>
+            </span>
+          </summary>
+          <fieldset className="behavior-advanced-content" disabled={disabled}>
+            <div className="behavior-advanced-fields">
+              <div className="behavior-field">
+                <label htmlFor={prefix + 'programming'}>Programming language</label>
+                <input
+                  id={prefix + 'programming'}
+                  maxLength={30}
+                  defaultValue={preferences.programmingLanguage}
+                  key={preferences.programmingLanguage}
+                  placeholder="Any"
+                  onBlur={({ currentTarget }) =>
+                    change({ ...preferences, programmingLanguage: currentTarget.value })
+                  }
+                />
+              </div>
+              <div className="behavior-field">
+                <label htmlFor={prefix + 'sensitivity'}>Question sensitivity</label>
+                <select
+                  id={prefix + 'sensitivity'}
+                  value={intelligence.sensitivity}
+                  onChange={({ currentTarget }) =>
+                    changeIntelligence(
+                      'sensitivity',
+                      currentTarget.value as IntelligenceSettings['sensitivity'],
+                    )
+                  }
+                >
+                  <option value="conservative">Conservative</option>
+                  <option value="balanced">Balanced</option>
+                  <option value="responsive">Responsive</option>
+                </select>
+              </div>
+              <div className="behavior-field">
+                <label htmlFor={prefix + 'detection'}>Question detection language</label>
+                <select
+                  id={prefix + 'detection'}
+                  value={intelligence.detectionLanguage}
+                  onChange={({ currentTarget }) =>
+                    changeIntelligence(
+                      'detectionLanguage',
+                      currentTarget.value as IntelligenceSettings['detectionLanguage'],
+                    )
+                  }
+                >
+                  {hints}
+                </select>
+              </div>
+            </div>
+            <div className="behavior-advanced-toggles">
+              {(
+                [
+                  ['suppressDuplicates', 'Prevent duplicate automatic answers'],
+                  ['formatAnswers', 'Adapt the answer structure to the question'],
+                  ['includeVoiceContext', 'Include my recorded voice questions in this session'],
+                  ['ignoreOwnSpeech', 'Exclude my recorded voice questions from automatic context'],
+                ] as const
+              ).map(([key, label]) => (
+                <label key={key}>
+                  <input
+                    type="checkbox"
+                    checked={intelligence[key]}
+                    disabled={key === 'ignoreOwnSpeech' && !intelligence.includeVoiceContext}
+                    onChange={({ currentTarget }) => changeIntelligence(key, currentTarget.checked)}
+                  />
+                  {label}
+                </label>
+              ))}
+            </div>
+          </fieldset>
         </details>
-      </fieldset>
+      </>
     );
   }
 

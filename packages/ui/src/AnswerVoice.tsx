@@ -26,12 +26,18 @@ export function AnswerVoice({
   remember = false,
   initiallyOpen = remember,
   summaryLabel,
+  summaryDescription,
+  className,
+  id: elementId,
 }: {
   text: string;
   audioBlocked?: boolean;
   remember?: boolean;
   initiallyOpen?: boolean;
   summaryLabel?: string;
+  summaryDescription?: string;
+  className?: string;
+  id?: string;
 }) {
   const id = useId();
   const [state, setState] = useState<VoiceState>('ready');
@@ -69,7 +75,17 @@ export function AnswerVoice({
   }, [audioBlocked, id]);
 
   if (!engine || !text.trim())
-    return remember ? <p>This browser does not expose a local speech engine.</p> : null;
+    return remember ? (
+      <div id={elementId} className={['answer-voice', className].filter(Boolean).join(' ')}>
+        <div className="answer-voice-summary">
+          <span className="answer-voice-title">
+            {summaryLabel ?? 'Voice playback'}
+          </span>
+          {summaryDescription && <small>{summaryDescription}</small>}
+        </div>
+        <p>This browser does not expose a local speech engine.</p>
+      </div>
+    ) : null;
   const rememberVoice = (voice: string, rate: number) => {
     if (!remember) return;
     try {
@@ -120,8 +136,20 @@ export function AnswerVoice({
   };
 
   return (
-    <details className="answer-voice" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary>{summaryLabel ?? (remember ? 'Voice preferences and preview' : 'Voice playback')}</summary>
+    <details
+      id={elementId}
+      className={['answer-voice', className].filter(Boolean).join(' ')}
+      open={open}
+      onToggle={(e) => setOpen(e.currentTarget.open)}
+    >
+      <summary>
+        <span className="answer-voice-summary">
+          <span className="answer-voice-title">
+            {summaryLabel ?? (remember ? 'Voice preferences and preview' : 'Voice playback')}
+          </span>
+          {summaryDescription && <small>{summaryDescription}</small>}
+        </span>
+      </summary>
       <div className="voice-controls">
         {audioBlocked && (
           <p>

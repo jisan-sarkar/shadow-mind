@@ -200,6 +200,21 @@ export default function App() {
     updates.postMessage(value);
     updates.close();
   }
+  const categoryLabel = categories.find(([key]) => key === category)?.[1] ?? 'Settings';
+  const renderSettingsLinks = () =>
+    categories.map(([key, label]) => (
+      <a
+        key={key}
+        href={'#' + anchors[key]}
+        aria-current={category === key ? 'page' : undefined}
+        onClick={(event) => {
+          event.currentTarget.closest('details')?.removeAttribute('open');
+        }}
+      >
+        <SettingsNavIcon section={key} />
+        <span>{label}</span>
+      </a>
+    ));
 
   return (
     <main>
@@ -211,19 +226,17 @@ export default function App() {
           <p className="settings-description">Configure your AI assistant.</p>
         </div>
       </header>
-      <div className="options-layout">
-        <nav className="options-nav" aria-label="Settings categories">
-          {categories.map(([key, label]) => (
-            <a
-              key={key}
-              href={'#' + anchors[key]}
-              aria-current={category === key ? 'page' : undefined}
-            >
-              <SettingsNavIcon section={key} />
-              <span>{label}</span>
-            </a>
-          ))}
+      <div className={category === 'behavior' ? 'options-layout behavior-layout' : 'options-layout'}>
+        <nav className="options-nav options-nav-desktop" aria-label="Settings categories">
+          {renderSettingsLinks()}
         </nav>
+        <details className="options-nav-mobile">
+          <summary>
+            <span>Settings</span>
+            <strong>{categoryLabel}</strong>
+          </summary>
+          <nav className="options-nav" aria-label="Settings categories">{renderSettingsLinks()}</nav>
+        </details>
         <div className="options-content">
           {category === 'ai' && (
             <AiConfiguration
@@ -323,45 +336,49 @@ export default function App() {
             </section>
           )}
           {category === 'behavior' && (
-            <section aria-labelledby="answer-behavior-heading">
-              <h2 id="answer-behavior-heading">AI behavior</h2>
-              <p>
-                Set how Shadow Mind responds. Changes save automatically and apply to connected
-                sessions.
-              </p>
-              {!preferencesReady && !preferencesError && <p role="status">Loading preferences…</p>}
+            <section className="behavior-page" aria-labelledby="answer-behavior-heading">
+              <header className="behavior-page-heading">
+                <span className="behavior-page-icon">
+                  <SettingsNavIcon section="behavior" />
+                </span>
+                <div>
+                  <h2 id="answer-behavior-heading">AI behavior</h2>
+                  <p>Personalize how Shadow Mind responds to you.</p>
+                </div>
+              </header>
               <AnswerBehavior
                 preferences={answerPreferences}
                 change={saveAnswerPreferences}
                 disabled={!preferencesReady}
                 compact
               />
-              {answerSettingsNotice && (
-                <p
-                  className="behavior-save-status"
-                  role={preferencesError ? 'alert' : 'status'}
-                  aria-live="polite"
-                >
-                  {answerSettingsNotice}
-                </p>
-              )}
-              <div className="settings-group behavior-resource-group" id="knowledge-heading">
-                <div>
-                  <h3>Context & instructions</h3>
-                  <p>Use profiles, documents and instructions to tailor responses.</p>
+              <div className="behavior-support-grid">
+                <div className="behavior-context-card" id="knowledge-heading">
+                  <div>
+                    <h3>Context & instructions</h3>
+                    <p>Manage profiles, documents and custom instructions.</p>
+                  </div>
+                  <CompanionLink page="context" label="Open in Web Companion" />
                 </div>
-                <CompanionLink page="context" label="Manage context in Web Companion" />
-              </div>
-              <div className="settings-group behavior-voice-group" id="voice">
-                <h3>Voice playback</h3>
                 <AnswerVoice
+                  id="voice"
+                  className="behavior-voice-card"
                   text="This is how Shadow Mind answers sound with the selected voice and speed."
                   remember
                   initiallyOpen={location.hash === '#voice'}
-                  summaryLabel="Voice and speed"
+                  summaryLabel="Voice playback"
+                  summaryDescription="Customize voice, speaking speed and preview."
                   audioBlocked={previewBlocked}
                 />
               </div>
+              <p
+                className="behavior-save-status"
+                role={preferencesError ? 'alert' : 'status'}
+                aria-live="polite"
+              >
+                {answerSettingsNotice ||
+                  (preferencesReady ? 'Changes save automatically.' : 'Loading preferences…')}
+              </p>
             </section>
           )}
           {category === 'data' && (
