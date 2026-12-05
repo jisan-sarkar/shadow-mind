@@ -25,11 +25,13 @@ export function AnswerVoice({
   audioBlocked = false,
   remember = false,
   initiallyOpen = remember,
+  summaryLabel,
 }: {
   text: string;
   audioBlocked?: boolean;
   remember?: boolean;
   initiallyOpen?: boolean;
+  summaryLabel?: string;
 }) {
   const id = useId();
   const [state, setState] = useState<VoiceState>('ready');
@@ -119,7 +121,7 @@ export function AnswerVoice({
 
   return (
     <details className="answer-voice" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary>{remember ? 'Voice preferences and preview' : 'Voice playback'}</summary>
+      <summary>{summaryLabel ?? (remember ? 'Voice preferences and preview' : 'Voice playback')}</summary>
       <div className="voice-controls">
         {audioBlocked && (
           <p>

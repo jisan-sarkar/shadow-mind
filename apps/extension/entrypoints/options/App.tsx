@@ -326,8 +326,8 @@ export default function App() {
             <section aria-labelledby="answer-behavior-heading">
               <h2 id="answer-behavior-heading">AI behavior</h2>
               <p>
-                Preferences are saved automatically for future extension sessions and applied to the
-                active session when connected.
+                Set how Shadow Mind responds. Changes save automatically and apply to connected
+                sessions.
               </p>
               {!preferencesReady && !preferencesError && <p role="status">Loading preferences…</p>}
               <AnswerBehavior
@@ -337,23 +337,28 @@ export default function App() {
                 compact
               />
               {answerSettingsNotice && (
-                <p role={preferencesError ? 'alert' : 'status'}>{answerSettingsNotice}</p>
-              )}
-              <div className="settings-group" id="knowledge-heading">
-                <h3>Context & instructions</h3>
-                <p>
-                  Manage profiles, documents and global instructions in Web Companion. Select your
-                  session profile from the popup.
+                <p
+                  className="behavior-save-status"
+                  role={preferencesError ? 'alert' : 'status'}
+                  aria-live="polite"
+                >
+                  {answerSettingsNotice}
                 </p>
-                <CompanionLink page="context" label="Open Context in companion" />
+              )}
+              <div className="settings-group behavior-resource-group" id="knowledge-heading">
+                <div>
+                  <h3>Context & instructions</h3>
+                  <p>Use profiles, documents and instructions to tailor responses.</p>
+                </div>
+                <CompanionLink page="context" label="Manage context in Web Companion" />
               </div>
-              <div className="settings-group" id="voice">
+              <div className="settings-group behavior-voice-group" id="voice">
                 <h3>Voice playback</h3>
-                <p>Local voice preferences apply to playback in the extension popup.</p>
                 <AnswerVoice
                   text="This is how Shadow Mind answers sound with the selected voice and speed."
                   remember
                   initiallyOpen={location.hash === '#voice'}
+                  summaryLabel="Voice and speed"
                   audioBlocked={previewBlocked}
                 />
               </div>

@@ -765,8 +765,7 @@ try {
       answerPreferencesKey,
     );
     const saved = () => settings.getByText('Preferences saved.', { exact: true }).waitFor();
-    await settings.getByText('More response options', { exact: true }).click();
-    await settings.getByText('Advanced answer behavior', { exact: true }).click();
+    await settings.getByText('Advanced settings', { exact: true }).click();
     for (const [field, choice] of [
       ['Default answer mode', 'on-demand'],
       ['Response tone', 'technical'],
@@ -797,8 +796,7 @@ try {
       await saved();
     }
     await settings.reload();
-    await settings.getByText('More response options', { exact: true }).click();
-    await settings.getByText('Advanced answer behavior', { exact: true }).click();
+    await settings.getByText('Advanced settings', { exact: true }).click();
     await expect(settings.getByLabel('Programming language')).toHaveValue('TypeScript');
     await expect(settings.getByLabel('Answer language')).toHaveValue('Arabic');
     await expect(settings.getByLabel('Response tone')).toHaveValue('technical');
@@ -827,17 +825,17 @@ try {
     await settings.reload();
     console.log('Acceptance settings persisted advanced AI behavior changes across reload.');
   }
-  await settings.getByText('Voice preferences and preview', { exact: true }).click();
+  await settings.getByText('Voice and speed', { exact: true }).click();
   await settings.getByLabel('Playback speed').selectOption('1.25');
   await expect(settings.getByText('Voice preference saved.')).toBeVisible();
   await settings.getByLabel('Response length').selectOption('detailed');
   await expect(settings.getByText('Preferences saved.')).toBeVisible();
   await settings.reload();
   await expect(settings.getByLabel('Response length')).toHaveValue('detailed');
-  await settings.getByText('Voice preferences and preview', { exact: true }).click();
+  await settings.getByText('Voice and speed', { exact: true }).click();
   await expect(settings.getByLabel('Playback speed')).toHaveValue('1.25');
   await settings.getByLabel('Playback speed').selectOption('1');
-  await settings.getByText('Voice preferences and preview', { exact: true }).click();
+  await settings.getByText('Voice and speed', { exact: true }).click();
   await settings.getByLabel('Response length').selectOption('balanced');
   await expect(settings.getByText('Preferences saved.')).toBeVisible();
   for (const width of [320, 390, 768, 1440]) {
@@ -847,7 +845,7 @@ try {
   if (shots) await settings.screenshot({ path: resolve(shots, 'settings-ai-behavior.png') });
   await settings.setViewportSize(desktopViewport);
   const companionContextTab = context.waitForEvent('page');
-  await settings.getByRole('button', { name: 'Open Context in companion' }).click();
+  await settings.getByRole('button', { name: 'Manage context in Web Companion' }).click();
   const knowledge = await companionContextTab;
   await knowledge.getByRole('button', { name: 'Documents', exact: true }).click();
   await knowledge.getByLabel('Upload document').setInputFiles({
