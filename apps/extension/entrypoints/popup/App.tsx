@@ -65,6 +65,13 @@ function duration(milliseconds: number): string {
 export default function App() {
   useExtensionTheme();
   const [configurationNotice, setConfigurationNotice] = useState('');
+  const [providerConfiguration, setProviderConfiguration] = useState<
+    'checking' | 'configured' | 'missing' | 'unavailable' | 'disabled'
+  >('checking');
+  const [serverStatus, setServerStatus] = useState<'checking' | 'reachable' | 'unavailable'>(
+    'checking',
+  );
+  const [readinessRetry, setReadinessRetry] = useState(0);
   const [status, setStatus] = useState(initialStatus());
   const [loading, setLoading] = useState(true);
   const [feed, setFeed] = useState<SessionFeed>();
@@ -99,9 +106,13 @@ export default function App() {
   const shortcutsButton = useRef<HTMLButtonElement>(null);
   const permission = useRef<HTMLInputElement>(null);
   useEffect(() => {
-    let request: AbortController | undefined;
+    let capabilityRequest: AbortController | undefined;
+    let healthRequest: AbortController | undefined;
     const updates = new BroadcastChannel('shadow-mind-settings');
-    const show = (configuration: string) => {
+    const show = (
+      configuration: 'configured' | 'missing' | 'unavailable' | 'disabled',
+    ) => {
+      setProviderConfiguration(configuration);
       const notices: Record<string, string> = {
         missing: providerIssueMessage['missing-configuration'],
         unavailable: providerIssueMessage['configuration-unavailable'],
@@ -112,28 +123,40 @@ export default function App() {
     updates.onmessage = ({ data }) => {
       const result = aiCapabilitiesSchema.safeParse(data);
       if (result.success) {
-        request?.abort();
+        capabilityRequest?.abort();
         show(result.data.configuration);
       }
     };
     const refresh = () => {
-      request?.abort();
-      const controller = new AbortController();
-      request = controller;
-      void readAiCapabilities(controller.signal)
+      capabilityRequest?.abort();
+      healthRequest?.abort();
+      const capabilityController = new AbortController();
+      const healthController = new AbortController();
+      capabilityRequest = capabilityController;
+      healthRequest = healthController;
+      setProviderConfiguration('checking');
+      setServerStatus('checking');
+      void checkServerHealth(healthController.signal).then((reachable) => {
+        if (!healthController.signal.aborted)
+          setServerStatus(reachable ? 'reachable' : 'unavailable');
+      });
+      void readAiCapabilities(capabilityController.signal)
         .then(({ configuration }) => {
-          if (!controller.signal.aborted) show(configuration);
+          if (!capabilityController.signal.aborted) show(configuration);
         })
-        .catch(() => {});
+        .catch(() => {
+          if (!capabilityController.signal.aborted) show('unavailable');
+        });
     };
     refresh();
     window.addEventListener('focus', refresh);
     return () => {
-      request?.abort();
+      capabilityRequest?.abort();
+      healthRequest?.abort();
       updates.close();
       window.removeEventListener('focus', refresh);
     };
-  }, []);
+  }, [readinessRetry]);
   useEffect(() => {
     if (!shortcutsOpen) return;
     let active = true;
@@ -576,15 +599,33 @@ export default function App() {
     Boolean(displayedProviderIssue && needsProviderSettings(displayedProviderIssue));
   const cleanupUnconfirmed = status.outcome === 'cleanup-unconfirmed';
   const connectionFailed = Boolean(error || status.outcome === 'failed');
-  let idleKind: 'failed' | 'ended' | 'expired' | 'setup' | 'ready' = 'ready';
+  let idleKind:
+    | 'failed'
+    | 'ended'
+    | 'expired'
+    | 'server-unavailable'
+    | 'configuration-unavailable'
+    | 'checking'
+    | 'setup'
+    | 'ready' = 'checking';
   if (connectionFailed) idleKind = 'failed';
   else if (status.outcome === 'ended' || cleanupUnconfirmed) idleKind = 'ended';
   else if (status.outcome === 'expired') idleKind = 'expired';
+  else if (serverStatus === 'unavailable') idleKind = 'server-unavailable';
+  else if (providerConfiguration === 'unavailable' && serverStatus === 'reachable')
+    idleKind = 'configuration-unavailable';
+  else if (serverStatus === 'checking' || providerConfiguration === 'checking')
+    idleKind = 'checking';
   else if (setupRequired) idleKind = 'setup';
+  else if (serverStatus === 'reachable' && providerConfiguration === 'configured')
+    idleKind = 'ready';
   const idleTitle = {
     failed: 'Connection failed',
     ended: 'Session ended',
     expired: 'Session expired',
+    'server-unavailable': 'Server unavailable',
+    'configuration-unavailable': 'AI configuration unavailable',
+    checking: 'Checking availability…',
     setup: 'Setup required',
     ready: 'Ready to assist',
   }[idleKind];
@@ -824,14 +865,42 @@ export default function App() {
           <h2>{idleTitle}</h2>
           <p
             className="lifecycle-description"
-            role={connectionFailed || cleanupUnconfirmed ? 'alert' : 'status'}
+            role={
+              connectionFailed || cleanupUnconfirmed || idleKind === 'server-unavailable'
+                ? 'alert'
+                : 'status'
+            }
           >
             {idleNotice ||
-              (setupRequired
-                ? 'Configure your AI provider to use AI assistance.'
-                : 'Start a new AI session.')}
+              (idleKind === 'checking'
+                ? 'Checking the backend and AI configuration.'
+                : idleKind === 'server-unavailable'
+                  ? 'Could not reach the Shadow Mind server. Check that it is running, then retry.'
+                  : idleKind === 'configuration-unavailable'
+                    ? 'The server is reachable, but AI configuration could not be checked.'
+                    : setupRequired
+                      ? 'Configure your AI provider to use AI assistance.'
+                      : 'Start a new AI session.')}
           </p>
-          {setupRequired && (
+          {serverStatus === 'reachable' && (
+            <p className="server-readiness" role="status">
+              Server reachable
+            </p>
+          )}
+          {serverStatus === 'unavailable' && (
+            <button
+              className="quiet"
+              type="button"
+              onClick={() => {
+                setError('');
+                setProviderIssue(undefined);
+                setReadinessRetry((retry) => retry + 1);
+              }}
+            >
+              Retry connection
+            </button>
+          )}
+          {setupRequired && serverStatus !== 'unavailable' && (
             <button className="primary" type="button" onClick={openSettings}>
               Open Settings
             </button>
@@ -850,7 +919,7 @@ export default function App() {
           ) : null}
           <button
             className={setupRequired ? undefined : 'primary'}
-            disabled={busy}
+            disabled={busy || serverStatus !== 'reachable'}
             onClick={() => {
               if (!library) return act('connect');
               void run({
@@ -870,7 +939,7 @@ export default function App() {
             <p className="lifecycle-description">{configurationNotice}</p>
           )}
           <div className="popup-footer">
-            <small>No active capture</small>
+            <small>No active session</small>
             {openCompanion}
             {historyButton}
           </div>

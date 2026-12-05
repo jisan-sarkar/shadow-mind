@@ -538,6 +538,10 @@ try {
   }
 
   await expect.poll(popupText).toContain('Ready to assist');
+  await expect.poll(popupText).toContain('Server reachable');
+  await expect.poll(popupText).toContain('No active session');
+  await expect(popup.getByRole('button', { name: 'Create Session' })).toBeEnabled();
+  await expect(popup.locator('.lifecycle-symbol')).toHaveAttribute('aria-hidden', 'true');
   await expectPopupFits();
   await toolbarShot('disconnected');
   if (shots) {

@@ -18,6 +18,30 @@ export const LIVE_VIEWER_URL =
   !supervisedOrigin && (configuredOrigin || SERVER_URL.endsWith(':8080'))
     ? `${SERVER_URL}/live`
     : 'http://127.0.0.1:5173/live';
+
+export async function checkServerHealth(signal?: AbortSignal): Promise<boolean> {
+  const timeout = AbortSignal.timeout(5000);
+  try {
+    const response = await fetch(new URL(API_PATHS.health, SERVER_URL), {
+      method: 'GET',
+      credentials: 'omit',
+      cache: 'no-store',
+      redirect: 'error',
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+    });
+    if (!response.ok) return false;
+    const result: unknown = await response.json();
+    return (
+      result !== null &&
+      typeof result === 'object' &&
+      'status' in result &&
+      result.status === 'ok'
+    );
+  } catch {
+    return false;
+  }
+}
+
 const socketUrl = new URL(API_PATHS.websocket, SERVER_URL);
 socketUrl.protocol = socketUrl.protocol === 'https:' ? 'wss:' : 'ws:';
 export const SOCKET_URL = socketUrl.toString();

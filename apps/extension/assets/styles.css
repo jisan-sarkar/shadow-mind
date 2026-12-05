@@ -585,6 +585,25 @@ button kbd {
   }
 }
 
+/* Idle readiness is reported separately from provider configuration. */
+.server-readiness {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: -8px;
+  color: var(--success);
+  font-size: 12px;
+}
+.server-readiness::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: currentColor;
+}
+
 /* Session lifecycle screens share a compact, stable layout. */
 .lifecycle-view {
   padding-block: var(--space-3);
