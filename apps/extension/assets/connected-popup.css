@@ -198,7 +198,7 @@
 .b04-profile span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .b04-popup:has(.analysis-consent, .attachment-tray) .live-popup { min-height: max-content; }
 .b04-popup:has(.analysis-consent, .attachment-tray) .conversation-feed { min-height: 150px; }
-@media (max-width: 414px) {
+@media (max-width: 460px) {
   .b04-popup .live-popup { padding: 8px; gap: 6px; }
   .b04-popup .capture-grid { gap: 4px; grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(48px, .8fr); }
   .b04-popup .capture-grid > button,
@@ -261,7 +261,7 @@
 .b04-manual-row .master-control { min-height: 32px; font-size: 12px; padding: 4px 8px; display: flex; align-items: center; gap: 4px; }
 .b04-activity-meter { height: 20px; min-height: 20px; display: flex; justify-content: space-between; align-items: center; padding: 0; gap: 3px; overflow: hidden; }
 .b04-activity-meter i { max-height: 20px; width: 3px; flex: none; background: var(--accent); }
-@media (max-width: 414px) {
+@media (max-width: 460px) {
   .b04-popup .b04-header { padding: 8px; gap: 4px; }
   .b04-header .pre-brand { gap: 5px; }
   .b04-header .pre-brand-mark { width: 23px; height: 23px; }
@@ -293,4 +293,40 @@
 }
 .b04-popup .b04-mode-line .b04-view-button:hover:not(:disabled) {
   background: var(--soft);
+}
+
+/* V6.17's later shared SVG rules supersede the original Batch 04 sizes. */
+.b04-popup .capture-grid button svg,
+.b04-popup .b04-manual-row .master-control > svg {
+  width: 18px;
+  height: 18px;
+}
+.b04-popup .b04-manual-row small.good {
+  color: var(--muted);
+}
+.b04-popup .b04-manual-row .master-control {
+  line-height: 1.5;
+}
+.b04-popup .b04-activity-meter i {
+  border-radius: 3px;
+}
+.b04-popup .b04-view-button {
+  line-height: 1.5;
+}
+.b04-popup .b04-popover button {
+  font-size: 14px;
+  line-height: 1.5;
+}
+.b04-popup .b04-more button {
+  font-size: 13px;
+}
+@media (max-width: 460px) {
+  .b04-popup .capture-grid .b04-caption svg {
+    width: 13px;
+    height: 13px;
+  }
+  .b04-popup .b04-view-button svg {
+    width: 13px;
+    height: 13px;
+  }
 }
