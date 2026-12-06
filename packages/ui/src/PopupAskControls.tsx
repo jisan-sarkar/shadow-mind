@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
 const paths = {
@@ -65,9 +65,41 @@ export function PopupAskMenu({
   useEffect(() => {
     if (disabled) setOpen(false);
   }, [disabled]);
+  useLayoutEffect(() => {
+    if (!open || !trigger.current || !panel.current) return;
+    const menu = panel.current;
+    const button = trigger.current;
+    // Use viewport coordinates rather than clipping the menu in the scrollable feed/composer.
+    function place() {
+      if (!button.isConnected || !menu.isConnected) return;
+      const rect = button.getBoundingClientRect();
+      const viewport = document.documentElement;
+      const width = Math.min(210, Math.max(80, viewport.clientWidth - 16));
+      const above = rect.top - 12;
+      const below = viewport.clientHeight - rect.bottom - 12;
+      if (rect.bottom < 0 || rect.top > viewport.clientHeight) { setOpen(false); return; }
+      const naturalHeight = menu.scrollHeight + 2;
+      const up = kind === 'input' ? above >= Math.min(naturalHeight, 120) || above > below : below < naturalHeight && above > below;
+      const left = Math.max(8, Math.min(viewport.clientWidth - width - 8, kind === 'input' ? rect.left : rect.right - width));
+      const maxHeight = Math.max(40, up ? above : below);
+      Object.assign(menu.style, {
+        position: 'fixed', left: left + 'px', right: 'auto', width: width + 'px',
+        top: up ? 'auto' : rect.bottom + 5 + 'px', bottom: up ? viewport.clientHeight - rect.top + 5 + 'px' : 'auto',
+        maxHeight: maxHeight + 'px', overflowY: 'auto',
+      });
+    }
+    place();
+    window.addEventListener('resize', place);
+    document.addEventListener('scroll', place, true);
+    return () => {
+      window.removeEventListener('resize', place);
+      document.removeEventListener('scroll', place, true);
+      menu.removeAttribute('style');
+    };
+  }, [open, kind]);
   useEffect(() => {
     if (!open) return;
-    panel.current?.querySelector<HTMLElement>('button:not(:disabled), summary')?.focus();
+    panel.current?.querySelector<HTMLElement>('button:not(:disabled), summary')?.focus({ preventScroll: true });
     function outside(event: Event) {
       if (event.target instanceof Node && !anchor.current?.contains(event.target)) setOpen(false);
     }
@@ -76,6 +108,7 @@ export function PopupAskMenu({
         event.preventDefault();
         setOpen(false);
         trigger.current?.focus({ preventScroll: true });
+        event.stopPropagation();
       } else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
         const items = Array.from(
           panel.current?.querySelectorAll<HTMLElement>(':scope > button:not(:disabled), :scope > details > summary') ?? [],
