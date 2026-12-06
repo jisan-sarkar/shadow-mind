@@ -10,6 +10,7 @@ import '@shadow-mind/ui/ask.css';
 import '../../assets/ai-v617.css';
 import '../../assets/behavior-v617.css';
 import '../../assets/preferences-v617.css';
+import '../../assets/support-v617.css';
 import { CaptureSettings, useCaptureQuality } from '../../components/CaptureSettings';
 import { ShortcutSettings } from '../../components/ShortcutSettings';
 import { openHistory } from '../../lib/history';
@@ -479,41 +480,45 @@ export default function App() {
             </section>
           )}
           {category === 'data' && (
-            <section aria-labelledby="history-heading">
-              <h2 id="history-heading">Data and privacy</h2>
-              <p>Control retained information through your authorized Web Companion account.</p>
-              <div className="settings-group">
-                <h3>Retention and deletion</h3>
-                <p>
-                  Review session and usage retention, stored transcripts and screenshots, and
-                  available deletion controls. The companion shows your actual saved policies.
-                </p>
-                <CompanionLink page="data" label="Manage data and privacy" />
-              </div>
-              <div className="settings-group">
-                <h3>Session history and exports</h3>
-                <p>Review, export or delete retained sessions without starting capture.</p>
-                <CompanionLink page="history" label="Open session history" />
-              </div>
-              <div className="settings-group">
-                <h3>Context documents</h3>
-                <p>Review or remove documents and profiles used as AI context.</p>
-                <CompanionLink page="context" label="Manage context documents" />
-              </div>
-              <div className="settings-group">
-                <h3>Provider processing</h3>
-                <p>
-                  Authorized inputs and relevant context may be sent to your configured AI provider.
-                  Review its retention policy before sharing sensitive information.
-                </p>
-                <a
-                  href="https://github.com/jisan-sarkar/shadow-mind/blob/dev/docs/privacy.md"
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  Privacy documentation
-                </a>
-              </div>
+            <section className="b12-support" aria-labelledby="history-heading">
+              <header className="b12-heading">
+                <span className="b12-mark"><SettingsNavIcon section="data" /></span>
+                <div><h2 id="history-heading">Privacy</h2><p>Understand and manage your information.</p></div>
+              </header>
+              <section className="b12-panel" aria-labelledby="b12-your-data">
+                <div><h3 id="b12-your-data">Your data</h3><p className="b12-hint">Manage retained information through your authorized Web Companion account.</p></div>
+                <div className="b12-list">
+                  {([
+                    ['Retention and deletion', 'Review retention policies and deletion controls.', 'data', 'Manage data and privacy'],
+                    ['Session history and exports', 'Review, export or delete retained sessions without starting capture.', 'history', 'Open session history'],
+                    ['Context documents', 'Manage documents and reusable profiles.', 'context', 'Manage context documents'],
+                  ] as const).map(([title, description, page, label]) => (
+                    <div className="b12-row" key={page}>
+                      <div className="b12-row-copy"><strong>{title}</strong><small>{description}</small></div>
+                      <CompanionLink page={page} label={label} />
+                    </div>
+                  ))}
+                </div>
+              </section>
+              <section className="b12-panel" aria-labelledby="b12-processing">
+                <h3 id="b12-processing">Privacy and processing</h3>
+                <div className="b12-facts">
+                  {[
+                    ['Authorized capture', 'Media collection requires explicit authorization and appropriate participant consent.'],
+                    ['Shared sessions', 'Share invitation links and QR codes only with intended participants.'],
+                    ['AI provider processing', 'Authorized inputs and relevant context may be sent to your configured provider.'],
+                    ['Local preferences', 'Appearance, screenshot quality, answer behavior and voice playback preferences stay in your browser profile.'],
+                    ['Provider credentials', 'Managed API credentials are encrypted in the backend store.'],
+                  ].map(([title, description]) => (
+                    <div className="b12-row" key={title}>
+                      <span className="b12-fact-icon" aria-hidden="true">ⓘ</span>
+                      <div className="b12-row-copy"><strong>{title}</strong><small>{description}</small></div>
+                    </div>
+                  ))}
+                </div>
+                <a className="b12-link" href="https://github.com/jisan-sarkar/shadow-mind/blob/dev/docs/privacy.md" target="_blank" rel="noreferrer noopener">Read privacy documentation</a>
+              </section>
+              <p className="b12-note"><span aria-hidden="true">ⓘ</span> Review your AI provider’s data policies before sharing sensitive information. Ending a session cannot recall information already sent to a provider.</p>
             </section>
           )}
           {category === 'shortcuts' && <ShortcutSettings />}
