@@ -747,6 +747,7 @@ try {
   const groqCard = providerGroup.getByRole('button', { name: /GroqCloud/ });
   await expect(groqCard).toHaveAttribute('aria-pressed', 'true');
   await expect(providerGroup).toBeFocused();
+  await expect(settings.getByText('Based on saved provider configuration.', { exact: true })).toBeVisible();
   await pageShot(settings, 'settings-ai-configuration-unlocked');
   const openAiCard = providerGroup.getByRole('button', { name: /OpenAI/ });
   await openAiCard.click();
@@ -1922,6 +1923,15 @@ try {
     await beforeRestart
       .getByLabel('GroqCloud API key', { exact: true })
       .fill('synthetic-native-key');
+    const keyField = beforeRestart.getByLabel('GroqCloud API key', { exact: true });
+    await expect(keyField).toHaveAttribute('type', 'password');
+    await beforeRestart.getByRole('button', { name: 'Show GroqCloud API key' }).click();
+    await expect(keyField).toHaveAttribute('type', 'text');
+    await beforeRestart.getByRole('button', { name: 'Hide GroqCloud API key' }).click();
+    await expect(keyField).toHaveAttribute('type', 'password');
+    await beforeRestart.getByLabel('AI model ID').fill('invalid model');
+    await expect(beforeRestart.getByRole('button', { name: 'Save Configuration' })).toBeDisabled();
+    await expect(beforeRestart.getByText('Enter a supported model ID without spaces.', { exact: true })).toBeVisible();
     await beforeRestart.getByLabel('AI model ID').fill('fixture-model');
     await beforeRestart.getByRole('button', { name: 'Test Connection' }).click();
     await expect(
@@ -1965,7 +1975,7 @@ try {
     await expect(afterRestart.getByText('Key saved securely on the backend')).toBeVisible();
     await expect(afterRestart.getByLabel('AI model ID')).toHaveValue('fixture-model');
     await expect(afterRestart.getByLabel('GroqCloud API key', { exact: true })).toHaveValue('');
-    await afterRestart.getByText('Advanced options', { exact: true }).click();
+    await afterRestart.getByText('Configuration management', { exact: true }).click();
     afterRestart.once('dialog', (dialog) => void dialog.accept());
     await afterRestart
       .getByRole('button', { name: 'Remove all saved credentials', exact: true })
