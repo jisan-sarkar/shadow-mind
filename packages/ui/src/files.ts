@@ -1,4 +1,4 @@
-import { maxAttachmentBytes, maxDocumentBytes } from '@shadow-mind/shared';
+import { LIMITS, maxAttachmentBytes, maxDocumentBytes } from '@shadow-mind/shared';
 import type { AskDocument, VisualFrame } from '@shadow-mind/shared';
 import { toBase64 } from './voice';
 
@@ -16,10 +16,17 @@ export function validateFile(file: File) {
   if (!file.size || file.size > (image ? 8 * 1024 * 1024 : maxDocumentBytes))
     throw new Error(image ? 'Choose an image under 8 MiB.' : 'Choose a document under 96 KiB.');
   if (file.name.length > 120) throw new Error('Choose a file with a shorter name.');
+  if (/[\p{C}/\\]/u.test(file.name))
+    throw new Error('Choose a file with a valid filename.');
 }
 
 export async function encodeDocument(file: File): Promise<AskDocument> {
-  return { name: file.name, data: toBase64(new Uint8Array(await file.arrayBuffer())) };
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  try {
+    return { name: file.name, data: toBase64(bytes) };
+  } finally {
+    bytes.fill(0);
+  }
 }
 
 export async function encodeImage(file: File): Promise<VisualFrame> {
@@ -29,7 +36,11 @@ export async function encodeImage(file: File): Promise<VisualFrame> {
   if (!jpeg && !png) throw new Error('The image is not a valid JPEG or PNG.');
   const image = await createImageBitmap(file);
   try {
-    const scale = Math.min(1, 1280 / image.width, 720 / image.height);
+    const scale = Math.min(
+      1,
+      LIMITS.maxFrameWidth / image.width,
+      LIMITS.maxFrameHeight / image.height,
+    );
     const canvas = document.createElement('canvas');
     canvas.width = Math.max(1, Math.floor(image.width * scale));
     canvas.height = Math.max(1, Math.floor(image.height * scale));

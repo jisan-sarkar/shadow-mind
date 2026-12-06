@@ -76,6 +76,15 @@ describe('temporary Ask AI document extraction', () => {
     });
   });
 
+  it('does not extract text after cancellation', async () => {
+    await expect(
+      extractDocument(
+        { name: 'note.txt', data: Buffer.from('Synthetic note').toString('base64') },
+        AbortSignal.abort(),
+      ),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+  });
+
   it('extracts PDF and DOCX text without rendering either file', async () => {
     await expect(read('notes.pdf', pdf())).resolves.toMatchObject({
       text: expect.stringContaining('Synthetic PDF paragraph'),

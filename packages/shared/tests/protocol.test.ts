@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import {
   LIMITS,
   PROTOCOL_VERSION,
+  askActionSchema,
+  maxVoiceBytes,
   audioChunkSchema,
   clientEventSchema,
   createPairingRequestSchema,
@@ -38,6 +40,18 @@ const snapshot = {
   transcripts: [],
   answers: [],
 };
+
+describe('Ask upload boundaries', () => {
+  it('enforces the decoded voice byte ceiling including base64 padding', () => {
+    const voice = (bytes: number) => ({
+      type: 'voice',
+      authorizedUse: true,
+      pcm: Buffer.alloc(bytes).toString('base64'),
+    });
+    expect(askActionSchema.safeParse(voice(maxVoiceBytes)).success).toBe(true);
+    expect(askActionSchema.safeParse(voice(maxVoiceBytes + 2)).success).toBe(false);
+  });
+});
 
 describe('REST contracts', () => {
   it('shares the liveness response without implying provider readiness', () => {

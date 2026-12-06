@@ -1493,31 +1493,33 @@ export class SessionManager {
           this.#state.controls?.view !== 'overlay'))
     )
       throw new Error('The session changed. Review your draft and try again.');
-    try {
-      const reply = await this.#client.request({ type: 'ask.action', action: parsed.data });
-      if (reply.type === 'ask.transcript') return { transcript: reply.text };
-      if (reply.type === 'ack' && reply.analysisId) {
-        if (action.type === 'submit' && this.#state.session === session) {
-          this.#attachmentResult = {
-            cardId: reply.analysisId,
-            ids,
-            selection,
-            draft: submittedDraft,
-            overlay: Boolean(meeting),
-          };
-          this.#settleAttachments();
-        }
-        return { analysisId: reply.analysisId };
+    const reply = await this.#client
+      .request({ type: 'ask.action', action: parsed.data })
+      .catch((error: unknown) => {
+        if (error instanceof RealtimeRequestError && error.providerIssue) throw error;
+        throw new Error(
+          error instanceof Error && error.message === 'Message too large'
+            ? askFailure('PAYLOAD_TOO_LARGE')
+            : askFailure(error instanceof Error ? error.message : ''),
+        );
+      });
+    if (this.#state.session !== session || this.#state.phase !== 'ready')
+      throw new Error('The session changed. Review your draft and try again.');
+    if (reply.type === 'ask.transcript') return { transcript: reply.text };
+    if (reply.type === 'ack' && reply.analysisId) {
+      if (action.type === 'submit') {
+        this.#attachmentResult = {
+          cardId: reply.analysisId,
+          ids,
+          selection,
+          draft: submittedDraft,
+          overlay: Boolean(meeting),
+        };
+        this.#settleAttachments();
       }
-      return {};
-    } catch (error) {
-      if (error instanceof RealtimeRequestError && error.providerIssue) throw error;
-      throw new Error(
-        error instanceof Error && error.message === 'Message too large'
-          ? askFailure('PAYLOAD_TOO_LARGE')
-          : askFailure(error instanceof Error ? error.message : ''),
-      );
+      return { analysisId: reply.analysisId };
     }
+    return {};
   }
 
   async askShortcut(operation: 'generate' | 'stop' | 'regenerate') {
@@ -1633,6 +1635,8 @@ export class SessionManager {
             return image;
           }),
         );
+        if (ids.some((id) => !this.#queue.items.some((item) => item.id === id)))
+          throw new Error('An attachment expired. Review and submit again.');
         const cardId = await this.#analyze(
           {
             kind: 'screenshots',

@@ -101,6 +101,28 @@ describe('capture session status', () => {
     }
   });
 
+  it('rejects a voice transcription returned after the session was replaced', async () => {
+    const manager = new SessionManager(false, vi.fn());
+    try {
+      const original = (await manager.execute({ type: 'create' })).session!;
+      const delayed = Promise.withResolvers<{ type: string; text: string }>();
+      transport.request.mockReturnValueOnce(delayed.promise);
+      const recording = manager.ask(
+        { type: 'voice', pcm: 'AAA=', authorizedUse: true },
+        undefined,
+        original,
+      );
+      const rejected = expect(recording).rejects.toThrow('The session changed');
+      await manager.execute({ type: 'end' });
+      const replacement = await manager.execute({ type: 'create' });
+      delayed.resolve({ type: 'ask.transcript', text: 'Old session question' });
+      await rejected;
+      expect(manager.status).toMatchObject({ phase: 'ready', session: replacement.session });
+    } finally {
+      manager.dispose();
+    }
+  });
+
   it('ignores an old pause failure after a replacement session is ready', async () => {
     const manager = new SessionManager(false, vi.fn());
     try {
