@@ -875,6 +875,37 @@ try {
     await settings.setViewportSize(desktopViewport);
     await settings.screenshot({ path: resolve(shots, 'settings-capture.png') });
   }
+  // A corrupted stored value must not be presented as a saved default.
+  const qualityStorageKey = 'shadow-mind.screenshot-quality';
+  const captureStored = await settings.evaluate(
+    ([qualityKey, answerKey]) => chrome.storage.local.get([qualityKey, answerKey]),
+    [qualityStorageKey, answerPreferencesKey] as const,
+  );
+  try {
+    await settings.evaluate(
+      ([qualityKey, answerKey]) => chrome.storage.local.set({
+        [qualityKey]: 'invalid-fixture-quality',
+        [answerKey]: 'invalid-fixture-preferences',
+      }),
+      [qualityStorageKey, answerPreferencesKey] as const,
+    );
+    await settings.reload();
+    await expect(captureFeedback).toHaveAttribute('data-state', 'error');
+    await expect(captureFeedback).toContainText('Could not load screenshot quality.');
+    await expect(captureFeedback).toContainText('Could not load preferences.');
+    await expect(screenshotQuality.locator('input:checked')).toHaveCount(0);
+    await expect(highQuality).toBeDisabled();
+    await expect(settings.getByLabel('Sampling interval')).toBeDisabled();
+    await settings.evaluate((stored) => chrome.storage.local.set(stored), captureStored);
+    await settings.getByRole('button', { name: 'Retry quality' }).click();
+    await expect(highQuality).toBeChecked();
+    await settings.getByRole('button', { name: 'Retry preferences' }).click();
+    await expect(settings.getByLabel('Sampling interval')).toHaveValue('1800');
+    await expect(captureFeedback).toHaveAttribute('data-state', 'idle');
+    await expect.poll(indicators).toEqual(stopped);
+  } finally {
+    await settings.evaluate((stored) => chrome.storage.local.set(stored), captureStored);
+  }
   await settingsNav.getByRole('link', { name: 'Appearance' }).click();
   await expect(settings.locator('html')).toHaveAttribute('data-theme', 'dark');
   await settings.setViewportSize({ width: 320, height: 740 });
@@ -894,8 +925,9 @@ try {
     );
     const saved = () => settings.getByText('Preferences saved.', { exact: true }).waitFor();
     await settings.getByText('Advanced settings', { exact: true }).click();
+    await settings.getByRole('radiogroup', { name: 'Answer mode' }).getByRole('radio', { name: 'On-demand' }).check();
+    await saved();
     for (const [field, choice] of [
-      ['Answer mode', 'on-demand'],
       ['Response tone', 'technical'],
       ['Transcription language', 'es'],
       ['Question sensitivity', 'responsive'],
