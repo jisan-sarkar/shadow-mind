@@ -22,8 +22,17 @@ export async function readSelection(tabId: number, documentId: string, url: stri
       if (location.href !== expectedUrl) return '';
       // Exclude editable fields, including password controls.
       const selection = window.getSelection();
-      if (selection?.anchorNode?.parentElement?.closest('input,textarea,[contenteditable]'))
-        return '';
+      if (!selection || selection.isCollapsed) return '';
+      const editable = 'input,textarea,[contenteditable]';
+      const endpoints = [selection.anchorNode, selection.focusNode];
+      if (endpoints.some((node) => (node instanceof Element ? node : node?.parentElement)?.closest(editable))) return '';
+      // Reject ranges crossing an editable subtree, not merely selections starting in one.
+      for (let index = 0; index < selection.rangeCount; index++) {
+        const range = selection.getRangeAt(index);
+        const common = range.commonAncestorContainer;
+        const parent = common instanceof Element ? common : common.parentElement;
+        if (parent && (parent.closest(editable) || [...parent.querySelectorAll(editable)].some((element) => range.intersectsNode(element)))) return '';
+      }
       const text = selection?.toString() ?? '';
       return text.slice(0, Number(maxChars) + 1);
     },
