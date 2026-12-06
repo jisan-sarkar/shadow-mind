@@ -12,7 +12,12 @@ import {
   readAppearance,
 } from '@shadow-mind/shared';
 import type { VisualFrame } from '@shadow-mind/shared';
-import { allowedOverlayTab, allowedTab, approvedSelectionPatterns, meetingPlatform } from '../capture/tab-capture';
+import {
+  allowedOverlayTab,
+  allowedTab,
+  approvedSelectionPatterns,
+  meetingPlatform,
+} from '../capture/tab-capture';
 import { meetingOverlayMask, renderMeetingOverlay } from '../capture/meeting-overlay';
 import { LIVE_VIEWER_URL } from '../lib/api';
 import { sessionInvitationUrl } from '../lib/session-invitation';
@@ -166,7 +171,7 @@ export default defineBackground(() => {
       throw new UnsupportedTab(
         overlayOnly
           ? 'Browser-restricted page. Open a regular webpage or use Web Companion.'
-          : 'Capture unavailable on this page. Use an approved meeting or practice webpage.',
+          : 'Unsupported webpage. Switch to an eligible, approved webpage.',
       );
     return { id: tab.id, url: tab.url, windowId: tab.windowId };
   }
@@ -255,7 +260,9 @@ export default defineBackground(() => {
         meeting = await identifyDocument(id, url);
       } catch (error) {
         if (!overlayOnly) throw error;
-        return failure('Browser-restricted page or tab access unavailable. Open a regular webpage or use Web Companion.');
+        return failure(
+          'Browser-restricted page or tab access unavailable. Open a regular webpage or use Web Companion.',
+        );
       }
       const current = await workerCommand({ type: 'status' });
       return current.ok
@@ -989,7 +996,9 @@ export default defineBackground(() => {
             (control.data.type === 'audio' || control.data.type === 'vision') &&
             control.data.enabled))
       ) {
-        respond('Capture is unavailable on this webpage. Ask AI manually or open an approved capture page.');
+        respond(
+          'Capture is unavailable on this webpage. Ask AI manually or open an approved capture page.',
+        );
         return false;
       }
       if (ask.success) {
@@ -1141,7 +1150,9 @@ export default defineBackground(() => {
       Number.isInteger(message.tabId) &&
       typeof message.url === 'string' &&
       typeof message.documentId === 'string' &&
-      (message.target === 'confirm-overlay' ? allowedOverlayTab(message.url) : allowedTab(message.url))
+      (message.target === 'confirm-overlay'
+        ? allowedOverlayTab(message.url)
+        : allowedTab(message.url))
     ) {
       void chrome.tabs
         .get(message.tabId)

@@ -58,11 +58,8 @@ export function allowedOverlayTab(url: string | undefined): boolean {
   if (!url) return false;
   try {
     const parsed = new URL(url);
-    if (
-      parsed.username ||
-      parsed.password ||
-      !['http:', 'https:'].includes(parsed.protocol)
-    ) return false;
+    if (parsed.username || parsed.password || !['http:', 'https:'].includes(parsed.protocol))
+      return false;
     return (
       parsed.hostname !== 'chromewebstore.google.com' &&
       !(parsed.hostname === 'chrome.google.com' && /^\/webstore(?:\/|$)/.test(parsed.pathname))

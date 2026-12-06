@@ -753,7 +753,9 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
         ) ||
         !(textarea.value.trim() || material.askAttachments?.length || material.askSelection);
       selected.disabled =
-        material.captureAvailable === false || Boolean(material.controls?.paused || busy) || !authorized.checked;
+        material.captureAvailable === false ||
+        Boolean(material.controls?.paused || busy) ||
+        !authorized.checked;
       attach.disabled = selected.disabled || (material.askAttachments?.length ?? 0) >= 3;
       for (const control of attachments.querySelectorAll<HTMLButtonElement>('[data-remove]'))
         control.disabled = Boolean(material.controls?.paused || busy);

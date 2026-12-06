@@ -38,7 +38,8 @@ describe('authorized media utilities', () => {
       'https://chrome.google.com/webstore/detail/example',
       'file:///tmp/example.html',
       'https://user:secret@example.org/',
-    ]) expect(allowedOverlayTab(url)).toBe(false);
+    ])
+      expect(allowedOverlayTab(url)).toBe(false);
     expect(allowedOverlayTab(undefined)).toBe(false);
   });
   it('restricts capture to the exact Google Meet origin', () => {

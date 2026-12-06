@@ -112,6 +112,40 @@ it('connects before joining a meeting without requesting any tab access', async 
   await expect(send({ type: 'inspect-meeting' })).resolves.toMatchObject({ ok: false });
 });
 
+it('mounts the overlay on a regular webpage without granting capture', async () => {
+  const url = 'https://example.test/';
+  const { send, getMediaStreamId, captureVisibleTab } = await setup(url);
+  const document = { ...meeting, url };
+  await expect(send({ type: 'inspect-overlay' })).resolves.toMatchObject({
+    ok: true,
+    meeting: document,
+    captionsAvailable: false,
+  });
+  await expect(send({ type: 'enable-overlay', meeting: document })).resolves.toMatchObject({
+    ok: true,
+  });
+  expect(messaging.workerCommand).toHaveBeenCalledWith({
+    type: 'overlay-ready',
+    meeting: document,
+    select: true,
+  });
+  await expect(send({ type: 'inspect-meeting' })).resolves.toMatchObject({ ok: false });
+  await expect(
+    send({ type: 'begin', source: 'tab_audio', authorized: true, meeting: document }),
+  ).resolves.toMatchObject({ ok: false });
+  expect(getMediaStreamId).not.toHaveBeenCalled();
+  expect(captureVisibleTab).not.toHaveBeenCalled();
+});
+
+it('reports restricted browser pages before attempting overlay injection', async () => {
+  const { send, executeScript } = await setup('chrome://extensions');
+  await expect(send({ type: 'inspect-overlay' })).resolves.toMatchObject({
+    ok: false,
+    message: expect.stringContaining('Browser-restricted page'),
+  });
+  expect(executeScript).not.toHaveBeenCalled();
+});
+
 it('restores session status in a top-level extension popup tab', async () => {
   const { send } = await setup();
   await expect(send({ type: 'status' }, 'standalone-popup', true)).resolves.toMatchObject({

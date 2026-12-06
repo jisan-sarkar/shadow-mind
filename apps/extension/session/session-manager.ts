@@ -924,8 +924,9 @@ export class SessionManager {
         if (!current() || this.#overlay !== meeting || reply.type !== 'live.snapshot')
           throw new Error('Overlay closed');
         // Keep media verification independent of the overlay document.
-        if (await this.confirmMeeting?.(meeting)) this.#liveMeeting = meeting;
+        const captureDocument = await this.confirmMeeting?.(meeting).catch(() => false);
         if (!current() || this.#overlay !== meeting) throw new Error('Overlay closed');
+        if (captureDocument) this.#liveMeeting = meeting;
         this.#storeFeed(reply.live);
         this.#patch({ overlayReady: true, viewerMode: 'live' });
       }
