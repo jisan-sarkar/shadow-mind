@@ -1561,3 +1561,228 @@ button kbd {
   min-height: 42px;
   white-space: normal;
 }
+
+/* Batch 06 session options; use the frozen reference's grouping and geometry. */
+.popup .b06-options {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  min-width: 0;
+}
+.popup .b06-options h2 {
+  margin: 0 0 4px;
+  font-size: 20px;
+}
+.popup .b06-options .back-button {
+  justify-self: start;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 0;
+  color: var(--muted);
+}
+.b06-section {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.b06-section h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+.b06-section h3 svg {
+  color: var(--muted);
+}
+.b06-profile-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.b06-group {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel);
+  min-width: 0;
+}
+.b06-group > .b06-disclosure + .b06-disclosure {
+  border-top: 1px solid var(--border);
+}
+.b06-disclosure {
+  min-width: 0;
+}
+.b06-disclosure summary {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  cursor: pointer;
+  list-style: none;
+  padding: 8px 12px;
+  min-height: 48px;
+}
+.b06-disclosure summary::-webkit-details-marker {
+  display: none;
+}
+.b06-disclosure summary > svg {
+  flex: none;
+  color: var(--muted);
+}
+.b06-disclosure summary > svg:last-child {
+  margin-left: auto;
+}
+.b06-disclosure[open] summary > svg:last-child {
+  transform: rotate(180deg);
+}
+.b06-disclosure summary > span {
+  display: grid;
+  gap: 3px;
+  flex: 1;
+  min-width: 0;
+}
+.b06-disclosure summary strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+.b06-disclosure small,
+.b06-count small {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+.b06-detail-body {
+  display: grid;
+  gap: 10px;
+  padding: 0 12px 12px;
+  min-width: 0;
+}
+.popup .b06-detail-body textarea {
+  width: 100%;
+  min-height: 84px;
+  resize: vertical;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.b06-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.popup .b06-actions button {
+  min-height: 36px;
+  font-size: 12px;
+  white-space: normal;
+}
+.b06-count {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.b06-bordered {
+  border-top: 1px solid var(--border);
+  padding-top: 4px;
+}
+.b06-bordered > .b06-disclosure > summary {
+  padding: 6px 0;
+  min-height: 46px;
+}
+.b06-bordered > .b06-disclosure > summary strong {
+  font-size: 16px;
+}
+.b06-bordered > .b06-disclosure > .b06-detail-body {
+  padding: 4px 0 0;
+}
+.b06-source-options {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+  display: grid;
+  gap: 8px;
+}
+.b06-source-options legend {
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+.b06-source-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px;
+  cursor: pointer;
+}
+.b06-source-option:has(input:checked) {
+  border-color: var(--accent);
+}
+.b06-source-option:has(input:disabled) {
+  cursor: default;
+}
+.b06-source-option input {
+  margin-top: 4px;
+  flex: none;
+  accent-color: var(--accent);
+}
+.b06-source-option span {
+  display: grid;
+  gap: 4px;
+}
+.b06-source-option strong {
+  font-size: 13px;
+}
+.b06-permissions {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px;
+  display: grid;
+  gap: 12px;
+}
+.b06-perm-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.b06-perm-row > div {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.b06-perm-row strong {
+  font-size: 13px;
+  font-weight: 500;
+}
+.b06-perm-row small.good {
+  color: var(--success);
+}
+.b06-perm-row .b06-warning {
+  color: var(--warning);
+}
+.popup .b06-permissions .danger-text {
+  color: var(--danger);
+}
+.popup .b06-revoke-all {
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  padding-top: 12px;
+  text-align: center;
+}
+.b06-confirm {
+  border: 1px solid var(--control-border);
+  border-radius: 12px;
+  padding: 12px;
+  display: grid;
+  gap: 10px;
+  background: var(--panel);
+}
