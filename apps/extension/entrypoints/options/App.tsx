@@ -8,6 +8,7 @@ import {
 } from '@shadow-mind/ui';
 import '@shadow-mind/ui/ask.css';
 import '../../assets/ai-v617.css';
+import '../../assets/behavior-v617.css';
 import { CaptureSettings, useCaptureQuality } from '../../components/CaptureSettings';
 import { ShortcutSettings } from '../../components/ShortcutSettings';
 import { openHistory } from '../../lib/history';
@@ -115,7 +116,7 @@ export default function App() {
       .then((stored) => {
         if (!active) return;
         const value: unknown = stored[answerPreferencesKey];
-        const parsed = answerPreferencesSchema.safeParse(value ?? defaultAnswerPreferences);
+        const parsed = answerPreferencesSchema.safeParse(value === undefined ? defaultAnswerPreferences : value);
         if (!parsed.success) throw new Error('Saved answer preferences are invalid.');
         persisted.current = parsed.data;
         setAnswerPreferences(parsed.data);
@@ -356,14 +357,14 @@ export default function App() {
             </section>
           )}
           {category === 'behavior' && (
-            <section className="behavior-page" aria-labelledby="answer-behavior-heading">
+            <section className="behavior-page b09-behavior" aria-labelledby="answer-behavior-heading">
               <header className="behavior-page-heading">
                 <span className="behavior-page-icon">
                   <SettingsNavIcon section="behavior" />
                 </span>
                 <div>
-                  <h2 id="answer-behavior-heading">AI behavior</h2>
-                  <p>Personalize how Shadow Mind responds to you.</p>
+                  <h2 id="answer-behavior-heading">AI Behavior</h2>
+                  <p>Personalize how Shadow Mind understands and responds.</p>
                 </div>
               </header>
               <AnswerBehavior
@@ -371,6 +372,7 @@ export default function App() {
                 change={saveAnswerPreferences}
                 disabled={!preferencesReady}
                 compact
+                extensionLayout
               />
               <div className="behavior-support-grid">
                 <div className="behavior-context-card" id="knowledge-heading">
@@ -408,6 +410,7 @@ export default function App() {
                 {answerSettingsNotice ||
                   (preferencesReady ? 'Changes save automatically.' : 'Loading preferences…')}
               </p>
+              {!preferencesReady && preferencesError && <button type="button" onClick={() => setPreferenceReadAttempt((n) => n + 1)}>Retry preferences</button>}
             </section>
           )}
           {category === 'data' && (
