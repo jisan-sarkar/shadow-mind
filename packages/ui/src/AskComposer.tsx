@@ -149,6 +149,7 @@ export function AskComposer({
   const operation = useRef(false);
   const draftValue = useRef(initialDraft);
   const picker = useRef<HTMLInputElement>(null);
+  const previewTrigger = useRef<HTMLButtonElement | null>(null);
   const textarea = useRef<HTMLTextAreaElement>(null);
   const heading = useId();
   const active =
@@ -158,6 +159,7 @@ export function AskComposer({
     ) ?? live?.cards.find(({ status }) => status === 'streaming');
   const submittedCard = live?.cards.find(({ id }) => id === submitted);
   const hasInput = Boolean(draft.trim() || files.length || externalImages || selection);
+  const imageCount = files.filter(isImage).length + externalImages;
   const blocked = Boolean(disabled || pending || recording || submitted || (popupStyle && active));
   useEffect(() => {
     if (focusSignal) textarea.current?.focus();
@@ -210,6 +212,10 @@ export function AskComposer({
     setSubmitted(undefined);
   }, [submittedCard, saveDraft]);
 
+  function closePreview() {
+    setPreview(undefined);
+    previewTrigger.current?.focus({ preventScroll: true });
+  }
   function edit(text: string) {
     draftValue.current = text;
     setDraft(text);
@@ -257,6 +263,8 @@ export function AskComposer({
   function submit() {
     if (blocked || !hasInput || !consent || (popupStyle && active)) return;
     void run(async () => {
+      if (imageCount > maxAttachments)
+        throw new Error('Attach up to three images or screenshots. Remove an attachment and retry.');
       const images = [];
       const documents = [];
       if (files.length) setNotice('Preparing attachments…');
@@ -335,7 +343,7 @@ export function AskComposer({
       onKeyDown={(event) => {
         if (event.key === 'Escape' && preview) {
           event.stopPropagation();
-          setPreview(undefined);
+          closePreview();
         }
       }}
     >
@@ -359,7 +367,8 @@ export function AskComposer({
                 title={popupStyle ? 'Preview ' + file.name : undefined}
                 aria-label={popupStyle ? file.name + ' · ' + Math.max(1, Math.ceil(file.size / 1024)) + ' KiB' : undefined}
                 disabled={blocked}
-                onClick={async () => {
+                onClick={async (event) => {
+                  previewTrigger.current = event.currentTarget;
                   if (isImage(file)) {
                     try {
                       const image = await encodeImage(file);
@@ -414,11 +423,11 @@ export function AskComposer({
         <div className="b05-chips" aria-label="Captured screenshot attachments">
           {capturedImages.map(({ id }, index) => (
             <div key={id} className="b05-chip">
-              <button type="button" className="b05-chip-preview" disabled={blocked || !previewCapturedImage} aria-label={'Inspect attached screenshot ' + (index + 1)} onClick={() => void run(async () => {
+              <button type="button" className="b05-chip-preview" disabled={blocked || !previewCapturedImage} aria-label={'Inspect attached screenshot ' + (index + 1)} onClick={(event) => { previewTrigger.current = event.currentTarget; void run(async () => {
                 if (!previewCapturedImage) return;
                 const url = await previewCapturedImage(id);
                 setPreview({ name: 'Screenshot ' + (index + 1), url, capturedId: id });
-              })}>
+              }); }}>
                 <PopupAskIcon name="image" /><span><strong>Screenshot {index + 1}</strong><small>Image</small></span>
               </button>
               <button type="button" className="b05-chip-remove" aria-label={'Remove attached screenshot ' + (index + 1)} disabled={blocked || !removeCapturedImage} onClick={() => void run(async () => {
@@ -432,7 +441,7 @@ export function AskComposer({
       {selection && (
         <div className={popupStyle ? 'ask-selection b05-chip' : 'ask-selection'}>
           {popupStyle ? (
-            <button type="button" className="b05-chip-preview" disabled={blocked} onClick={() => setPreview({ name: 'Selected text', text: selection })}>
+            <button type="button" className="b05-chip-preview" disabled={blocked} onClick={(event) => { previewTrigger.current = event.currentTarget; setPreview({ name: 'Selected text', text: selection }); }}>
               <PopupAskIcon name="text" /><span><strong>Selected text</strong><small>{selection.length} characters</small></span>
             </button>
           ) : <span>Selected text · {selection.length} characters</span>}{' '}
@@ -458,7 +467,7 @@ export function AskComposer({
       {preview && (
         <section className="ask-preview" aria-label={preview.name}>
           {preview.url ? <img src={preview.url} alt={preview.name} /> : <pre>{preview.text}</pre>}
-          <button type="button" onClick={() => setPreview(undefined)}>
+          <button type="button" onClick={closePreview}>
             Close preview
           </button>
         </section>
@@ -525,7 +534,7 @@ export function AskComposer({
         {!popupStyle && screenshot && (
           <button
             type="button"
-            disabled={blocked || !consent || externalImages >= maxAttachments}
+            disabled={blocked || !consent || imageCount >= maxAttachments}
             onClick={() => void run(screenshot)}
           >
             Screenshot
@@ -556,7 +565,7 @@ export function AskComposer({
           <>
             <PopupAskMenu label="More input tools" kind="input" disabled={blocked || Boolean(active)}>
               {(close) => <>
-                <button type="button" disabled={!screenshot || !consent || externalImages >= maxAttachments} onClick={() => { close(); if (screenshot) void run(screenshot); }}><PopupAskIcon name="shot" /> Attach screenshot</button>
+                <button type="button" disabled={!screenshot || !consent || imageCount >= maxAttachments} onClick={() => { close(); if (screenshot) void run(screenshot); }}><PopupAskIcon name="shot" /> Attach screenshot</button>
                 <button type="button" disabled={!selectText || !consent} onClick={() => { close(); if (selectText) void run(selectText); }}><PopupAskIcon name="text" /> Attach selected text</button>
                 <button type="button" disabled={!analyzeFrame || !consent} onClick={() => { close(); if (analyzeFrame) void run(analyzeFrame); }}><PopupAskIcon name="video" /> Analyze video frame</button>
                 <button type="button" onClick={() => { close(); consentControl.current?.focus(); }}><PopupAskIcon name="shield" /> Review permissions</button>
