@@ -1,6 +1,6 @@
 # V6.17 UI parity — implementation preflight
 
-Status: Batches 00–04 retain scoped approvals. Batches 05–09 source implementation passes completed within existing contracts; verification intentionally deferred at owner direction. Batch 10 implementation in progress. Full release parity, merge and deployment remain blocked.
+Status: Batches 00–04 retain scoped approvals. Batches 05–10 source implementation passes completed within existing contracts; verification intentionally deferred at owner direction. Batch 11 implementation in progress. Full release parity, merge and deployment remain blocked.
 
 ## Current scope — extension UI/UX only (owner direction)
 
@@ -29,7 +29,7 @@ No further implementation batches may begin until the earliest outstanding batch
 
 A batch is complete only when every in-scope state and interaction is enumerated, implemented, rendered in the same Chromium version, OS/font environment, device scale, viewport, data and focus state as the frozen V6.17 reference, and reviewed against the original effective HTML/CSS/JS. Capture both actual and reference surfaces (not surrounding browser or review UI), compare screenshots, computed styles, geometry, icons, wording and layout, and verify keyboard/focus, overflow, responsiveness, disclosure and error interactions. Record every discrepancy and correct it before sign-off. No arbitrary visual tolerance or unsupported percentage of parity. Browser-owned surfaces retain their native presentation. Run applicable automated UI and regression checks, document any unrelated failures separately, and require user approval before starting the next batch. Do not merge incomplete or failing work.
 
-Current implementation gate: owner-directed implementation-first pass; skip routine CI verification and monitoring, continue after source implementation completion, keep backend/main/dev untouched. Exact parity evidence remains necessary for later verified approval. Batch 10 is in progress. The earlier credential-removal native locator and new maintenance disclosure have been aligned in source, not verified.
+Current implementation gate: owner-directed implementation-first pass; skip routine CI verification and monitoring, continue after source implementation completion, keep backend/main/dev untouched. Exact parity evidence remains necessary for later verified approval. Batch 11 is in progress. The earlier credential-removal native locator and maintenance disclosure have been aligned in source, not verified.
 
 ## Frozen reference and branch
 
@@ -194,3 +194,14 @@ CI run 47568825134, tested revision `eee426e6074893747ce249cd1eb8d82314f917e6`, 
 
 - Effective B10 reference reviewed against real ShortcutSettings and commands registry. Initial browser assignment card reports actual chrome.commands.getAll results and groups the 13 existing commands into Session, Capture and Interface without changing bindings, registration or authorization. Existing direct Chrome shortcuts manager opening is retained.
 - Remaining: individual keycaps and unavailable/unassigned distinctions, loading/retry and refresh-on-return behavior, accessible disclosure and troubleshooting, address fallback/copy, permission notice and responsive styling. Preserve real browser restrictions and do not simulate default assignments. Batch 11 follows only after source implementation completion.
+
+## Batch 10 — implementation pass completion (verification deferred)
+
+- The extension shortcut page implements the V6.17 assignment summary, Session/Capture/Interface groups, 8 essential and 5 expandable commands, individual browser-returned keycaps, unassigned versus unknown assignment states, keyboard-accessible disclosure, permission note and troubleshooting. All 13 command definitions, registrations and execution/authorization paths remain untouched. The assigned count is derived only from actual browser responses, and missing entries are identified as unknown, not unassigned. No prototype simulation controls or example assignments were added.
+- Browser reads have real loading, failure and retry states, refresh on focus/visibility return, and stale response guards. The installed extension retains its direct Chrome shortcuts manager launch rather than the standalone prototype's informational dialog. Failed launch exposes the real browser address and clipboard copy, with manual selection fallback if copying fails. No shortcut assignments are written by Settings.
+- Native source assertions compare each of the 13 actual command bindings, verify grouping/disclosure, manager opening, permission text and the failure/retry branch using an isolated synthetic browser-read failure. No tests, builds, screenshots or CI checks were run; the fixture override and all implementation paths remain unverified. Source completion at aeb5acd7432acba5a82c7abdd3cbba55cd6cc4c0. Exact visual and regression acceptance is not established.
+
+## Batch 11 — Preferences (in progress)
+
+- Audited the effective V6.17 Preferences appearance cards, 14/16/18 px answer preview, overlay preview cards, local voice playback panel and scoped appearance restore against App.tsx, theme storage, the existing Appearance contract and AnswerVoice. Initial implementation adds the Preferences heading, three real font-size buttons with selected state, live answer preview and scoped responsive card styling. Existing storage, reset and overlay size selection remain in place. Existing Appearance navigation label and voice playback access in AI Behavior are retained during migration.
+- Remaining: overlay preview cards and verified source dimension mapping, geometry reset using existing extension storage semantics, scoped reset confirmation, appearance feedback/read recovery, local voice panel and speed segments with real engine availability, audio-blocked/playing/paused/error states and preference write recovery. Preserve actual local-only voices and all other preference keys. Update the existing regression assertions as controls migrate; no simulated speech or backend changes. Batch 12 follows only after source implementation completion.
