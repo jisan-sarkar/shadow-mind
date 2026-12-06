@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { defaultAppearance, readAppearance } from '@shadow-mind/shared';
+import { answerSizes, defaultAppearance, overlaySizes, readAppearance, themes } from '@shadow-mind/shared';
 import type { Appearance } from '@shadow-mind/shared';
 
 export const themeKey = 'appearance';
@@ -11,6 +11,16 @@ export function overlayResetToken(value: unknown): string | undefined {
 }
 
 export const overlayDimensions = { compact: [300, 340], medium: [380, 450], large: [480, 540] } as const;
+
+function readStoredAppearance(value: unknown): Appearance {
+  if (value === undefined || themes.some((theme) => theme === value)) return readAppearance(value);
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid appearance preferences.');
+  const saved = value as Record<string, unknown>;
+  if ((saved.theme !== undefined && !themes.some((theme) => theme === saved.theme)) ||
+    (saved.answerSize !== undefined && !answerSizes.some((size) => size === saved.answerSize)) ||
+    (saved.overlaySize !== undefined && !overlaySizes.some((size) => size === saved.overlaySize))) throw new Error('Invalid appearance preferences.');
+  return readAppearance(value);
+}
 
 export function useExtensionTheme() {
   const [appearance, setAppearance] = useState<Appearance>({ ...defaultAppearance, theme: 'dark' });
@@ -26,9 +36,14 @@ export function useExtensionTheme() {
     const change = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
       if (current && area === 'local' && changes[themeKey]) {
         changed = true;
-        setAppearance({ ...readAppearance(changes[themeKey].newValue), theme: 'dark' });
-        setAppearanceReady(true);
-        setAppearanceLoadFailed(false);
+        try {
+          setAppearance({ ...readStoredAppearance(changes[themeKey].newValue), theme: 'dark' });
+          setAppearanceReady(true);
+          setAppearanceLoadFailed(false);
+        } catch {
+          setAppearanceReady(false);
+          setAppearanceLoadFailed(true);
+        }
       }
     };
     chrome.storage.onChanged.addListener(change);
@@ -36,7 +51,7 @@ export function useExtensionTheme() {
       .get(themeKey)
       .then((result) => {
         if (current && !changed) {
-          setAppearance({ ...readAppearance(result[themeKey]), theme: 'dark' });
+          setAppearance({ ...readStoredAppearance(result[themeKey]), theme: 'dark' });
           setAppearanceReady(true);
         }
       })
@@ -59,7 +74,7 @@ export function useExtensionTheme() {
       .then(async () => {
         const stored = await chrome.storage.local.get(themeKey);
         const next: Appearance = {
-          ...readAppearance(stored[themeKey]),
+          ...readStoredAppearance(stored[themeKey]),
           ...patch,
           theme: 'dark',
         };
