@@ -370,6 +370,8 @@ export default defineBackground(() => {
         return { ok: false, message: 'Open Settings to access your knowledge library.' };
       return workerCommand({ ...command, credential });
     }
+    if (command.type === 'ask')
+      return workerCommand({ ...command, requirePopupAuthorization: true });
     return workerCommand(command);
   }
   async function activeDocument(meeting: MeetingDocument, overlayOnly = false): Promise<boolean> {

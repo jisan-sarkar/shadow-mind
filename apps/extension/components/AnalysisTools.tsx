@@ -17,6 +17,7 @@ export function AnalysisTools({
   afterCapture,
   readingArea,
   authorizationRequest = 0,
+  composerInputs = false,
 }: {
   status: SessionStatus;
   busy: boolean;
@@ -29,6 +30,7 @@ export function AnalysisTools({
   afterCapture?: ReactNode;
   readingArea?: ReactNode;
   authorizationRequest?: number;
+  composerInputs?: boolean;
 }) {
   const [grant, setGrant] = useState(false);
   const grantCheckbox = useRef<HTMLInputElement>(null);
@@ -92,7 +94,7 @@ export function AnalysisTools({
       </div>
       {afterCapture}
       {readingArea}
-      <div className="analysis-actions secondary-inputs" hidden={!status.mediaEnabled}>
+      <div className="analysis-actions secondary-inputs" hidden={!status.mediaEnabled || composerInputs}>
         {captureAnswer && (
           <button
             className="quiet"

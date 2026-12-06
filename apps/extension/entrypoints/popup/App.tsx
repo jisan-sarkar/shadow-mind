@@ -137,7 +137,8 @@ export default function App() {
   const [instructionsDraft, setInstructionsDraft] = useState('');
   const [appliedInstructions, setAppliedInstructions] = useState<string>();
   const [audioPreference, setAudioPreference] = useState<'captions' | 'tab_audio'>();
-  const [popupConsent, setPopupConsent] = useState<{ session: string; authorized: boolean }>();
+  const [askConsentOpen, setAskConsentOpen] = useState(false);
+  const askConsentDialog = useRef<HTMLDialogElement>(null);
   const [reviewPermissions, setReviewPermissions] = useState(false);
   const [permissionsDialogOpen, setPermissionsDialogOpen] = useState(false);
   const [analysisAuthorizationRequest, setAnalysisAuthorizationRequest] = useState(0);
@@ -535,7 +536,7 @@ export default function App() {
       setInstructionsDraft('');
       setAppliedInstructions(undefined);
       setAudioPreference(undefined);
-      setPopupConsent(undefined);
+      setAskConsentOpen(false);
       setReviewPermissions(false);
       setPermissionsDialogOpen(false);
       setAskOpen(false);
@@ -550,9 +551,12 @@ export default function App() {
     return () => cancelAnimationFrame(frame);
   }, [status.askFocus]);
 
-  const askAuthorized = Boolean(
-    status.session && popupConsent?.session === status.session && popupConsent?.authorized,
-  );
+  const askAuthorized = Boolean(status.session && status.popupAskAuthorized);
+  useEffect(() => {
+    const dialog = askConsentDialog.current;
+    if (askConsentOpen && dialog && !dialog.open) dialog.showModal();
+  }, [askConsentOpen]);
+  useEffect(() => setAskConsentOpen(false), [status.session]);
   const selectedAudio =
     audioPreference ??
     (status.lastInput === 'tab_audio' || status.source === 'tab_audio' ? 'tab_audio' : 'captions');
@@ -564,11 +568,8 @@ export default function App() {
       if (!status.session) throw new Error('Create or reconnect to a session first.');
       if (action.type !== 'stop' && !askAuthorized) {
         setAskOpen(true);
-        // Prompt for real consent; do not replay a provider request automatically.
-        requestAnimationFrame(() =>
-          askPanel.current?.querySelector<HTMLInputElement>('.ask-consent input')?.focus(),
-        );
-        throw new Error('Confirm consent in Ask AI, then retry the action.');
+        setAskConsentOpen(true);
+        throw new Error('Authorize Ask AI for this session, then retry the action.');
       }
       const reply = await popupCommand({ type: 'ask', action, session: status.session });
       if (!reply.ok) throw new Error(reply.message);
@@ -597,9 +598,7 @@ export default function App() {
       compact
       popupStyle
       consentValue={askAuthorized}
-      onConsentChange={(authorized) => {
-        if (status.session) setPopupConsent({ session: status.session, authorized });
-      }}
+      onRequestConsent={() => setAskConsentOpen(true)}
       onReviewPermissions={() => setPermissionsDialogOpen(true)}
       retryQuestion={retryQuestion?.session === status.session ? retryQuestion : undefined}
       analyzeFrame={
@@ -707,7 +706,7 @@ export default function App() {
     </div>
   );
   async function revokeAskPermission() {
-    if (status.session) setPopupConsent({ session: status.session, authorized: false });
+    if (!status.session || !(await run({ type: 'allow-popup-ask', session: status.session, authorized: false }))) return false;
     const streaming = live?.cards.find(
       ({ status, source }) => status === 'streaming' && source === 'ask',
     );
@@ -783,7 +782,7 @@ export default function App() {
       id: 'ask',
       label: 'Ask AI input',
       granted: askAuthorized,
-      status: askAuthorized ? 'Authorized in this popup' : 'Not authorized in this popup',
+      status: askAuthorized ? 'Authorized for this session' : 'Not authorized',
       revoke: revokeAskPermission,
     },
     {
@@ -1244,7 +1243,7 @@ export default function App() {
         optionsLayout
           ? 'popup connected-popup b04-popup b06-popup'
           : workspaceLayout
-            ? 'popup connected-popup b04-popup'
+            ? 'popup connected-popup b04-popup' + (connectedLayout ? ' adaptive-popup' : '')
             : 'popup'
       }
     >
@@ -1253,9 +1252,10 @@ export default function App() {
           shareButton={shareButton}
           moreButton={shortcutsButton}
           onShare={() => setShareOpen(true)}
-          showShare={!optionsLayout}
-          statusLabel="Connected"
-          statusTone="good"
+          showShare={!optionsLayout && !connectedLayout}
+          shareInMenu={connectedLayout}
+          statusLabel={masterPaused ? 'Paused' : 'Connected'}
+          statusTone={masterPaused ? 'warn' : 'good'}
           onSettings={openSettings}
           onHistory={openSessionHistory}
           onQuickCommands={() => setShortcutsOpen((open) => !open)}
@@ -1732,6 +1732,7 @@ export default function App() {
               shortcut={shortcut}
               run={run}
               compact
+              composerInputs
               captureControls={(['audio', 'vision'] as const).map((input) => {
                 const state = input === 'audio' ? audioState : visionState;
                 const label = input === 'audio' ? 'Audio' : 'Video';
@@ -1795,6 +1796,8 @@ export default function App() {
                     </p>
                   )}
                   <ConnectedMode
+                    directDestinations
+                    captureStatus={masterPaused ? 'Capture suspended' : audioState === 'active' && visionState === 'active' ? 'Audio + video active' : audioState === 'active' ? 'Audio active' : visionState === 'active' ? 'Video active' : 'Capture off'}
                     mode={answerPreferences.mode}
                     question={live?.conversation?.candidate?.text ?? ''}
                     disabled={Boolean(masterPaused)}
@@ -1814,23 +1817,10 @@ export default function App() {
                 </>
               }
             />
-            <p className="capture-source">
-              {masterPaused
-                ? 'Capture suspended'
-                : audioState === 'active'
-                  ? status.source === 'captions'
-                    ? 'Using visible captions'
-                    : status.captionsActive
-                      ? 'Using tab audio and captions'
-                      : 'Using tab audio'
-                  : visionState === 'active'
-                    ? 'Using approved tab video'
-                    : 'No continuous capture'}
-            </p>
             {status.controls?.requestedView && (
               <p role="status">
                 {status.controls.requestedView === 'overlay'
-                  ? 'Select In-Tab Overlay from the approved meeting tab.'
+                  ? 'Open the overlay from a supported webpage.'
                   : 'Connecting to Web Companion…'}
               </p>
             )}
@@ -1858,6 +1848,10 @@ export default function App() {
           {composerPanel}
           <ConnectedFooter
             profile={connectedProfile?.name ?? 'General assistance'}
+            onOverlay={() => void selectOverlay()}
+            onCompanion={() => void run({ type: 'open-companion' })}
+            overlayVisible={Boolean(overlayVisible)}
+            busy={busy}
             onEnd={() => setEndConfirmOpen(true)}
           />
         </section>
@@ -1967,6 +1961,24 @@ export default function App() {
             act('end');
           }}
         />
+      )}
+      {askConsentOpen && status.phase === 'ready' && (
+        <dialog ref={askConsentDialog} className="b04-quick-dialog" aria-labelledby="ask-authorization-title" onCancel={(event) => { event.preventDefault(); setAskConsentOpen(false); }}>
+          <h2 id="ask-authorization-title">Authorize Ask AI</h2>
+          <p>Confirm that everyone has consented and this session permits AI assistance. Submitted text, files and voice are sent to your configured AI provider.</p>
+          <p className="muted">This permission lasts for the current session. Revoke it in Input permissions. Audio, video and captured page content require separate authorization.</p>
+          <div className="row">
+            <button type="button" onClick={() => setAskConsentOpen(false)}>Cancel</button>
+            <button type="button" className="primary" disabled={busy || Boolean(masterPaused)} onClick={() => void (async () => {
+              if (!status.session) return;
+              if (await run({ type: 'allow-popup-ask', session: status.session, authorized: true })) {
+                setAskConsentOpen(false);
+                requestAnimationFrame(() => askPanel.current?.querySelector('textarea')?.focus());
+              }
+            })()}>Confirm and continue</button>
+          </div>
+          {error && <p role="alert">{error}</p>}
+        </dialog>
       )}
       {permissionsDialogOpen && status.phase === 'ready' && (
         <InputPermissionsDialog

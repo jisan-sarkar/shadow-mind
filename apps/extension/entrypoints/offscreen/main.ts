@@ -125,6 +125,7 @@ chrome.runtime.onMessage.addListener((message, sender, respond: (reply: Reply) =
       'status',
       'ask',
       'ask-shortcut',
+      'allow-popup-ask',
       'ask-draft',
       'ask-focus',
       'clear-selection',
@@ -168,7 +169,7 @@ chrome.runtime.onMessage.addListener((message, sender, respond: (reply: Reply) =
     return false;
   const ask =
     command.type === 'ask'
-      ? manager.ask(command.action, command.meeting, command.session)
+      ? manager.ask(command.action, command.meeting, command.session, command.requirePopupAuthorization === true)
       : command.type === 'ask-shortcut'
         ? manager.askShortcut(command.operation, command.session)
         : undefined;
@@ -215,6 +216,7 @@ chrome.runtime.onMessage.addListener((message, sender, respond: (reply: Reply) =
                   'attachment-submit',
                   'attachment-remove',
                   'allow-analysis',
+                  'allow-popup-ask',
                 ].includes(command.type) ||
                   [
                     'Vision is busy. Wait briefly and try again.',

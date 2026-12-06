@@ -110,6 +110,7 @@ export function AskComposer({
   retryQuestion,
   consentValue,
   onConsentChange,
+  onRequestConsent,
   onReviewPermissions,
 }: {
   request: AskRequest;
@@ -132,6 +133,7 @@ export function AskComposer({
   retryQuestion?: { text: string } | undefined;
   consentValue?: boolean | undefined;
   onConsentChange?: ((authorized: boolean) => void) | undefined;
+  onRequestConsent?: (() => void) | undefined;
   onReviewPermissions?: (() => void) | undefined;
 }) {
   const [draft, setDraft] = useState(initialDraft);
@@ -295,7 +297,8 @@ export function AskComposer({
     }
   }
   function submit() {
-    if (blocked || !hasInput || !consent || (popupStyle && active)) return;
+    if (blocked || !hasInput || (popupStyle && active)) return;
+    if (!consent) { onRequestConsent?.(); return; }
     void run(async () => {
       if (imageCount > maxAttachments)
         throw new Error(
@@ -329,7 +332,8 @@ export function AskComposer({
     });
   }
   async function voiceQuestion() {
-    if (voice.current || operation.current || disabled || !consent) return;
+    if (voice.current || operation.current || disabled) return;
+    if (!consent) { onRequestConsent?.(); return; }
     const controller = new AbortController();
     voice.current = controller;
     setRecording('permission');
@@ -603,7 +607,7 @@ export function AskComposer({
           popupStyle
             ? disabled
               ? 'Resume your session to ask AI'
-              : 'Ask about your session…'
+              : onRequestConsent ? 'Ask Shadow Mind…' : 'Ask about your session…'
             : 'Ask anything about your current session…'
         }
         maxLength={maxAskText}
@@ -622,7 +626,7 @@ export function AskComposer({
           submit();
         }}
       />
-      <label className="ask-consent">
+      {!onRequestConsent && <label className="ask-consent">
         <input
           type="checkbox"
           ref={consentControl}
@@ -637,7 +641,7 @@ export function AskComposer({
         {compact
           ? 'Text, files and voice go to your AI provider.'
           : 'Submitted content and voice are sent to the configured provider.'}
-      </label>
+      </label>}
       {popupStyle && recording === 'recording' && (
         <div className="b05-record" aria-label="Microphone recording">
           <div className="b05-record-top">
@@ -702,7 +706,7 @@ export function AskComposer({
             type="button"
             aria-label="Record question"
             title="Record question"
-            disabled={blocked || !consent || (popupStyle && Boolean(active))}
+            disabled={blocked || (!consent && !onRequestConsent) || (popupStyle && Boolean(active))}
             onClick={() => void voiceQuestion()}
           >
             {popupStyle ? <PopupAskIcon name="mic" /> : compact ? 'Record' : 'Record question'}
@@ -719,30 +723,33 @@ export function AskComposer({
                 <>
                   <button
                     type="button"
-                    disabled={!screenshot || !consent || imageCount >= maxAttachments}
+                    disabled={!screenshot || (!consent && !onRequestConsent) || imageCount >= maxAttachments}
                     onClick={() => {
                       close();
-                      if (screenshot) void run(screenshot);
+                      if (!consent) onRequestConsent?.();
+                      else if (screenshot) void run(screenshot);
                     }}
                   >
                     <PopupAskIcon name="shot" /> Attach screenshot
                   </button>
                   <button
                     type="button"
-                    disabled={!selectText || !consent}
+                    disabled={!selectText || (!consent && !onRequestConsent)}
                     onClick={() => {
                       close();
-                      if (selectText) void run(selectText);
+                      if (!consent) onRequestConsent?.();
+                      else if (selectText) void run(selectText);
                     }}
                   >
                     <PopupAskIcon name="text" /> Attach selected text
                   </button>
                   <button
                     type="button"
-                    disabled={!analyzeFrame || !consent}
+                    disabled={!analyzeFrame || (!consent && !onRequestConsent)}
                     onClick={() => {
                       close();
-                      if (analyzeFrame) void run(analyzeFrame);
+                      if (!consent) onRequestConsent?.();
+                      else if (analyzeFrame) void run(analyzeFrame);
                     }}
                   >
                     <PopupAskIcon name="video" /> Analyze video frame
@@ -822,7 +829,7 @@ export function AskComposer({
             disabled={
               blocked ||
               !hasInput ||
-              !consent ||
+              (!consent && !onRequestConsent) ||
               Boolean(
                 live?.cards.some(
                   ({ status, source }) =>

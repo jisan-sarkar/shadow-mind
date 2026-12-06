@@ -17,6 +17,7 @@ export type SessionStatus = {
   analysisAllowed?: boolean | undefined;
   analysisPending?: boolean | undefined;
   askFocus?: number;
+  popupAskAuthorized?: boolean;
   askDraft?: string | undefined;
   askSelection?: string | undefined;
   resumePrompt?: boolean | undefined;

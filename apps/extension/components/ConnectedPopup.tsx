@@ -147,6 +147,7 @@ export function ConnectedHeader({
   moreButton,
   onShare,
   showShare = true,
+  shareInMenu = false,
   statusLabel = 'Connected',
   statusTone = 'good',
   onSettings,
@@ -159,6 +160,7 @@ export function ConnectedHeader({
   moreButton?: RefObject<HTMLButtonElement | null>;
   onShare: () => void;
   showShare?: boolean;
+  shareInMenu?: boolean;
   statusLabel?: string;
   statusTone?: 'good' | 'warn' | 'pending';
   onSettings: () => void;
@@ -238,6 +240,7 @@ export function ConnectedHeader({
         onClose={close}
         trigger={trigger}
         actions={[
+          ...(shareInMenu ? [{ label: 'Share session', icon: <SessionIcon name="share" />, action: onShare }] : []),
           { label: 'Session history', icon: <SessionIcon name="history" />, action: onHistory },
           {
             label: 'Quick commands',
@@ -385,6 +388,8 @@ export function ConnectedMode({
   optionsButton,
   overlayVisible,
   overlayDisabled = false,
+  directDestinations = false,
+  captureStatus,
 }: {
   mode: 'automatic' | 'on-demand';
   question: string;
@@ -398,6 +403,8 @@ export function ConnectedMode({
   optionsButton?: RefObject<HTMLButtonElement | null>;
   overlayVisible: boolean;
   overlayDisabled?: boolean;
+  directDestinations?: boolean;
+  captureStatus?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
@@ -424,7 +431,8 @@ export function ConnectedMode({
   }
   return (
     <>
-      <div className="b04-mode-line">
+      <div className={"b04-mode-line" + (directDestinations ? " b04-direct-mode" : "")}>
+        {directDestinations && <span className="b04-capture-status" role="status">{captureStatus}</span>}
         <select
           aria-label="Answer mode"
           value={mode}
@@ -438,7 +446,7 @@ export function ConnectedMode({
           <option value="automatic">Automatic answers</option>
           <option value="on-demand">On-demand answers</option>
         </select>
-        <div className="b04-view-wrap">
+        {!directDestinations && <div className="b04-view-wrap">
           <button
             className="b04-view-button"
             ref={trigger}
@@ -482,7 +490,7 @@ export function ConnectedMode({
               },
             ]}
           />
-        </div>
+        </div>}
         <button
           className="icon"
           type="button"
@@ -538,13 +546,13 @@ export function ConnectedMode({
   );
 }
 
-export function ConnectedFooter({ profile, onEnd }: { profile: string; onEnd: () => void }) {
+export function ConnectedFooter({ profile, onEnd, onOverlay, onCompanion, overlayVisible, busy }: { profile: string; onEnd: () => void; onOverlay?: () => void; onCompanion?: () => void; overlayVisible?: boolean; busy?: boolean }) {
   return (
     <footer className="b04-footer">
-      <span className="b04-profile" title={profile + ' · Change in Session options'}>
+      {onOverlay && onCompanion ? <div className="b04-destinations"><button type="button" className="quiet" disabled={busy} aria-label={overlayVisible ? "Hide overlay" : "In-Tab Overlay"} onClick={onOverlay}><SessionIcon name="overlay" />{overlayVisible ? "Hide overlay" : "Overlay"}</button><button type="button" className="quiet" disabled={busy} aria-label="Web Companion" onClick={onCompanion}><SessionIcon name="monitor" /> Companion</button></div> : <span className="b04-profile" title={profile + ' · Change in Session options'}>
         <ConnectedIcon name={profile === 'General assistance' ? 'spark' : 'folder'} />
         <span dir="auto">{profile}</span>
-      </span>
+      </span>}
       <button type="button" className="quiet" onClick={onEnd}>
         End session
       </button>

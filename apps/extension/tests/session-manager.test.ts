@@ -82,6 +82,22 @@ vi.mock('../lib/websocket', () => ({
 }));
 
 describe('capture session status', () => {
+  it('binds popup Ask authorization to the current session and allows revocation', async () => {
+    const manager = new SessionManager(false, vi.fn());
+    try {
+      const session = (await manager.execute({ type: 'create' })).session!;
+      await expect(manager.ask({ type: 'generate', authorizedUse: true }, undefined, session, true)).rejects.toThrow('Authorize Ask AI');
+      await expect(manager.execute({ type: 'allow-popup-ask', session, authorized: true })).resolves.toMatchObject({ popupAskAuthorized: true });
+      await expect(manager.execute({ type: 'allow-popup-ask', session, authorized: false })).resolves.toMatchObject({ popupAskAuthorized: false });
+      await manager.execute({ type: 'end' });
+      const next = await manager.execute({ type: 'create' });
+      expect(next.popupAskAuthorized).toBeUndefined();
+      await expect(manager.execute({ type: 'allow-popup-ask', session, authorized: true })).rejects.toThrow('current session');
+    } finally {
+      manager.dispose();
+    }
+  });
+
   it('refreshes again when a newer feed gap arrives during a pending sync', async () => {
     const manager = new SessionManager(false, vi.fn());
     const snapshot = (revision: number): LiveSnapshot => ({

@@ -1491,7 +1491,12 @@ export class SessionManager {
     }
   }
 
-  async ask(action: AskAction, meeting?: MeetingDocument, expectedSession?: string) {
+  async ask(
+    action: AskAction,
+    meeting?: MeetingDocument,
+    expectedSession?: string,
+    requirePopupAuthorization = false,
+  ) {
     if (
       meeting &&
       (this.#overlay?.documentId !== meeting.documentId ||
@@ -1506,6 +1511,8 @@ export class SessionManager {
       throw new Error('The session changed. Review your draft and try again.');
     if (action.type !== 'stop' && this.#state.controls?.paused)
       throw new Error('Resume the session first.');
+    if (requirePopupAuthorization && action.type !== 'stop' && !this.#state.popupAskAuthorized)
+      throw new Error('Authorize Ask AI for this session first.');
     let ids: string[] = [];
     const selection = this.#state.askSelection;
     const submittedDraft = meeting ? this.#overlayDraft : this.#state.askDraft;
@@ -1548,6 +1555,7 @@ export class SessionManager {
       this.#state.phase !== 'ready' ||
       this.#state.session !== session ||
       (action.type !== 'stop' && this.#state.controls?.paused) ||
+      (requirePopupAuthorization && action.type !== 'stop' && !this.#state.popupAskAuthorized) ||
       (meeting &&
         (this.#overlay?.documentId !== meeting.documentId ||
           this.#overlay.tabId !== meeting.tabId ||
@@ -1636,6 +1644,18 @@ export class SessionManager {
         return this.status;
       case 'ask':
       case 'ask-shortcut':
+        return this.status;
+      case 'allow-popup-ask':
+        if (
+          this.#state.phase !== 'ready' ||
+          !command.session ||
+          command.session !== this.#state.session ||
+          typeof command.authorized !== 'boolean'
+        )
+          throw new Error('Create or reconnect to the current session first.');
+        if (command.authorized && this.#state.controls?.paused)
+          throw new Error('Resume the session before authorizing Ask AI.');
+        this.#patch({ popupAskAuthorized: command.authorized });
         return this.status;
       case 'ask-draft':
         if (

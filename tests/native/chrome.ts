@@ -465,8 +465,20 @@ try {
         await click('More actions');
         label = 'Quick commands';
       }
-      if (label === 'In-Tab Overlay' || label === 'Hide overlay' || label === 'Web Companion')
+      const adaptive = await popup<boolean>("Boolean(document.querySelector('.adaptive-popup'))");
+      if (!adaptive && (label === 'In-Tab Overlay' || label === 'Hide overlay' || label === 'Web Companion'))
         await click('Answer view');
+      if (adaptive && label === 'Share session') await click('More actions');
+      if (adaptive && label === 'Attach image') {
+        await click('More input tools');
+        await click('Attach screenshot');
+        if ((await popupText()).includes('Authorize Ask AI')) {
+          await click('Confirm and continue');
+          await click('More input tools');
+          await click('Attach screenshot');
+        }
+        return;
+      }
     }
     const code = JSON.stringify(label);
     await expect
@@ -2368,11 +2380,12 @@ try {
   await compactPopup.setViewportSize({ width: 320, height: 230 });
   await compactPopup.goto(`chrome-extension://${extensionId}/popup.html`);
   await expect(
-    compactPopup.getByRole('button', { name: 'Answer view', exact: true }),
+    compactPopup.getByRole('button', { name: 'In-Tab Overlay', exact: true }),
   ).toBeVisible();
   await expect(compactPopup.locator('html')).toHaveCSS('color-scheme', 'dark');
   // The production share surface must not fabricate a usable invitation.
   await compactPopup.setViewportSize({ width: 420, height: 598 });
+  await compactPopup.getByRole('button', { name: 'More actions', exact: true }).click();
   await compactPopup.getByRole('button', { name: 'Share session', exact: true }).click();
   const shareDialog = compactPopup.getByRole('dialog', { name: 'Share session' });
   await expect(shareDialog).toBeVisible();
@@ -2388,7 +2401,7 @@ try {
   await pageShot(compactPopup, 'v617-production-session-ready');
   await compactPopup.getByRole('button', { name: 'Session controls' }).click();
   await expect(
-    compactPopup.getByRole('button', { name: 'Answer view', exact: true }),
+    compactPopup.getByRole('button', { name: 'In-Tab Overlay', exact: true }),
   ).toBeVisible();
   await compactPopup.setViewportSize({ width: 320, height: 230 });
   await compactPopup.evaluate(() => {
@@ -2632,7 +2645,7 @@ try {
   await expect(compactPopup.getByRole('button', { name: 'Create session' })).toBeEnabled();
   await compactPopup.getByRole('button', { name: 'Create session' }).click();
   await expect(
-    compactPopup.getByRole('button', { name: 'Answer view', exact: true }),
+    compactPopup.getByRole('button', { name: 'In-Tab Overlay', exact: true }),
   ).toBeVisible();
   await compactPopup.close();
   console.log('Packaged popup recovered from a terminal update with a pending end reply.');

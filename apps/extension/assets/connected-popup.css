@@ -826,3 +826,31 @@
     padding: 16px;
   }
 }
+
+/* Adaptive connected workspace, scoped to production live sessions. */
+html:not([data-popup-tab]) body:has(.adaptive-popup) { width: 400px; }
+.popup.connected-popup.b04-popup.adaptive-popup { height: auto; max-height: 600px; min-height: 0; overflow: auto; }
+.adaptive-popup .b04-header { min-height: 44px; }
+.popup.b04-popup.adaptive-popup .live-popup { flex: 0 1 auto; gap: 8px; }
+.popup.b04-popup.adaptive-popup .live-toolbar,
+.popup.b04-popup.adaptive-popup .analysis-tools.b04-analysis-workspace { flex: 0 1 auto; max-height: none; min-height: 0; }
+.adaptive-popup .capture-grid > button,
+.adaptive-popup .capture-grid .input-control > button:first-child { height: 48px; min-height: 48px; }
+.b04-popup .b04-direct-mode { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 30px; align-items: center; gap: 5px; }
+.b04-capture-status { font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
+.popup.b04-popup.adaptive-popup .conversation-feed { flex: 0 1 auto; min-height: 0; border: 0; border-radius: 0; }
+.popup.b04-popup.adaptive-popup .conversation-switch { background: transparent; padding: 0; border-bottom: 1px solid var(--border); }
+.popup.b04-popup.adaptive-popup .conversation-answers,
+.popup.b04-popup.adaptive-popup .recent-answers,
+.popup.b04-popup.adaptive-popup .conversation-transcript { height: auto; min-height: 0; max-height: none; }
+.popup.b04-popup.adaptive-popup .recent-scroll,
+.popup.b04-popup.adaptive-popup .conversation-scroll { height: auto; max-height: 270px; min-height: 0; overflow: auto; }
+.popup.b04-popup.adaptive-popup .b04-feed-empty { height: auto; min-height: 76px; padding: 6px; gap: 3px; }
+.adaptive-popup .conversation-feed:has(.b04-feed-empty) .b05-feed-count { display: none; }
+.popup.b04-popup.adaptive-popup #popup-ask-panel { min-height: 0; max-height: 190px; flex: none; }
+.adaptive-popup .b04-footer { padding: 3px 0 0; }
+.adaptive-popup .b04-destinations { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.adaptive-popup .b04-destinations button { color: var(--accent); display: flex; align-items: center; gap: 3px; padding: 4px; font-size: 11px; white-space: nowrap; }
+.adaptive-popup .b04-destinations svg { width: 14px; height: 14px; flex: none; }
+.adaptive-popup .b04-quick-dialog { max-width: calc(100% - 24px); }
+.adaptive-popup .b04-quick-dialog .row { justify-content: flex-end; flex-wrap: wrap; }
