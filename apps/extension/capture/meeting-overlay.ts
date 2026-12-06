@@ -43,6 +43,8 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
     jump: HTMLButtonElement;
     prefs: OverlayRender['appearance'];
     collapsed: boolean;
+    expanded: boolean;
+    clearExpansion: () => void;
     setCollapsed: (collapsed: boolean) => void;
     fit: () => void;
     dispose: () => void;
@@ -53,6 +55,8 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
     shadowMindGeometry?: Bounds;
     shadowMindOverlayReset?: string | undefined;
     shadowMindOverlaySize?: string | undefined;
+    shadowMindExpanded?: boolean | undefined;
+    shadowMindBeforeExpand?: Bounds | undefined;
     shadowMindLastRect?: Bounds;
     shadowMindMaskUntil?: number;
   };
@@ -238,6 +242,19 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
       .code-comment { color: var(--muted); }
       .code-number, .code-string { color: var(--success); }
       .notice, h2 { overflow-wrap: anywhere; }
+      /* Batch 13 initial reference window chrome. */
+      section { padding: 0; gap: 0; background: var(--bg); overflow: hidden; }
+      header { min-height: 42px; padding: 4px 8px; border-bottom: 1px solid var(--border); gap: 2px; flex-wrap: nowrap; }
+      header strong { font-size: 13px; white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+      header button.icon { width: 28px; min-width: 28px; height: 30px; min-height: 30px; padding: 4px; }
+      header .brand-mark { width: 24px; height: 24px; display: grid; place-items: center; }
+      .status-row { padding: 7px 10px; border-bottom: 1px solid var(--border); gap: 7px; line-height: 1.3; }
+      section > .session-tools, section > .notice, section > .question-preview, section > .composer { margin: 6px 8px; }
+      .feed { margin: 0 8px; }
+      footer { padding: 4px 8px; }
+      section[data-collapsed='true'] { block-size: auto; }
+      section[data-collapsed='true'] > .notice { display: none; }
+      @media (max-width: 400px) { header strong { font-size: 12px; } header button.icon { width: 26px; min-width: 26px; } .status-row { font-size: 11px; padding: 6px; } }
     `;
     const section = document.createElement('section');
     section.setAttribute('aria-label', 'Shadow Mind Live Answers');
@@ -330,7 +347,8 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
     function setCollapsed(collapsed: boolean) {
       maskPrevious(host);
       created.collapsed = collapsed;
-      minimize.textContent = collapsed ? 'Expand' : 'Minimize';
+      setIcon(minimize, collapsed ? 'restore' : 'minus', collapsed ? 'Restore overlay' : 'Minimize overlay');
+      expand.hidden = collapsed;
       minimize.setAttribute('aria-expanded', String(!collapsed));
       section.dataset.collapsed = String(collapsed);
       sessionTools.hidden = footer.hidden = composer.hidden = collapsed;
@@ -341,11 +359,58 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
       if (!collapsed) restoreScroll();
     }
     minimize.setAttribute('aria-expanded', 'true');
+    const glyphs = {
+      move: 'M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3',
+      minus: 'M5 12h14',
+      restore: 'M7 9h10v10H7zM10 9V5h10v10h-3',
+      expand: 'M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4',
+      close: 'M6 6l12 12M18 6 6 18',
+    };
+    function setIcon(control: HTMLButtonElement, icon: keyof typeof glyphs, label: string) {
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('viewBox', '0 0 24 24');
+      svg.setAttribute('fill', 'none');
+      svg.setAttribute('stroke', 'currentColor');
+      svg.setAttribute('stroke-width', '1.75');
+      svg.setAttribute('aria-hidden', 'true');
+      const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      path.setAttribute('d', glyphs[icon]);
+      svg.append(path);
+      control.replaceChildren(svg);
+      control.classList.add('icon');
+      control.setAttribute('aria-label', label);
+      control.title = label;
+    }
     const move = button('Move');
+    setIcon(move, 'move', 'Move overlay');
+    setIcon(close, 'close', 'Close overlay');
+    setIcon(minimize, 'minus', 'Minimize overlay');
     const resize = button('Resize');
+    const expand = button('Expand overlay', () => {
+      maskPrevious(host);
+      if (created.expanded) {
+        scope.shadowMindGeometry = scope.shadowMindBeforeExpand ?? clamp(bounds());
+        clearExpansion();
+      } else {
+        scope.shadowMindBeforeExpand = { ...clamp(bounds()) };
+        scope.shadowMindExpanded = true;
+        created.expanded = true;
+        setIcon(expand, 'restore', 'Restore previous size');
+      }
+      fit();
+      restoreScroll();
+    });
+    function clearExpansion() {
+      created.expanded = false;
+      delete scope.shadowMindExpanded;
+      delete scope.shadowMindBeforeExpand;
+      setIcon(expand, 'expand', 'Expand overlay');
+    }
+    setIcon(expand, scope.shadowMindExpanded ? 'restore' : 'expand', scope.shadowMindExpanded ? 'Restore previous size' : 'Expand overlay');
     const reset = button('Reset position', () => {
       maskPrevious(host);
       delete scope.shadowMindGeometry;
+      clearExpansion();
       fit();
     });
     const pause = button('Pause', (control) =>
@@ -573,6 +638,12 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
         screen.height - 8,
         size === 'compact' ? 340 : size === 'large' ? 540 : 450,
       );
+      if (created.expanded) {
+        const w = Math.min(screen.width, Math.max(width, 520));
+        const h = Math.min(screen.height, Math.max(height, 540));
+        const prior = scope.shadowMindGeometry ?? scope.shadowMindBeforeExpand;
+        return clamp({ x: prior?.x ?? screen.x + screen.width - w - 8, y: prior?.y ?? screen.y + 8, width: w, height: h });
+      }
       return (
         scope.shadowMindGeometry ?? {
           x: screen.x + screen.width - width - 8,
@@ -607,10 +678,11 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
       section.style.maxHeight = maxHeight;
     }
     function adjust(control: HTMLButtonElement, mode: 'move' | 'resize') {
-      control.className = mode;
+      control.classList.add(mode);
       control.title = `${mode === 'move' ? 'Move' : 'Resize'} overlay with a pointer or arrow keys`;
       function update(start: Bounds, dx: number, dy: number) {
         maskPrevious(host);
+        if (created.expanded) clearExpansion();
         scope.shadowMindGeometry = clamp(
           mode === 'move'
             ? { ...start, x: start.x + dx, y: start.y + dy }
@@ -686,6 +758,8 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
       jump,
       prefs: data.appearance,
       collapsed: false,
+      expanded: Boolean(scope.shadowMindExpanded),
+      clearExpansion,
       setCollapsed,
       fit,
       dispose: () => {
@@ -702,7 +776,7 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
     mark.className = 'brand-mark';
     mark.textContent = '◇';
     mark.setAttribute('aria-hidden', 'true');
-    header.append(mark, title, move, minimize, close);
+    header.append(mark, title, move, minimize, expand, close);
     nav.append(pause, audio, video, analyze, screenshot, mode, generate, reset);
     footer.append(transcriptButton, jump, resize);
     section.append(header, statusRow, sessionTools, feedback, questionPreview);
@@ -719,6 +793,7 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
   if (scope.shadowMindOverlaySize !== data.appearance?.overlaySize || scope.shadowMindOverlayReset !== data.overlayReset) {
     maskPrevious(panel.host);
     delete scope.shadowMindGeometry;
+    panel.clearExpansion();
   }
   scope.shadowMindOverlayReset = data.overlayReset;
   scope.shadowMindOverlaySize = data.appearance?.overlaySize;
