@@ -63,3 +63,18 @@ it('preserves the server protocol mismatch without exposing response details', a
     }),
   );
 });
+
+it('preserves a structured usage limit instead of reporting transient throttling', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () =>
+      Response.json({ error: { code: 'USAGE_LIMIT', retryable: false } }, { status: 429 }),
+    ),
+  );
+  await expect(createSession(new AbortController().signal)).rejects.toThrow('USAGE_LIMIT');
+});
+
+it('retains status-based fallback for non-JSON proxy errors', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => new Response('Proxy error', { status: 429 })));
+  await expect(createSession(new AbortController().signal)).rejects.toThrow('RATE_LIMITED');
+});

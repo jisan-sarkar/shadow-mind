@@ -35,6 +35,8 @@ function captureFailure(error: unknown): string {
   switch (error instanceof Error ? error.message : '') {
     case 'RATE_LIMITED':
       return 'Capture stopped because a request limit was reached.';
+    case 'USAGE_LIMIT':
+      return 'Capture stopped because a personal usage limit was reached. Review Usage settings.';
     case 'PROVIDER_UNAVAILABLE':
       return 'Capture stopped because the media provider is unavailable or disabled.';
     case 'BACKPRESSURE':
@@ -388,6 +390,13 @@ export class SessionManager {
       }
       return;
     }
+    if (event.type === 'error' && !event.requestId && event.error.code === 'USAGE_LIMIT') {
+      const notice = captureFailure(new Error(event.error.code));
+      if (event.source === 'remote_audio' && this.#state.capture === 'active')
+        void this.#pause(notice);
+      else this.#patch({ notice: 'A personal usage limit was reached. Review Usage settings.' });
+      return;
+    }
     if (event.type === 'error' && !event.requestId && event.error.providerIssue) {
       const { providerIssue } = event.error;
       const notice = providerIssueMessage[providerIssue];
@@ -492,17 +501,19 @@ export class SessionManager {
       const token = this.#token;
       const reason = error instanceof Error ? error.message : '';
       const notice =
-        reason === 'RATE_LIMITED'
-          ? 'Too many attempts. Wait a minute and try again.'
-          : reason === 'FORBIDDEN'
-            ? 'The backend blocked this extension. Check the allowed origins.'
-            : reason === 'UNSUPPORTED_VERSION'
-              ? 'Extension and backend versions are incompatible. Update them together.'
-              : reason === 'UNAUTHENTICATED'
-                ? 'Session expired or authentication failed. Create a new session.'
-                : timedOut || reason.includes('timed out')
-                  ? 'Connection timed out. Check the backend and try again.'
-                  : 'Could not connect. Check that the backend is running and allows this extension.';
+        reason === 'USAGE_LIMIT'
+          ? 'A personal usage limit was reached. Review Usage settings.'
+          : reason === 'RATE_LIMITED'
+            ? 'Too many attempts. Wait a minute and try again.'
+            : reason === 'FORBIDDEN'
+              ? 'The backend blocked this extension. Check the allowed origins.'
+              : reason === 'UNSUPPORTED_VERSION'
+                ? 'Extension and backend versions are incompatible. Update them together.'
+                : reason === 'UNAUTHENTICATED'
+                  ? 'Session expired or authentication failed. Create a new session.'
+                  : timedOut || reason.includes('timed out')
+                    ? 'Connection timed out. Check the backend and try again.'
+                    : 'Could not connect. Check that the backend is running and allows this extension.';
       this.#reset(notice, 'failed');
       if (token) void endSession(token).catch(() => {});
     } finally {
@@ -1427,6 +1438,8 @@ export class SessionManager {
       switch (error instanceof Error ? error.message : '') {
         case 'RATE_LIMITED':
           throw new Error('Analysis limit reached. Wait briefly and try again.');
+        case 'USAGE_LIMIT':
+          throw new Error(askFailure('USAGE_LIMIT'));
         case 'BACKPRESSURE':
           throw new Error('The backend is busy. Wait for the current analysis to finish.');
         case 'INVALID_STATE':

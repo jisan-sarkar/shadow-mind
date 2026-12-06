@@ -58,11 +58,13 @@ export async function createSession(signal: AbortSignal) {
     redirect: 'error',
     signal,
   });
-  if (response.status === 403) throw new Error('FORBIDDEN');
-  if (response.status === 429) throw new Error('RATE_LIMITED');
   if (!response.ok) {
     const error = apiErrorResponseSchema.safeParse(await response.json().catch(() => null));
-    throw new Error(error.success ? error.data.error.code : 'Session creation failed');
+    if (error.success) throw new Error(error.data.error.code);
+    // Proxies may return a status without the backend's structured error body.
+    if (response.status === 403) throw new Error('FORBIDDEN');
+    if (response.status === 429) throw new Error('RATE_LIMITED');
+    throw new Error('Session creation failed');
   }
   const result = createSessionResponseSchema.safeParse(await response.json().catch(() => null));
   if (!result.success) throw new Error('Invalid session response');

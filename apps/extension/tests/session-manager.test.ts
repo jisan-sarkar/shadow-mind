@@ -655,6 +655,36 @@ describe('explicit capture operations', () => {
     }
   });
 
+  it('pauses audio after a non-retryable usage limit instead of continuing transcription', async () => {
+    const manager = await setupCapture();
+    try {
+      const stream = Promise.withResolvers<MediaStream>();
+      media.open.mockReturnValueOnce(stream.promise);
+      const start = manager.execute({
+        type: 'start',
+        tabId: 1,
+        intentId: 'first',
+        streamId: 'fixture',
+      });
+      const cancelled = expect(start).rejects.toThrow();
+      await vi.waitFor(() => expect(manager.status.capture).toBe('active'));
+      transport.receive({
+        type: 'error',
+        version: PROTOCOL_VERSION,
+        source: 'remote_audio',
+        error: { code: 'USAGE_LIMIT', retryable: false },
+      });
+      stream.reject(new Error('Cancelled'));
+      await cancelled;
+      expect(manager.status).toMatchObject({
+        capture: 'paused',
+        notice: expect.stringContaining('personal usage limit'),
+      });
+    } finally {
+      manager.dispose();
+    }
+  });
+
   it.each([
     ['RATE_LIMITED', 'a request limit was reached'],
     ['PROVIDER_UNAVAILABLE', 'the media provider is unavailable'],
