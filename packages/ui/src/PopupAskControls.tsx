@@ -83,7 +83,7 @@ export function PopupAskMenu({
       const left = Math.max(8, Math.min(viewport.clientWidth - width - 8, kind === 'input' ? rect.left : rect.right - width));
       const maxHeight = Math.max(40, up ? above : below);
       Object.assign(menu.style, {
-        position: 'fixed', left: left + 'px', right: 'auto', width: width + 'px',
+        position: 'fixed', left: left + 'px', right: 'auto', width: width + 'px', maxWidth: width + 'px',
         top: up ? 'auto' : rect.bottom + 5 + 'px', bottom: up ? viewport.clientHeight - rect.top + 5 + 'px' : 'auto',
         maxHeight: maxHeight + 'px', overflowY: 'auto',
       });
