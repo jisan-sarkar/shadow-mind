@@ -11,11 +11,13 @@ export function AnswerBehavior({
   change,
   disabled,
   compact = false,
+  extensionLayout = false,
 }: {
   preferences?: AnswerPreferences | undefined;
   change: (preferences: AnswerPreferences) => void;
   disabled?: boolean | undefined;
   compact?: boolean;
+  extensionLayout?: boolean;
 }) {
   const prefix = useId();
   const intelligence = preferences.intelligence ?? defaultIntelligenceSettings;
@@ -57,9 +59,23 @@ export function AnswerBehavior({
         >
           <legend>Response preferences</legend>
           <p className="behavior-section-description">
-            Choose your default response style and language.
+            {extensionLayout ? 'Default behavior for new sessions.' : 'Choose your default response style and language.'}
           </p>
           <div className="behavior-preference-grid">
+            {extensionLayout ? (
+              <div className="behavior-field b09-mode-field">
+                <span id={prefix + 'mode-label'}>Answer mode</span>
+                <div className="b09-mode" role="radiogroup" aria-labelledby={prefix + 'mode-label'} aria-describedby={prefix + 'mode-help'}>
+                  {([['automatic', 'Automatic'], ['on-demand', 'On-demand']] as const).map(([value, label]) => (
+                    <label key={value}>
+                      <input type="radio" name={prefix + 'mode'} value={value} checked={preferences.mode === value} onChange={() => change({ ...preferences, mode: value })} />
+                      {label}
+                    </label>
+                  ))}
+                </div>
+                <small id={prefix + 'mode-help'}>{preferences.mode === 'automatic' ? 'Generate answers when relevant questions are detected from authorized inputs.' : 'Detect questions, but generate answers only when requested.'}</small>
+              </div>
+            ) : (
             <div className="behavior-field">
               <label htmlFor={prefix + 'mode'}>Answer mode</label>
               <select
@@ -73,6 +89,7 @@ export function AnswerBehavior({
                 <option value="on-demand">On-demand</option>
               </select>
             </div>
+            )}
             <div className="behavior-field">
               <label htmlFor={prefix + 'length'}>Response length</label>
               <select
