@@ -41,7 +41,6 @@ import type { KnowledgeCatalog, LiveSnapshot, ProviderIssue } from '@shadow-mind
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import type { CaptureSource } from '@shadow-mind/shared';
 import { AUDIO_LEVEL_BARS } from '../../capture/audio-processor';
-import { PairingCode } from '../../components/PairingCode';
 import { readAiCapabilities } from '../../lib/ai-settings';
 import { readKnowledgeCatalog } from '../../lib/knowledge';
 import { useExtensionTheme } from '../../lib/theme';
@@ -93,7 +92,7 @@ export default function App() {
   const [feed, setFeed] = useState<SessionFeed>();
   const live: LiveSnapshot | null =
     status.phase === 'ready' && feed?.session === status.session ? (feed?.live ?? null) : null;
-  const [screen, setScreen] = useState<'session' | 'actions' | 'ready'>('session');
+  const [screen, setScreen] = useState<'initial' | 'session' | 'actions' | 'ready'>('initial');
   const [retryQuestion, setRetryQuestion] = useState<{ session: string; text: string }>();
   const [shareOpen, setShareOpen] = useState(false);
   const [endConfirmOpen, setEndConfirmOpen] = useState(false);
@@ -112,7 +111,7 @@ export default function App() {
   const [reviewPermissions, setReviewPermissions] = useState(false);
   const [permissionsDialogOpen, setPermissionsDialogOpen] = useState(false);
   const [analysisAuthorizationRequest, setAnalysisAuthorizationRequest] = useState(0);
-  const consentOrigin = useRef<'session' | 'actions' | 'ready'>('session');
+  const consentOrigin = useRef<typeof screen>('session');
   const [library, setLibrary] = useState<KnowledgeCatalog>();
   const [profileChoice, setProfileChoice] = useState<string | null>();
   const [profilePreferenceReady, setProfilePreferenceReady] = useState(false);
@@ -349,6 +348,7 @@ export default function App() {
     running.current = operation;
     setBusy(true);
     setStarting(command.type === 'connect');
+    if (command.type === 'connect') setScreen('initial');
     setError('');
     setProviderIssue(undefined);
     setCheckingProvider(command.type === 'begin' || command.type === 'authorize-live');
@@ -362,6 +362,7 @@ export default function App() {
         return;
       }
       if (revision === update.current) setStatus(reply.status);
+      if (command.type === 'connect' && reply.status.phase === 'ready') setScreen('ready');
       return reply;
     } catch {
       if (running.current === operation)
@@ -404,15 +405,15 @@ export default function App() {
   }
   async function selectOverlay() {
     if (overlayVisible) {
-      await run({ type: 'hide-overlay' });
-      return;
+      return Boolean(await run({ type: 'hide-overlay' }));
     }
     if (status.overlayReady) {
-      await run({ type: 'control', action: { type: 'view', view: 'overlay' } });
-      return;
+      return Boolean(await run({ type: 'control', action: { type: 'view', view: 'overlay' } }));
     }
     const reply = await run({ type: 'inspect-meeting' });
-    if (reply?.meeting) await run({ type: 'enable-overlay', meeting: reply.meeting });
+    return Boolean(
+      reply?.meeting && (await run({ type: 'enable-overlay', meeting: reply.meeting })),
+    );
   }
   async function askLive(input: 'audio' | 'vision' | 'resume') {
     const reply = await run({ type: 'inspect-meeting' });
@@ -464,7 +465,6 @@ export default function App() {
     })();
   }, [busy, status.resumePrompt, status.phase]);
 
-  const code = status.pairingExpiresAt && status.pairingExpiresAt > now ? status.pairingCode : null;
   const levels =
     status.activityAt && now - status.activityAt < 1200 && status.audioLevels?.length
       ? status.audioLevels
@@ -477,38 +477,17 @@ export default function App() {
     status.controls?.vision ?? (status.vision && status.vision !== 'off' ? 'active' : 'off');
   const view = status.controls?.view ?? (status.viewerMode === 'live' ? 'companion' : undefined);
   const overlayVisible = status.overlayReady && view === 'overlay';
-  const viewControls = (
-    <div className="session-views" role="group" aria-label="Answer view">
-      <button
-        type="button"
-        disabled={busy}
-        aria-pressed={Boolean(overlayVisible)}
-        onClick={() => void selectOverlay()}
-      >
-        {overlayVisible ? 'Hide overlay' : 'In-Tab Overlay'}
-      </button>
-      <button
-        type="button"
-        disabled={busy}
-        aria-pressed={view === 'companion'}
-        onClick={() => void run({ type: 'open-companion' })}
-      >
-        Web Companion
-      </button>
-    </div>
-  );
   const masterPaused = status.controls?.paused;
-  const announcement = code
-    ? 'Pairing code available.'
-    : active && status.inputSince && status.source
+  const announcement =
+    active && status.inputSince && status.source
       ? `Capture started. ${sourceLabels[status.source]}.`
-      : status.viewerMode && (status.startedAt ? 'Capture paused.' : 'Companion connected.');
+      : status.phase === 'ready' && (status.startedAt ? 'Capture paused.' : 'Session active.');
 
   useEffect(() => {
     if (status.phase !== 'ready') {
       setConsent(undefined);
       setAcknowledged(false);
-      setScreen('session');
+      setScreen('initial');
       setShareOpen(false);
       setEndConfirmOpen(false);
       setProfile('');
@@ -525,6 +504,7 @@ export default function App() {
   }, [status.phase]);
   useEffect(() => {
     if (!status.askFocus) return;
+    setScreen('session');
     setAskOpen(true);
     const frame = requestAnimationFrame(() => askPanel.current?.querySelector('textarea')?.focus());
     return () => cancelAnimationFrame(frame);
@@ -586,7 +566,7 @@ export default function App() {
         visionState === 'active' && !busy ? () => run({ type: 'capture-answer' }) : undefined
       }
       disabled={
-        (!askOpen && status.viewerMode !== 'live') ||
+        (!askOpen && manual) ||
         Boolean(masterPaused) ||
         status.phase !== 'ready'
       }
@@ -805,7 +785,7 @@ export default function App() {
       {askOpen ? 'Close Ask AI' : 'Ask AI'}
     </button>
   );
-  const composerHidden = !askOpen && status.viewerMode !== 'live';
+  const composerHidden = !askOpen && manual;
   const composerPanel = (
     <div ref={askPanel} id="popup-ask-panel" hidden={composerHidden}>
       {askComposer}
@@ -894,9 +874,12 @@ export default function App() {
   const captureFrame =
     visionState === 'active' ? () => void run({ type: 'capture-answer' }) : undefined;
   const connectedLayout =
-    status.phase === 'ready' && status.viewerMode === 'live' && !consent && screen === 'session';
+    status.phase === 'ready' &&
+    status.viewerMode !== 'manual' &&
+    !consent &&
+    (screen === 'session' || (screen === 'initial' && status.viewerMode === 'live'));
   const manualLayout =
-    status.phase === 'ready' && status.viewerMode === 'manual' && !consent && screen === 'session';
+    status.phase === 'ready' && manual && !consent && screen !== 'actions';
   const workspaceLayout = connectedLayout || manualLayout;
   const optionsLayout = status.phase === 'ready' && (screen === 'actions' || Boolean(consent));
   const sessionChrome = workspaceLayout || optionsLayout;
@@ -994,9 +977,12 @@ export default function App() {
     serverStatus === 'reachable' &&
     providerConfiguration === 'configured';
   const readyLauncher =
-    status.phase === 'ready' && status.viewerMode === 'live' && screen === 'ready' && !consent;
-  // The legacy pairing path remains available until independent sessions are integrated.
-  // Session Ready is available for an actually connected session; sharing is gated.
+    status.phase === 'ready' &&
+    !manual &&
+    !consent &&
+    (screen === 'ready' || (screen === 'initial' && !status.viewerMode));
+  // A ready owner session exists before any viewer joins. Sharing remains
+  // unavailable until the server can issue a genuine reusable invitation.
   if (createPending || createFailed || readyLauncher || disconnected) {
     const captureStatus = masterPaused
       ? 'Capture suspended'
@@ -1058,12 +1044,14 @@ export default function App() {
             busy={busy}
             captureStatus={captureStatus}
             onOverlay={() => {
-              setScreen('session');
-              if (!overlayVisible) void selectOverlay();
+              void (async () => {
+                if (overlayVisible || (await selectOverlay())) setScreen('session');
+              })();
             }}
             onWeb={() => {
-              setScreen('session');
-              void run({ type: 'open-companion' });
+              void (async () => {
+                if (await run({ type: 'open-companion' })) setScreen('session');
+              })();
             }}
             onContinue={() => setScreen('session')}
             onEnd={() => setEndConfirmOpen(true)}
@@ -1217,14 +1205,8 @@ export default function App() {
           moreButton={shortcutsButton}
           onShare={() => setShareOpen(true)}
           showShare={!optionsLayout}
-          statusLabel={
-            optionsLayout && !status.viewerMode
-              ? code
-                ? 'Awaiting pairing'
-                : 'Code expired'
-              : 'Connected'
-          }
-          statusTone={optionsLayout && !status.viewerMode ? (code ? 'pending' : 'warn') : 'good'}
+          statusLabel="Connected"
+          statusTone="good"
           onSettings={openSettings}
           onHistory={openSessionHistory}
           onQuickCommands={() => setShortcutsOpen((open) => !open)}
@@ -1532,7 +1514,7 @@ export default function App() {
           profile={selectProfile}
           extraActions={
             <div className="b06-actions">
-              {status.viewerMode === 'live' && (
+              {!manual && (
                 <button type="button" onClick={() => setScreen('ready')}>
                   <SessionIcon name="qr" /> Session link &amp; QR
                 </button>
@@ -1691,35 +1673,7 @@ export default function App() {
             </button>
           </div>
         </section>
-      ) : !status.viewerMode ? (
-        <section className="stack centered pairing-view" aria-label="Pair companion">
-          {inputTools}
-          {Boolean(live?.cards.length || live?.conversation?.entries.length) && recentAnswers}
-          {composerPanel}
-          {status.mediaEnabled && viewControls}
-          {status.controls?.requestedView === 'companion' && (
-            <p role="status">Connecting to Web Companion…</p>
-          )}
-          {!code && (
-            <h2>{status.viewerPaired ? 'Waiting for companion' : 'Pairing code expired'}</h2>
-          )}
-          {code && status.pairingExpiresAt && (
-            <PairingCode code={code} expiry={status.pairingExpiresAt} now={now} />
-          )}
-          {!code && (
-            <button className="primary" disabled={busy} onClick={() => act('renew')}>
-              {status.viewerPaired ? 'Reconnect companion' : 'Get a new code'}
-            </button>
-          )}
-          <div className="pairing-footer">
-            {askLauncher}
-            {openCompanion}
-            <button className="quiet" onClick={() => act('end')}>
-              End Session
-            </button>
-          </div>
-        </section>
-      ) : status.viewerMode === 'live' ? (
+      ) : connectedLayout ? (
         <section className="stack live-popup" aria-label="Session controls">
           <div className="live-toolbar">
             <AnalysisTools
@@ -1738,7 +1692,7 @@ export default function App() {
                       input={input === 'audio' ? 'audio' : 'video'}
                       state={state}
                       paused={Boolean(masterPaused)}
-                      disabled={busy || !status.mediaEnabled}
+                      disabled={busy || !status.mediaEnabled || status.viewerMode !== 'live'}
                       onToggle={() =>
                         state === 'active'
                           ? void run({ type: 'control', action: { type: input, enabled: false } })

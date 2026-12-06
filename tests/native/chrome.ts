@@ -444,6 +444,11 @@ try {
   async function click(label: string) {
     // The approved connected toolbar groups navigation in two disclosure menus.
     // Exercise the visible trigger before invoking a relocated action.
+    if (
+      label === 'In-Tab Overlay' &&
+      (await popup<boolean>("Boolean(document.querySelector('.v617-ready'))"))
+    )
+      label = 'Open overlay';
     const connected = await popup<boolean>("Boolean(document.querySelector('.b04-popup'))");
     if (connected) {
       if (label === 'Session actions') label = 'Session options';
@@ -501,13 +506,22 @@ try {
   const stopped = { badge: '', active: 0 };
 
   async function readCode() {
+    await expect.poll(popupText).toContain('Session ready');
+    await expect.poll(popupText).not.toContain('Your pairing code');
+    // Legacy protocol coverage only: the owner UI no longer exposes the
+    // six-digit pairing code as its session launcher.
     let code = '';
     await expect
       .poll(async () => {
-        code = await popup<string>("document.querySelector('output')?.textContent?.trim() ?? ''");
+        code = await popup<string>(
+          `(async () => {
+            const reply = await chrome.runtime.sendMessage({ target: 'worker', command: { type: 'status' } });
+            return reply.ok && reply.status.phase === 'ready' ? reply.status.pairingCode ?? '' : '';
+          })()`,
+        );
         return code;
       })
-      .toMatch(/^[0-9]{3} [0-9]{3}$/);
+      .toMatch(/^[0-9]{6}$/);
     await expectPopupFits();
     return code;
   }
@@ -1320,10 +1334,18 @@ try {
   );
   await click('Create session');
   const code = await readCode();
-  await toolbarShot('pairing');
-  await popup("Object.defineProperty(navigator, 'clipboard', { value: undefined })");
-  await click('Copy code');
-  await expect.poll(popupText).toContain('Select the code to copy it.');
+  await toolbarShot('session-ready-before-viewer');
+  await expect.poll(indicators).toEqual(stopped);
+  await expect
+    .poll(() =>
+      popup<boolean>(
+        "Boolean(document.querySelector('.v617-ready .v617-copy-button:disabled'))",
+      ),
+    )
+    .toBe(true);
+  await click('Continue in popup');
+  await expect.poll(popupText).toContain('No continuous capture');
+  await expect.poll(indicators).toEqual(stopped);
   const viewer = await pairManual(code);
   await expectFixtureIdle(meeting);
   assert.equal(await popup('document.querySelector("output") === null'), true);
@@ -2521,12 +2543,20 @@ try {
         viewerPaired: false,
         pairingCode: '012345',
         pairingExpiresAt: now + 60_000,
+        vision: 'off',
+        capture: 'idle',
       },
-      text: 'Your pairing code',
+      text: 'No continuous capture',
     },
     {
-      status: { phase: 'ready', viewerMode: undefined, viewerPaired: false },
-      text: 'Pairing code expired',
+      status: {
+        phase: 'ready',
+        viewerMode: undefined,
+        viewerPaired: false,
+        vision: 'off',
+        capture: 'idle',
+      },
+      text: 'No continuous capture',
     },
     { status: { phase: 'connecting' }, text: 'Creating session…' },
     { status: { phase: 'ending' }, text: 'Ending session…' },
