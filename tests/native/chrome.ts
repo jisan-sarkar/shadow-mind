@@ -693,7 +693,19 @@ try {
   const screenshotShortcut = shortcutSettings.locator('dl > div').filter({
     has: settings.getByText('Analyze Screenshot', { exact: true }),
   });
-  await expect(screenshotShortcut.locator('kbd')).toHaveText(command.shortcut || 'Unassigned');
+  const actualCommands = await settings.evaluate(() => chrome.commands.getAll());
+  const assignments = new Map(actualCommands.map(({ name, shortcut }) => [name, shortcut ?? '']));
+  const commandRows = shortcutSettings.locator('[data-command-id]');
+  await expect(commandRows).toHaveCount(13);
+  for (const id of await commandRows.evaluateAll((rows) => rows.map((row) => row.getAttribute('data-command-id')!))) {
+    const row = shortcutSettings.locator('[data-command-id="' + id + '"]');
+    const binding = row.locator('.b10-keys');
+    const value = assignments.get(id);
+    await expect(binding).toHaveAttribute('data-state', value === undefined ? 'unavailable' : value ? 'assigned' : 'unassigned');
+    if (value) await expect(binding.locator('kbd')).toHaveText(value.split(/\s*\+\s*/));
+    else await expect(binding).toHaveText(value === undefined ? '—' : 'Unassigned');
+  }
+  await expect(screenshotShortcut.locator('.b10-keys')).toHaveAttribute('aria-label', command.shortcut ? 'Shortcut: ' + command.shortcut : 'Unassigned');
   await expect(shortcutSettings.getByText('Unassigned').first()).toBeVisible();
   await expect(
     shortcutSettings.getByRole('heading', { name: 'Essential shortcuts' }),
@@ -730,6 +742,31 @@ try {
   const shortcutPage = await shortcutPageOpening;
   await shortcutPage.waitForURL('chrome://extensions/shortcuts');
   await shortcutPage.close();
+  await expect(shortcutSettings.locator('.b10-assignment small[role="status"]')).toContainText('commands assigned');
+  await shortcutSettings.getByText('Having trouble with shortcuts?', { exact: true }).click();
+  await expect(shortcutSettings.getByText('Check that the command is assigned', { exact: false })).toBeVisible();
+  await expect(shortcutSettings.getByText('Shortcuts follow the same session permissions and capture authorization requirements as on-screen controls.')).toBeVisible();
+  await shortcutSettings.getByText('Having trouble with shortcuts?', { exact: true }).click();
+  // Exercise the actual UI's failed-read/retry branch without altering any real command assignment.
+  await settings.evaluate(() => {
+    const original = chrome.commands.getAll;
+    chrome.commands.getAll = (() => Promise.reject(new Error('Synthetic read failure'))) as typeof original;
+    window.dispatchEvent(new Event('focus'));
+    Object.defineProperty(window, '__restoreCommandRead', { configurable: true, value: () => { chrome.commands.getAll = original; } });
+  });
+  try {
+    await expect(shortcutSettings.getByText('Browser assignments are unavailable.', { exact: true })).toBeVisible();
+    await expect(shortcutSettings.locator('.b10-keys[data-state="unavailable"]')).toHaveCount(13);
+  } finally {
+    await settings.evaluate(() => {
+      const fixture = window as Window & { __restoreCommandRead?: () => void };
+      fixture.__restoreCommandRead?.();
+      delete fixture.__restoreCommandRead;
+    });
+  }
+  await shortcutSettings.getByRole('button', { name: 'Retry', exact: true }).click();
+  await expect(shortcutSettings.locator('.b10-assignment small[role="status"]')).toContainText('commands assigned');
+  await expect(shortcutSettings.getByRole('button', { name: 'Manage Shortcuts' })).toBeFocused();
   if (shots) await shortcutSettings.screenshot({ path: resolve(shots, 'phase3-shortcuts.png') });
 
   await settingsNav.getByRole('link', { name: 'AI configuration' }).click();
