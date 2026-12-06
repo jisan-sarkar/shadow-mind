@@ -102,10 +102,19 @@ export default function App() {
   const [preferenceReadAttempt, setPreferenceReadAttempt] = useState(0);
   const qualityState = useCaptureQuality();
   const [answerSettingsNotice, setAnswerSettingsNotice] = useState('');
+  const [behaviorResetOpen, setBehaviorResetOpen] = useState(false);
+  const [behaviorSavedVisible, setBehaviorSavedVisible] = useState(false);
   const [preferencesError, setPreferencesError] = useState(false);
   const saves = useRef(Promise.resolve());
   const revision = useRef(0);
   const persisted = useRef(defaultAnswerPreferences);
+  const latestPreferences = useRef(defaultAnswerPreferences);
+  useEffect(() => {
+    if (answerSettingsNotice !== 'Preferences saved.') { setBehaviorSavedVisible(false); return; }
+    setBehaviorSavedVisible(true);
+    const timeout = window.setTimeout(() => setBehaviorSavedVisible(false), 3000);
+    return () => window.clearTimeout(timeout);
+  }, [answerSettingsNotice, preferencesSaving]);
   useEffect(() => {
     let active = true;
     setPreferencesReady(false);
@@ -119,6 +128,7 @@ export default function App() {
         const parsed = answerPreferencesSchema.safeParse(value === undefined ? defaultAnswerPreferences : value);
         if (!parsed.success) throw new Error('Saved answer preferences are invalid.');
         persisted.current = parsed.data;
+        latestPreferences.current = parsed.data;
         setAnswerPreferences(parsed.data);
         setPreferencesReady(true);
       })
@@ -165,6 +175,7 @@ export default function App() {
       return;
     }
     const current = ++revision.current;
+    latestPreferences.current = parsed.data;
     setAnswerPreferences(parsed.data);
     setPreferencesError(false);
     setAnswerSettingsNotice('Saving preferences…');
@@ -176,6 +187,7 @@ export default function App() {
         if (revision.current === current) setAnswerSettingsNotice('Preferences saved.');
       } catch {
         if (revision.current !== current) return;
+        latestPreferences.current = persisted.current;
         setAnswerPreferences(persisted.current);
         setPreferencesError(true);
         setAnswerSettingsNotice('Could not save answer preferences. Try again.');
@@ -183,6 +195,32 @@ export default function App() {
         if (revision.current === current) setPreferencesSaving(false);
       }
     });
+  }
+  function restoreBehaviorDefaults() {
+    if (!preferencesReady || preferencesSaving) return;
+    const current = latestPreferences.current;
+    const interval = current.intelligence?.visualSampleMs;
+    saveAnswerPreferences({
+      ...current,
+      mode: defaultAnswerPreferences.mode,
+      length: defaultAnswerPreferences.length,
+      tone: defaultAnswerPreferences.tone,
+      language: defaultAnswerPreferences.language,
+      programmingLanguage: defaultAnswerPreferences.programmingLanguage,
+      intelligence: {
+        ...current.intelligence,
+        sensitivity: defaultIntelligenceSettings.sensitivity,
+        suppressDuplicates: defaultIntelligenceSettings.suppressDuplicates,
+        transcriptionLanguage: defaultIntelligenceSettings.transcriptionLanguage,
+        detectionLanguage: defaultIntelligenceSettings.detectionLanguage,
+        useContext: defaultIntelligenceSettings.useContext,
+        formatAnswers: defaultIntelligenceSettings.formatAnswers,
+        includeVoiceContext: defaultIntelligenceSettings.includeVoiceContext,
+        ignoreOwnSpeech: defaultIntelligenceSettings.ignoreOwnSpeech,
+        ...(interval === undefined ? {} : { visualSampleMs: interval }),
+      },
+    });
+    setBehaviorResetOpen(false);
   }
   const { appearance, appearanceReady, appearanceLoadFailed, selectAppearance } =
     useExtensionTheme();
@@ -370,15 +408,15 @@ export default function App() {
               <AnswerBehavior
                 preferences={answerPreferences}
                 change={saveAnswerPreferences}
-                disabled={!preferencesReady}
+                disabled={!preferencesReady || preferencesSaving || behaviorResetOpen}
                 compact
                 extensionLayout
               />
-              <div className="behavior-support-grid">
+              <div className="behavior-support-grid b09-support">
                 <div className="behavior-context-card" id="knowledge-heading">
                   <div>
                     <h3>Context & instructions</h3>
-                    <p>Manage profiles, documents and custom instructions.</p>
+                    <p>Manage profiles, documents and global instructions.</p>
                   </div>
                   <CompanionLink page="context" label="Open in Web Companion" />
                 </div>
@@ -393,24 +431,27 @@ export default function App() {
                   audioBlocked={previewBlocked}
                 />
               </div>
-              <p
-                className="behavior-save-status"
-                role={preferencesError ? 'alert' : 'status'}
-                data-state={
-                  preferencesError
-                    ? 'error'
-                    : answerSettingsNotice === 'Saving preferences…'
-                      ? 'saving'
-                      : answerSettingsNotice === 'Preferences saved.'
-                        ? 'saved'
-                        : 'idle'
-                }
-                aria-live="polite"
-              >
-                {answerSettingsNotice ||
-                  (preferencesReady ? 'Changes save automatically.' : 'Loading preferences…')}
-              </p>
-              {!preferencesReady && preferencesError && <button type="button" onClick={() => setPreferenceReadAttempt((n) => n + 1)}>Retry preferences</button>}
+              <div className="b09-footer">
+                <p className="behavior-save-status b09-feedback"
+                  role={preferencesError ? 'alert' : 'status'}
+                  data-state={preferencesSaving ? 'saving' : preferencesError ? 'error' : !preferencesReady ? 'loading' : behaviorSavedVisible ? 'saved' : 'idle'}
+                  aria-live="polite">
+                  <span aria-hidden="true">{preferencesSaving || (!preferencesReady && !preferencesError) ? '↻' : behaviorSavedVisible ? '✓' : 'ⓘ'}</span>
+                  {preferencesError || preferencesSaving ? answerSettingsNotice : !preferencesReady ? 'Loading preferences…' : behaviorSavedVisible ? 'Preferences saved.' : 'Changes save automatically.'}
+                </p>
+                {!preferencesReady && preferencesError && <button type="button" onClick={() => setPreferenceReadAttempt((n) => n + 1)}>Retry preferences</button>}
+                <button className="quiet" type="button" disabled={!preferencesReady || preferencesSaving} onClick={() => setBehaviorResetOpen(true)}>Restore defaults</button>
+              </div>
+              {behaviorResetOpen && (
+                <div className="b09-reset-confirm" role="group" aria-label="Restore AI Behavior defaults">
+                  <strong>Restore AI Behavior defaults?</strong>
+                  <p>Only AI Behavior preferences will be reset. Capture settings, appearance, voice playback, saved AI credentials and context profiles will not be affected.</p>
+                  <div className="actions">
+                    <button type="button" onClick={() => setBehaviorResetOpen(false)}>Cancel</button>
+                    <button type="button" className="primary" disabled={preferencesSaving} onClick={restoreBehaviorDefaults}>Restore defaults</button>
+                  </div>
+                </div>
+              )}
             </section>
           )}
           {category === 'data' && (
