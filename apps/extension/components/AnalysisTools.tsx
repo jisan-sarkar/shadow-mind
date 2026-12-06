@@ -33,6 +33,7 @@ export function AnalysisTools({
   composerInputs?: boolean;
 }) {
   const [grant, setGrant] = useState(false);
+  const [pendingScreenshot, setPendingScreenshot] = useState<Extract<PopupCommand, { type: 'analyze-visible' }>>();
   const grantCheckbox = useRef<HTMLInputElement>(null);
   const handledAuthorization = useRef(0);
   const [preview, setPreview] = useState<{ id: string; url: string }>();
@@ -42,6 +43,7 @@ export function AnalysisTools({
   const blocked = busy || paused || status.analysisPending;
   useEffect(() => {
     setGrant(false);
+    setPendingScreenshot(undefined);
     setPreview(undefined);
     setInstruction('');
     handledAuthorization.current = authorizationRequest;
@@ -62,6 +64,11 @@ export function AnalysisTools({
 
   async function capture(command: PopupCommand) {
     if (!status.analysisAllowed) {
+      if (command.type === 'analyze-visible' && !command.attachment) {
+        const inspected = await run({ type: 'inspect-overlay' });
+        if (!inspected?.meeting || !inspected.status.session) return;
+        setPendingScreenshot({ ...command, meeting: inspected.meeting, session: inspected.status.session });
+      }
       setGrant(true);
       return;
     }
@@ -136,10 +143,11 @@ export function AnalysisTools({
           </div>
           <h3>Authorize on-demand analysis</h3>
           <p>
-            Share screenshots or explicitly selected text from approved tabs with the configured AI
+            Share screenshots or explicitly selected text from the active eligible tab with the configured AI
             provider only when you invoke analysis.
           </p>
           <small>One-time actions · Permission is limited to the current session.</small>
+          {pendingScreenshot?.meeting && <p>Screenshot source: {new URL(pendingScreenshot.meeting.url).hostname}. Confirm to analyze this tab now.</p>}
           <label className="consent-check">
             <input
               type="checkbox"
@@ -151,15 +159,19 @@ export function AnalysisTools({
                   type: 'allow-analysis',
                   authorized: true,
                   session: status.session,
-                }).then((reply) => {
-                  if (reply?.status.analysisAllowed) setGrant(false);
-                  else if (event.target.isConnected) event.target.checked = false;
+                }).then(async (reply) => {
+                  if (reply?.status.analysisAllowed) {
+                    setGrant(false);
+                    const requested = pendingScreenshot;
+                    setPendingScreenshot(undefined);
+                    if (requested) await run(requested);
+                  } else if (event.target.isConnected) event.target.checked = false;
                 });
               }}
             />
             Everyone has consented and this session permits AI assistance.
           </label>
-          <button type="button" className="quiet" disabled={busy} onClick={() => setGrant(false)}>
+          <button type="button" className="quiet" disabled={busy} onClick={() => { setGrant(false); setPendingScreenshot(undefined); }}>
             Cancel
           </button>
         </section>

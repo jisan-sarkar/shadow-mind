@@ -51,7 +51,7 @@ import type { SessionInvitation } from '../../components/SessionReady';
 import { popupCommand } from '../../lib/messaging';
 import { commands, isShortcut } from '../../lib/commands';
 import type { MeetingDocument, PopupCommand, SessionFeed } from '../../lib/messaging';
-import { initialStatus } from '../../session/session-state';
+import { hasLiveGrant, initialStatus } from '../../session/session-state';
 import type { SessionStatus } from '../../session/session-state';
 
 const RecentAnswers = lazy(() => import('../../components/RecentAnswers'));
@@ -457,8 +457,19 @@ export default function App() {
     await openOverlay();
   }
   async function askLive(input: 'audio' | 'vision' | 'resume') {
-    const reply = await run({ type: 'inspect-meeting' });
-    if (!reply?.meeting) return;
+    const reply = await run({ type: 'inspect-live' });
+    if (!reply?.meeting || !reply.status.session) return;
+    if (hasLiveGrant(reply.status, reply.meeting, input)) {
+      await run({
+        type: 'authorize-live',
+        meeting: reply.meeting,
+        input,
+        session: reply.status.session,
+        authorized: true,
+        reuseAuthorization: true,
+      });
+      return;
+    }
     setAcknowledged(false);
     consentOrigin.current = screen;
     setConsent({
@@ -486,6 +497,7 @@ export default function App() {
         type: 'authorize-live',
         meeting: consent.meeting,
         input: consent.input,
+        ...(status.session && { session: status.session }),
         authorized: true,
       });
     } else {
@@ -735,6 +747,9 @@ export default function App() {
     );
   }
   async function revokeContinuousInput(input: 'audio' | 'vision') {
+    if (status.session && !(await run({ type: 'forget-live-authorization', session: status.session, input })))
+      return false;
+    if (!manual && !masterPaused && status.controls?.[input] === 'off') return true;
     if (manual && input === 'audio') return Boolean(await run({ type: 'pause', speechOnly: true }));
     if (input === 'vision' && !status.controls)
       return Boolean(await run({ type: 'vision', enabled: false }));
@@ -755,9 +770,9 @@ export default function App() {
   }
   const audioGranted = manual
     ? manualAudio
-    : audioState === 'active' || audioState === 'authorization' || Boolean(masterPaused?.audio);
+    : audioState === 'active' || audioState === 'authorization' || Boolean(masterPaused?.audio || status.liveGrants?.audio);
   const videoGranted =
-    visionState === 'active' || visionState === 'authorization' || Boolean(masterPaused?.vision);
+    visionState === 'active' || visionState === 'authorization' || Boolean(masterPaused?.vision || status.liveGrants?.vision);
   const inputPermissions: SessionPermission[] = [
     {
       id: 'audio',
@@ -770,7 +785,7 @@ export default function App() {
           ? 'Capturing'
           : audioState === 'authorization'
             ? 'Awaiting authorization'
-            : 'Not authorized',
+            : status.liveGrants?.audio ? 'Authorized · Off' : 'Not authorized',
       revoke: () => revokeContinuousInput('audio'),
     },
     {
@@ -784,7 +799,7 @@ export default function App() {
           ? 'Capturing'
           : visionState === 'authorization'
             ? 'Awaiting authorization'
-            : 'Not authorized',
+            : status.liveGrants?.vision ? 'Authorized · Off' : 'Not authorized',
       revoke: () => revokeContinuousInput('vision'),
     },
     {
@@ -1667,9 +1682,9 @@ export default function App() {
               {consent.input === 'resume'
                 ? 'Resume the previously enabled inputs after obtaining renewed authorization.'
                 : consent.input === 'vision'
-                  ? 'Periodically capture visible frames from the approved tab for authorized AI assistance.'
+                  ? 'Periodically capture visible frames from this tab for authorized AI assistance. Your permission applies only to this document during this session.'
                   : consent.source === 'tab_audio'
-                    ? 'Continuously collect sound playing in the approved tab for transcription and authorized AI assistance, including supported meeting captions.'
+                    ? 'Continuously collect sound playing in this tab for authorized AI assistance. Supported meeting captions may also be used. Permission applies only to this document during this session.'
                     : consent.source === 'captions'
                       ? 'Collect available meeting captions from the approved tab.'
                       : consent.source === 'selection'
@@ -1712,7 +1727,7 @@ export default function App() {
               checked={acknowledged}
               onChange={(event) => setAcknowledged(event.target.checked)}
             />
-            Everyone has consented to this input and the session permits AI assistance.
+            Everyone has consented to this input and the session permits AI assistance. You can toggle this input off or revoke permission at any time.
           </label>
           <div className="actions b06-auth-buttons">
             <button onClick={cancelConsent}>Cancel</button>

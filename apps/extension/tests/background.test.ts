@@ -137,6 +137,40 @@ it('mounts the overlay on a regular webpage without granting capture', async () 
   expect(captureVisibleTab).not.toHaveBeenCalled();
 });
 
+it('allows explicit live-input inspection on a regular page without starting capture', async () => {
+  const url = 'https://example.test/';
+  const { send, getMediaStreamId, captureVisibleTab } = await setup(url);
+  await expect(send({ type: 'inspect-live' })).resolves.toMatchObject({
+    ok: true,
+    meeting: { ...meeting, url },
+    captionsAvailable: false,
+  });
+  expect(getMediaStreamId).not.toHaveBeenCalled();
+  expect(captureVisibleTab).not.toHaveBeenCalled();
+});
+
+it('rejects reuse of capture authorization for a different document', async () => {
+  const { send, getMediaStreamId } = await setup();
+  messaging.workerCommand.mockResolvedValue({
+    ok: true,
+    status: {
+      ...initialStatus(true),
+      phase: 'ready',
+      session: 'session',
+      liveGrants: { audio: { ...meeting, documentId: 'old' } },
+    },
+  });
+  await expect(send({
+    type: 'authorize-live',
+    meeting,
+    input: 'audio',
+    session: 'session',
+    authorized: true,
+    reuseAuthorization: true,
+  })).resolves.toMatchObject({ ok: false, message: expect.stringContaining('authorization changed') });
+  expect(getMediaStreamId).not.toHaveBeenCalled();
+});
+
 it('reports restricted browser pages before attempting overlay injection', async () => {
   const { send, executeScript } = await setup('chrome://extensions');
   await expect(send({ type: 'inspect-overlay' })).resolves.toMatchObject({

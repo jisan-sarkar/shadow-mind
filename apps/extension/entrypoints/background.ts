@@ -32,7 +32,7 @@ import type { MeetingDocument, OverlayRender, PopupCommand, Reply } from '../lib
 import { overlayGeometryKey, overlayResetToken, readOverlayGeometry, themeKey } from '../lib/theme';
 import { isShortcut, screenshotCommand } from '../lib/commands';
 import type { Shortcut } from '../lib/commands';
-import { initialStatus } from '../session/session-state';
+import { hasLiveGrant, initialStatus } from '../session/session-state';
 
 export default defineBackground(() => {
   const enabled = import.meta.env.VITE_ENABLE_MEDIA === 'true';
@@ -252,8 +252,8 @@ export default defineBackground(() => {
       pendingCapture = null;
       if (!command.speechOnly && !command.sourceChange) pendingDemand = null;
     }
-    if (command.type === 'inspect-meeting' || command.type === 'inspect-overlay') {
-      const overlayOnly = command.type === 'inspect-overlay';
+    if (command.type === 'inspect-meeting' || command.type === 'inspect-overlay' || command.type === 'inspect-live') {
+      const overlayOnly = command.type !== 'inspect-meeting';
       const { id, url } = await activeTab(overlayOnly);
       let meeting: MeetingDocument;
       try {
@@ -279,12 +279,20 @@ export default defineBackground(() => {
       return workerCommand({ type: 'overlay-ready', meeting: command.meeting, select: true });
     }
     if (command.type === 'authorize-live') {
+      if (command.reuseAuthorization || command.session) {
+        const current = await currentSession();
+        if (!current.ok) return current;
+        if (current.status.session !== command.session || current.status.phase !== 'ready')
+          return failure('The session changed. Review authorization again.');
+        if (command.reuseAuthorization && !hasLiveGrant(current.status, command.meeting, command.input))
+          return failure('Capture authorization changed. Review permissions and try again.');
+      }
       if (command.input !== 'resume') return authorizeLive({ ...command, input: command.input });
       if (pendingResume || !enabled || command.authorized !== true) return fail();
       const operation = {};
       pendingResume = operation;
       try {
-        if (!(await activeDocument(command.meeting)) || pendingResume !== operation) return fail();
+        if (!(await activeDocument(command.meeting, true)) || pendingResume !== operation) return fail();
         const resumed = await workerCommand({ type: 'control', action: { type: 'resume' } });
         if (!resumed.ok) return resumed;
         let result: Reply = resumed;
@@ -338,7 +346,12 @@ export default defineBackground(() => {
       return reply.ok && shortcut ? { ...reply, shortcut } : reply;
     }
     if (command.type === 'analyze-visible')
-      return demand(command.attachment ? 'attachment' : 'screenshot');
+      return demand(command.attachment ? 'attachment' : 'screenshot', command.meeting ? {
+        id: command.meeting.tabId,
+        url: command.meeting.url,
+        documentId: command.meeting.documentId,
+        session: command.session,
+      } : undefined);
     if (command.type === 'analyze-selection')
       return demand('selection', undefined, Boolean(command.attachment));
     if (command.type === 'preview-image') return previewImage(command, owner);
@@ -412,19 +425,21 @@ export default defineBackground(() => {
     const intent = { id: crypto.randomUUID(), tabId: meeting.tabId };
     pendingCapture = intent;
     try {
-      if (!(await activeDocument(meeting)) || pendingCapture !== intent)
+      if (!(await activeDocument(meeting, true)) || pendingCapture !== intent)
         return failure('The approved tab changed. Review authorization again.');
       const prepared = await workerCommand({
         type: 'prepare-live',
         meeting,
         input,
         intentId: intent.id,
+        ...(command.session && { session: command.session }),
+        ...(command.reuseAuthorization && { reuseAuthorization: true }),
       });
       if (!prepared.ok || !prepared.inputs) return prepared.ok ? fail() : prepared;
       // Wait for the native registry to observe release of the stream before replacing it.
       let id: string | undefined;
       for (let attempt = 0; attempt < 8; attempt++) {
-        if (!(await activeDocument(meeting)) || pendingCapture !== intent) return fail();
+        if (!(await activeDocument(meeting, true)) || pendingCapture !== intent) return fail();
         try {
           id = await streamId(meeting.tabId);
           break;
@@ -434,7 +449,7 @@ export default defineBackground(() => {
           await new Promise((resolve) => setTimeout(resolve, 70));
         }
       }
-      if (!id || !(await activeDocument(meeting)) || pendingCapture !== intent) return fail();
+      if (!id || !(await activeDocument(meeting, true)) || pendingCapture !== intent) return fail();
       return await workerCommand({
         type: 'start-live',
         meeting,
@@ -502,7 +517,7 @@ export default defineBackground(() => {
   }
 
   async function frameMask(meeting: MeetingDocument) {
-    if (!allowedTab(meeting.url)) return { ok: false };
+    if (!allowedOverlayTab(meeting.url)) return { ok: false };
     const tab = await chrome.tabs.get(meeting.tabId);
     if (tab.incognito || tab.status === 'loading' || tab.url !== meeting.url) return { ok: false };
     const document = await identifyDocument(meeting.tabId, meeting.url);
@@ -617,7 +632,7 @@ export default defineBackground(() => {
       if (analysisPending) return failure('Wait for the current analysis to finish.');
       if (kind === 'attachment' && (attachments?.length ?? 0) >= maxAttachments)
         return failure('Remove an attachment before adding another.');
-      const tab = await activeTab();
+      const tab = await activeTab(true);
       if (
         expected &&
         ((expected.id !== undefined && expected.id !== tab.id) ||
@@ -629,7 +644,7 @@ export default defineBackground(() => {
       const meeting = await identifyDocument(tab.id, tab.url);
       const same = async () =>
         pendingDemand === operation &&
-        (await activeDocument(meeting)) &&
+        (await activeDocument(meeting, true)) &&
         pendingDemand === operation;
       if ((expected?.documentId && expected.documentId !== meeting.documentId) || !(await same()))
         return failure('The approved tab changed.');
@@ -1183,9 +1198,9 @@ export default defineBackground(() => {
       Number.isInteger(message.tabId) &&
       typeof message.url === 'string' &&
       typeof message.documentId === 'string' &&
-      (message.target === 'confirm-overlay'
-        ? allowedOverlayTab(message.url)
-        : allowedTab(message.url))
+      (message.target === 'read-visible-caption'
+        ? allowedTab(message.url)
+        : allowedOverlayTab(message.url))
     ) {
       void chrome.tabs
         .get(message.tabId)

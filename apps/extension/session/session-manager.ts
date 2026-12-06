@@ -16,7 +16,7 @@ import { captureFrame } from '../capture/frame-capture';
 import { normalizeCaption } from '../captions/caption-adapter';
 import { CaptionUpdates } from '../captions/visible-captions';
 import type { CaptionLine } from '../captions/visible-captions';
-import { initialStatus, mayCapture } from './session-state';
+import { hasLiveGrant, initialStatus, mayCapture } from './session-state';
 import type { SessionStatus } from './session-state';
 import type {
   KnowledgeSelection,
@@ -1100,6 +1100,10 @@ export class SessionManager {
     )
       throw new Error('Capture unavailable');
     const { meeting, input } = command;
+    if (command.session !== undefined && command.session !== this.#state.session)
+      throw new Error('The session changed. Review authorization again.');
+    if (command.reuseAuthorization && !hasLiveGrant(this.#state, meeting, input))
+      throw new Error('Capture authorization changed. Review permissions and try again.');
     if (this.#liveMeeting && this.#liveMeeting.documentId !== meeting.documentId)
       throw new Error('End capture on the other tab first');
     const current = this.#state.controls?.[input];
@@ -1110,6 +1114,7 @@ export class SessionManager {
       throw new Error('Capture request changed');
     const previous = { audio: this.#audioNative, vision: this.#videoNative };
     this.#liveMeeting = meeting;
+    this.#patch({ liveGrants: { ...this.#state.liveGrants, [input]: meeting } });
     this.#liveIntent = {
       id: command.intentId,
       input,
@@ -1645,6 +1650,14 @@ export class SessionManager {
       case 'ask':
       case 'ask-shortcut':
         return this.status;
+      case 'forget-live-authorization': {
+        if (this.#state.phase !== 'ready' || command.session !== this.#state.session)
+          throw new Error('The session changed. Review permissions again.');
+        const grants = { ...this.#state.liveGrants };
+        if (command.input) delete grants[command.input];
+        this.#patch({ liveGrants: command.input ? grants : {} });
+        return this.status;
+      }
       case 'allow-popup-ask':
         if (
           this.#state.phase !== 'ready' ||
@@ -1934,6 +1947,15 @@ export class SessionManager {
       return this.status;
     }
     if (command.type === 'tab-gone') {
+      const grants = { ...this.#state.liveGrants };
+      let changed = false;
+      for (const input of ['audio', 'vision'] as const) {
+        if (grants[input]?.tabId === command.tabId) {
+          delete grants[input];
+          changed = true;
+        }
+      }
+      if (changed) this.#patch({ liveGrants: grants });
       if (this.#liveMeeting?.tabId === command.tabId) {
         this.#liveMeeting = null;
         this.#meeting = null;

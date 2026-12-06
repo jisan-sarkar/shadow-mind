@@ -54,15 +54,17 @@ type AskCommand =
       requirePopupAuthorization?: true;
     }
   | { type: 'allow-popup-ask'; session: string; authorized: boolean }
+  | { type: 'forget-live-authorization'; session: string; input?: 'audio' | 'vision' }
   | { type: 'ask-draft'; draft: string; session: string }
   | { type: 'ask-focus' }
   | { type: 'clear-selection' };
 export type PopupCommand =
   | AnalysisCommand
   | AskCommand
-  | { type: 'analyze-visible'; attachment?: true }
+  | { type: 'analyze-visible'; attachment?: true; meeting?: MeetingDocument; session?: string }
   | { type: 'analyze-selection'; attachment?: true }
   | Simple<'status' | 'end' | 'renew' | 'inspect-meeting' | 'inspect-overlay' | 'feed' | 'hide-overlay'>
+  | { type: 'inspect-live' }
   | { type: 'connect'; profileId?: string | null }
   | { type: 'knowledge-profile'; profileId: string | null }
   | { type: 'pause'; sourceChange?: true; speechOnly?: true }
@@ -75,6 +77,8 @@ export type PopupCommand =
       meeting: MeetingDocument;
       authorized: true;
       input: 'audio' | 'vision' | 'resume';
+      session?: string;
+      reuseAuthorization?: true;
     }
   | { type: 'capture-answer' }
   | { type: 'vision'; enabled: boolean }
@@ -114,7 +118,14 @@ export type WorkerCommand =
         | LiveControlAction;
     }
   | { type: 'capture-answer' }
-  | { type: 'prepare-live'; meeting: MeetingDocument; intentId: string; input: 'audio' | 'vision' }
+  | {
+      type: 'prepare-live';
+      meeting: MeetingDocument;
+      intentId: string;
+      input: 'audio' | 'vision';
+      session?: string;
+      reuseAuthorization?: true;
+    }
   | { type: 'start-live'; meeting: MeetingDocument; intentId: string; streamId: string }
   | { type: 'cancel-live'; intentId: string }
   | { type: 'vision'; enabled: boolean }

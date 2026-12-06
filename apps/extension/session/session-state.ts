@@ -1,4 +1,4 @@
-import type { Attachment } from '../lib/messaging';
+import type { Attachment, MeetingDocument } from '../lib/messaging';
 import type { CaptureSource, LiveControls, ViewerMode, ProviderIssue } from '@shadow-mind/shared';
 
 export type SessionStatus = {
@@ -18,6 +18,7 @@ export type SessionStatus = {
   analysisPending?: boolean | undefined;
   askFocus?: number;
   popupAskAuthorized?: boolean;
+  liveGrants?: Partial<Record<'audio' | 'vision', MeetingDocument>>;
   askDraft?: string | undefined;
   askSelection?: string | undefined;
   resumePrompt?: boolean | undefined;
@@ -61,4 +62,16 @@ export function mayCapture(status: SessionStatus, now: number): boolean {
     now < status.expiresAt &&
     status.tabId !== null
   );
+}
+
+// Reuse consent only for the exact document and input in the current session.
+export function hasLiveGrant(status: SessionStatus, meeting: MeetingDocument, input: 'audio' | 'vision' | 'resume'): boolean {
+  const matches = (kind: 'audio' | 'vision') => {
+    const grant = status.liveGrants?.[kind];
+    return Boolean(grant && grant.tabId === meeting.tabId && grant.documentId === meeting.documentId && grant.url === meeting.url);
+  };
+  if (status.phase !== 'ready' || !status.session) return false;
+  if (input !== 'resume') return matches(input);
+  const paused = status.controls?.paused;
+  return Boolean(paused && (!paused.audio || matches('audio')) && (!paused.vision || matches('vision')));
 }
