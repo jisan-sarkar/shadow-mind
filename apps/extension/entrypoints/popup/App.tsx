@@ -804,6 +804,7 @@ export default function App() {
       id="popup-session"
       popupStyle
       answerCount={live?.cards.length ?? 0}
+      latestAnswerId={live?.cards.slice().sort((a, b) => b.createdAt - a.createdAt)[0]?.id}
       paused={Boolean(masterPaused)}
       conversation={live?.conversation}
     >

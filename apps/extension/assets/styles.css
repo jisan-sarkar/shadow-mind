@@ -1183,7 +1183,14 @@ button kbd {
   color: var(--muted);
   font-size: 12px;
 }
+.popup.b04-popup .b05-record-actions {
+  flex-wrap: wrap;
+}
 .popup.b04-popup .b05-record-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   font-size: 13px;
   min-height: 32px;
 }
@@ -1424,8 +1431,18 @@ button kbd {
 }
 .popup.b04-popup .b05-transcript .answer-meta {
   display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
   flex-wrap: wrap;
   gap: 6px;
+}
+.popup.b04-popup .b05-transcript .answer-meta > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.popup.b04-popup .b05-transcript .answer-meta > time {
+  flex: none;
 }
 .b05-transcript time {
   white-space: nowrap;

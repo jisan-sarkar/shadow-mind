@@ -122,6 +122,7 @@ function Fixture() {
       id="fixture-session"
       popupStyle
       answerCount={live?.cards.length ?? 0}
+      latestAnswerId={live?.cards.slice().sort((a, b) => b.createdAt - a.createdAt)[0]?.id}
       paused={paused}
       conversation={live?.conversation}
     >

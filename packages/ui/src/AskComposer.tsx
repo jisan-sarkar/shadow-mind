@@ -597,6 +597,7 @@ export function AskComposer({
       <textarea
         id={heading}
         ref={textarea}
+        hidden={popupStyle && Boolean(recording)}
         rows={Math.min(4, Math.max(compact ? 1 : 2, draft.split('\n').length))}
         placeholder={
           popupStyle
@@ -637,6 +638,20 @@ export function AskComposer({
           ? 'Text, files and voice go to your AI provider.'
           : 'Submitted content and voice are sent to the configured provider.'}
       </label>
+      {popupStyle && recording === 'recording' && (
+        <div className="b05-record" aria-label="Microphone recording">
+          <div className="b05-record-top">
+            <span>
+              <i /> Recording
+            </span>
+            <span>
+              {elapsed}s / {maxVoiceSeconds}s
+            </span>
+          </div>
+          <progress value={elapsed} max={maxVoiceSeconds} aria-label="Recording duration" />
+          <small>Microphone recording · Stop to review before sending.</small>
+        </div>
+      )}
       <div
         className={
           popupStyle ? (recording ? 'ask-bar b05-record-actions' : 'ask-bar b05-tools') : 'ask-bar'
@@ -749,19 +764,32 @@ export function AskComposer({
             <span className="b05-spacer" />
           </>
         )}
+        {recording && popupStyle && (
+          <button className="quiet" type="button" onClick={() => voice.current?.abort()}>
+            {recording === 'transcribing' ? 'Discard transcription' : 'Cancel'}
+          </button>
+        )}
         {recording === 'recording' && (
           <button
             type="button"
+            className={popupStyle ? 'primary' : undefined}
+            aria-label={popupStyle ? 'Stop recording' : undefined}
             onClick={() => {
               setStarted(0);
               setRecording('transcribing');
               stopVoice.current?.();
             }}
           >
-            Stop recording
+            {popupStyle ? (
+              <>
+                <PopupAskIcon name="stop" /> Stop &amp; review
+              </>
+            ) : (
+              'Stop recording'
+            )}
           </button>
         )}
-        {recording && (
+        {recording && !popupStyle && (
           <button type="button" onClick={() => voice.current?.abort()}>
             {recording === 'transcribing' ? 'Discard transcription' : 'Cancel voice'}
           </button>
@@ -807,20 +835,6 @@ export function AskComposer({
           </button>
         )}
       </div>
-      {popupStyle && recording === 'recording' && (
-        <div className="b05-record" aria-label="Microphone recording">
-          <div className="b05-record-top">
-            <span>
-              <i /> Recording
-            </span>
-            <span>
-              {elapsed}s / {maxVoiceSeconds}s
-            </span>
-          </div>
-          <progress value={elapsed} max={maxVoiceSeconds} aria-label="Recording duration" />
-          <small>Microphone recording · Stop to review before sending.</small>
-        </div>
-      )}
       <small role="status" className={popupStyle && notice ? 'b05-feedback' : undefined}>
         {recording === 'recording'
           ? `Recording microphone · ${elapsed}s`

@@ -15,6 +15,10 @@ const time = new Intl.DateTimeFormat(undefined, {
   minute: '2-digit',
   second: '2-digit',
 });
+const popupTime = new Intl.DateTimeFormat(undefined, {
+  hour: 'numeric',
+  minute: '2-digit',
+});
 
 export function ConversationFeed({
   id,
@@ -22,6 +26,7 @@ export function ConversationFeed({
   children,
   popupStyle = false,
   answerCount = 0,
+  latestAnswerId,
   paused = false,
 }: {
   id: string;
@@ -29,6 +34,7 @@ export function ConversationFeed({
   children: ReactNode;
   popupStyle?: boolean;
   answerCount?: number;
+  latestAnswerId?: string | undefined;
   paused?: boolean;
 }) {
   const [transcript, setTranscript] = useState(false);
@@ -36,7 +42,10 @@ export function ConversationFeed({
   const [notice, setNotice] = useState('');
   const viewport = useRef<HTMLDivElement>(null);
   const answersPanel = useRef<HTMLDivElement>(null);
-  const [answerAway, setAnswerAway] = useState(false);
+  const [answerAway, setAnswerAway] = useState<{
+    count: number;
+    latestId: string | undefined;
+  } | null>(null);
   const entries = conversation?.entries ?? [];
   useEffect(() => {
     if (!transcript || !following || !viewport.current) return;
@@ -93,7 +102,9 @@ export function ConversationFeed({
             <span className="b05-feed-count">
               {answerCount} {answerCount === 1 ? 'answer' : 'answers'}
             </span>
-            {answerAway && answerCount > 0 && (
+            {answerAway &&
+              answerCount > 0 &&
+              (answerCount > answerAway.count || latestAnswerId !== answerAway.latestId) && (
               <button
                 type="button"
                 className="quiet b05-jump"
@@ -104,7 +115,7 @@ export function ConversationFeed({
                     scroll.scrollTop = 0;
                     scroll.focus({ preventScroll: true });
                   }
-                  setAnswerAway(false);
+                  setAnswerAway(null);
                 }}
               >
                 <PopupAskIcon name="jump" /> Latest
@@ -127,7 +138,11 @@ export function ConversationFeed({
                   element.classList.contains('recent-scroll') &&
                   element.clientHeight
                 )
-                  setAnswerAway(element.scrollTop >= 12);
+                  setAnswerAway((previous) =>
+                    element.scrollTop >= 12
+                      ? (previous ?? { count: answerCount, latestId: latestAnswerId })
+                      : null,
+                  );
               }
             : undefined
         }
@@ -190,15 +205,32 @@ export function ConversationFeed({
                   }
                 >
                   <small className={popupStyle ? 'answer-meta' : undefined}>
-                    <time dateTime={new Date(timestamp).toISOString()}>
-                      {time.format(timestamp)}
-                    </time>
-                    {' · '}
-                    {conversationSourceLabels[source]}
-                    {' · '}
-                    {speaker === 'you' ? 'You' : 'Unknown speaker'}
-                    {question && ' · Question'}
-                    {!final && ' · Interim'}
+                    {popupStyle ? (
+                      <>
+                        <span>
+                          {conversationSourceLabels[source]}
+                          {' · '}
+                          {speaker === 'you' ? 'You' : 'Unknown speaker'}
+                          {question && ' · Question'}
+                          {!final && ' · Interim'}
+                        </span>
+                        <time dateTime={new Date(timestamp).toISOString()}>
+                          {popupTime.format(timestamp)}
+                        </time>
+                      </>
+                    ) : (
+                      <>
+                        <time dateTime={new Date(timestamp).toISOString()}>
+                          {time.format(timestamp)}
+                        </time>
+                        {' · '}
+                        {conversationSourceLabels[source]}
+                        {' · '}
+                        {speaker === 'you' ? 'You' : 'Unknown speaker'}
+                        {question && ' · Question'}
+                        {!final && ' · Interim'}
+                      </>
+                    )}
                   </small>
                   <p dir="auto">{text}</p>
                 </li>

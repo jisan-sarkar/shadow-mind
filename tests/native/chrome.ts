@@ -2395,31 +2395,36 @@ try {
   await expect(compactPopup.getByRole('region', { name: 'Transcript entries' })).toBeVisible();
   await compactPopup.getByRole('button', { name: 'Answers', exact: true }).click();
   await expect(compactPopup.getByRole('region', { name: 'Live answers' })).toBeVisible();
-  await compactPopup.evaluate((session) => {
-    const feed = new BroadcastChannel('shadow-mind-answers');
-    const live = {
-      revision: 1,
-      armed: true,
-      notice: null,
-      cards: Array.from({ length: 8 }, (_, index) => ({
-        id: 'layout-answer-' + index,
-        question: 'Synthetic question ' + index,
-        text: 'Synthetic answer for responsive scrolling. '.repeat(40),
-        status: 'completed',
-        source: 'ask',
-        createdAt: Date.now() - index * 1000,
-      })),
-    };
-    feed.postMessage({ session, live });
-    feed.postMessage({
-      session: 'previous-session',
-      live: {
-        ...live,
-        cards: [{ ...live.cards[0], question: 'Unrelated session answer' }],
-      },
-    });
-    feed.close();
-  }, pairedStatus.session);
+  const publishLayoutAnswers = (count: number) =>
+    compactPopup.evaluate(({ session, count }) => {
+      const feed = new BroadcastChannel('shadow-mind-answers');
+      const live = {
+        revision: count,
+        armed: true,
+        notice: null,
+        cards: Array.from({ length: count }, (_, position) => {
+          const index = position - (count - 8);
+          return {
+          id: 'layout-answer-' + index,
+          question: 'Synthetic question ' + index,
+          text: 'Synthetic answer for responsive scrolling. '.repeat(40),
+          status: 'completed',
+          source: 'ask',
+          createdAt: Date.now() - index * 1000,
+          };
+        }),
+      };
+      feed.postMessage({ session, live });
+      feed.postMessage({
+        session: 'previous-session',
+        live: {
+          ...live,
+          cards: [{ ...live.cards[0], question: 'Unrelated session answer' }],
+        },
+      });
+      feed.close();
+    }, { session: pairedStatus.session, count });
+  await publishLayoutAnswers(8);
   await expect(compactPopup.getByText('Synthetic question 0', { exact: true })).toBeVisible();
   await expect(compactPopup.getByText('Unrelated session answer')).toHaveCount(0);
   const answerViewport = compactPopup.getByRole('region', { name: 'Live answers' });
@@ -2430,15 +2435,21 @@ try {
   await answerViewport.evaluate((element) => {
     element.scrollTop = element.scrollHeight;
   });
+  await expect
+    .poll(() => answerViewport.evaluate((element) => element.scrollTop))
+    .toBeGreaterThan(32);
+  await expect(compactPopup.getByRole('button', { name: 'Jump to latest' })).toHaveCount(0);
+  await publishLayoutAnswers(9);
+  await expect(compactPopup.getByText('Synthetic question -1', { exact: true })).toBeAttached();
   await expect(compactPopup.getByRole('button', { name: 'Jump to latest' })).toBeVisible();
   await compactPopup.getByRole('button', { name: 'Jump to latest' }).click();
   await expect.poll(() => answerViewport.evaluate((element) => element.scrollTop)).toBeLessThan(12);
   await compactPopup.getByRole('button', { name: 'More actions' }).click();
   await compactPopup.getByRole('button', { name: 'Quick commands' }).click();
-  await expect(compactPopup.getByRole('region', { name: 'Quick commands' })).toBeVisible();
+  await expect(compactPopup.getByRole('dialog', { name: 'Quick commands' })).toBeVisible();
   await pageShot(compactPopup, 'fixture-popup-quick-commands');
   await compactPopup.keyboard.press('Escape');
-  await expect(compactPopup.getByRole('region', { name: 'Quick commands' })).toHaveCount(0);
+  await expect(compactPopup.getByRole('dialog', { name: 'Quick commands' })).toHaveCount(0);
   await expect(compactPopup.getByRole('button', { name: 'More actions' })).toBeFocused();
   for (const width of [320, 360, 380, 420, 440]) {
     await compactPopup.setViewportSize({ width, height: 598 });
