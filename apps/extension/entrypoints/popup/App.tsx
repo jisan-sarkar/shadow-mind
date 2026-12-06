@@ -1,4 +1,6 @@
-import { AskComposer, ConversationFeed, PopupAskIcon, SessionInstructions } from '@shadow-mind/ui';
+import { AskComposer, ConversationFeed, PopupAskIcon } from '@shadow-mind/ui';
+import { SessionOptions } from '../../components/SessionOptions';
+import type { SessionPermission } from '../../components/SessionOptions';
 import type { AskRequest } from '@shadow-mind/ui';
 import '@shadow-mind/ui/ask.css';
 import { AnalysisTools } from '../../components/AnalysisTools';
@@ -101,13 +103,19 @@ export default function App() {
     input?: 'audio' | 'vision' | 'resume';
   }>();
   const [profile, setProfile] = useState('');
+  const [appliedProfile, setAppliedProfile] = useState<string>();
+  const [instructionsDraft, setInstructionsDraft] = useState('');
+  const [appliedInstructions, setAppliedInstructions] = useState<string>();
+  const [audioPreference, setAudioPreference] = useState<'captions' | 'tab_audio'>();
+  const [popupConsent, setPopupConsent] = useState<{ session: string; authorized: boolean }>();
+  const [reviewPermissions, setReviewPermissions] = useState(false);
+  const consentOrigin = useRef<'session' | 'actions' | 'ready'>('session');
   const [library, setLibrary] = useState<KnowledgeCatalog>();
   const [profileChoice, setProfileChoice] = useState<string | null>();
   const [profilePreferenceReady, setProfilePreferenceReady] = useState(false);
   const [catalogReady, setCatalogReady] = useState(false);
   const [catalogError, setCatalogError] = useState('');
   const profilePreferenceKey = 'shadow-mind-pre-session-profile:' + LIVE_VIEWER_URL;
-  const [contextActionsOpen, setContextActionsOpen] = useState(false);
   const [askOpen, setAskOpen] = useState(false);
   const askPanel = useRef<HTMLDivElement>(null);
   const [shortcut, setShortcut] = useState<string>();
@@ -385,7 +393,7 @@ export default function App() {
     const reply = await run({ type: 'inspect-meeting' });
     if (!reply?.meeting) return;
     setAcknowledged(false);
-    setScreen('session');
+    consentOrigin.current = screen;
     setConsent({
       meeting: reply.meeting,
       source: source === 'captions' && !reply.captionsAvailable ? 'tab_audio' : source,
@@ -407,6 +415,7 @@ export default function App() {
     const reply = await run({ type: 'inspect-meeting' });
     if (!reply?.meeting) return;
     setAcknowledged(false);
+    consentOrigin.current = screen;
     setConsent({
       meeting: reply.meeting,
       source:
@@ -416,9 +425,17 @@ export default function App() {
       input,
     });
   }
-  async function confirm() {
-    if (!consent || !acknowledged) return;
+  function cancelConsent() {
     setConsent(undefined);
+    setAcknowledged(false);
+    setScreen(consentOrigin.current);
+    requestAnimationFrame(() => sessionActionsButton.current?.focus());
+  }
+  async function confirm() {
+    if (!consent || !acknowledged || busy) return;
+    setConsent(undefined);
+    setAcknowledged(false);
+    setScreen('session');
     if (consent.input) {
       await run({
         type: 'authorize-live',
@@ -429,7 +446,10 @@ export default function App() {
     } else {
       if (status.capture === 'active' && !(await run({ type: 'pause', sourceChange: true })))
         return;
-      void run({ type: 'begin', ...consent, authorized: true });
+      if (await run({ type: 'begin', ...consent, authorized: true })) {
+        if (consent.source === 'captions' || consent.source === 'tab_audio')
+          setAudioPreference(consent.source);
+      }
     }
   }
 
@@ -489,6 +509,12 @@ export default function App() {
       setShareOpen(false);
       setEndConfirmOpen(false);
       setProfile('');
+      setAppliedProfile(undefined);
+      setInstructionsDraft('');
+      setAppliedInstructions(undefined);
+      setAudioPreference(undefined);
+      setPopupConsent(undefined);
+      setReviewPermissions(false);
       setAskOpen(false);
       setShortcutsOpen(false);
     }
@@ -500,6 +526,10 @@ export default function App() {
     return () => cancelAnimationFrame(frame);
   }, [status.askFocus]);
 
+  const askAuthorized = Boolean(status.session && popupConsent?.session === status.session && popupConsent.authorized);
+  const selectedAudio = audioPreference ?? (status.lastInput === 'tab_audio' || status.source === 'tab_audio' ? 'tab_audio' : 'captions');
+  const manual = status.viewerMode === 'manual';
+  const manualAudio = manual && active && (status.source === 'tab_audio' || status.source === 'captions');
   const askRequest = useCallback<AskRequest>(
     async (action) => {
       if (!status.session) throw new Error('Create or reconnect to a session first.');
@@ -527,6 +557,14 @@ export default function App() {
       live={live}
       compact
       popupStyle
+      consentValue={askAuthorized}
+      onConsentChange={(authorized) => {
+        if (status.session) setPopupConsent({ session: status.session, authorized });
+      }}
+      onReviewPermissions={() => {
+        setReviewPermissions(true);
+        setScreen('actions');
+      }}
       retryQuestion={retryQuestion?.session === status.session ? retryQuestion : undefined}
       analyzeFrame={visionState === 'active' && !busy ? () => run({ type: 'capture-answer' }) : undefined}
       disabled={
@@ -554,7 +592,8 @@ export default function App() {
       }}
       selection={status.askSelection}
       clearSelection={async () => {
-        await popupCommand({ type: 'clear-selection' });
+        const reply = await popupCommand({ type: 'clear-selection' });
+        if (!reply.ok) throw new Error(reply.message);
       }}
       screenshot={
         status.mediaEnabled
@@ -607,6 +646,54 @@ export default function App() {
       </select>
     </label>
   );
+  async function revokeAskPermission() {
+    if (status.session) setPopupConsent({ session: status.session, authorized: false });
+    const streaming = live?.cards.find(({ status, source }) => status === 'streaming' && source === 'ask');
+    if (streaming) {
+      try { await askRequest({ type: 'stop', answerId: streaming.id }); }
+      catch { return false; }
+    }
+    return true;
+  }
+  async function revokeAnalysisPermission() {
+    const revoked = await run({ type: 'allow-analysis', authorized: false });
+    if (!revoked) return false;
+    if (status.askSelection && !(await run({ type: 'clear-selection' }))) return false;
+    return true;
+  }
+  const audioGranted = manual ? manualAudio : audioState === 'active' || audioState === 'authorization' || Boolean(masterPaused?.audio);
+  const videoGranted = visionState === 'active' || visionState === 'authorization' || Boolean(masterPaused?.vision);
+  const inputPermissions: SessionPermission[] = [
+    {
+      id: 'audio', label: 'Audio / captions',
+      granted: audioGranted, suspended: Boolean(masterPaused?.audio),
+      status: masterPaused?.audio ? 'Suspended' : manualAudio || audioState === 'active' ? 'Capturing' : audioState === 'authorization' ? 'Awaiting authorization' : 'Not authorized',
+      revoke: async () => Boolean(await run(manual ? { type: 'pause', speechOnly: true } : { type: 'control', action: { type: 'audio', enabled: false } })),
+    },
+    {
+      id: 'video', label: 'Video sampling',
+      granted: videoGranted, suspended: Boolean(masterPaused?.vision),
+      status: masterPaused?.vision ? 'Suspended' : visionState === 'active' ? 'Capturing' : visionState === 'authorization' ? 'Awaiting authorization' : 'Not authorized',
+      revoke: async () => Boolean(await run(status.controls ? { type: 'control', action: { type: 'vision', enabled: false } } : { type: 'vision', enabled: false })),
+    },
+    { id: 'ask', label: 'Ask AI input', granted: askAuthorized, status: askAuthorized ? 'Authorized in this popup' : 'Not authorized in this popup', revoke: revokeAskPermission },
+    { id: 'analysis', label: 'On-demand analysis', granted: Boolean(status.analysisAllowed), status: status.analysisAllowed ? 'Authorized' : 'Not authorized', revoke: revokeAnalysisPermission },
+  ];
+  async function revokeAllPermissions() {
+    let success = true;
+    // Try every applicable revocation even if one command fails. Never report
+    // all permissions revoked after a partial failure.
+    for (const permission of inputPermissions) {
+      if (permission.granted && !(await permission.revoke())) success = false;
+    }
+    return success;
+  }
+  async function changeAudioPreference(source: 'captions' | 'tab_audio') {
+    if (!manual) return false;
+    if (manualAudio && !(await run({ type: 'pause', sourceChange: true }))) return false;
+    setAudioPreference(source);
+    return true;
+  }
   const askLauncher = (
     <button
       type="button"
@@ -1080,7 +1167,7 @@ export default function App() {
                   title={screen === 'actions' ? 'Back to session' : 'Session actions'}
                   onClick={() => {
                     setConsent(undefined);
-                    setContextActionsOpen(false);
+                    setReviewPermissions(false);
                     setScreen(screen === 'actions' ? 'session' : 'actions');
                   }}
                 >
@@ -1285,127 +1372,69 @@ export default function App() {
             {historyButton}
           </div>
         </section>
-      ) : screen === 'actions' ? (
-        <section className="stack" aria-label="Session actions">
-          <h2>Session actions</h2>
-          {status.viewerMode === 'live' && (
-            <button type="button" onClick={() => setScreen('ready')}>
-              <SessionIcon name="qr" /> Session link &amp; QR
-            </button>
-          )}
-          <details
-            open={contextActionsOpen}
-            onToggle={({ currentTarget }) => setContextActionsOpen(currentTarget.open)}
-          >
-            <summary>
-              {connectedProfile
-                ? `Context profile · ${connectedProfile.name}`
-                : 'Context profile and instructions'}
-            </summary>
-            {contextActionsOpen && (
-              <div className="stack">
-                {selectProfile}
-                <button type="button" className="quiet" onClick={openSettings}>
-                  Manage context profiles
-                </button>
-                {historyButton}
-                <SessionInstructions
-                  active={status.controls?.sessionInstructions}
-                  disabled={busy}
-                  save={async (text) => {
-                    if (
-                      !(await run({
-                        type: 'control',
-                        action: { type: 'session-instructions', text },
-                      }))
-                    )
-                      throw new Error('Could not save session instructions.');
-                  }}
-                />
-              </div>
-            )}
-          </details>
-          {status.viewerMode && status.phase === 'ready' && status.mediaEnabled && (
-            <div className="stack">
-              {status.viewerMode === 'manual' && (
-                <button disabled={busy} onClick={() => void ask('captions')}>
-                  Use visible captions
-                </button>
-              )}
-              {status.viewerMode === 'manual' && (
-                <button disabled={busy} onClick={() => void ask('tab_audio')}>
-                  Use tab audio
-                </button>
-              )}
-              {status.viewerMode === 'manual' && (
-                <>
-                  <button disabled={busy} onClick={() => void ask('selection')}>
-                    Share selected text
-                  </button>
-                  <button disabled={busy} onClick={() => void ask('frame')}>
-                    Share one tab frame
-                  </button>
-                </>
-              )}
+      ) : screen === 'actions' && !consent ? (
+        <SessionOptions
+          key={status.session ?? 'session-options'}
+          busy={busy}
+          profile={selectProfile}
+          profileControls={
+            <>
+              <button type="button" className="quiet" onClick={openSettings}>Manage context profiles</button>
+              {historyButton}
+            </>
+          }
+          extraActions={
+            <div className="b06-actions">
               {status.viewerMode === 'live' && (
-                <>
-                  <label htmlFor="session-profile">Role and résumé context</label>
-                  <p className="muted" id="profile-use">
-                    Relevant text may be sent to the AI provider.
-                  </p>
-                  <textarea
-                    id="session-profile"
-                    aria-describedby="profile-use"
-                    rows={3}
-                    maxLength={4000}
-                    value={profile}
-                    onChange={(event) => setProfile(event.target.value)}
-                    placeholder="Target role, job description or relevant résumé excerpts"
-                  />
-                  <button
-                    type="button"
-                    disabled={busy || !profile.trim()}
-                    onClick={async () => {
-                      if (await run({ type: 'profile', text: profile.trim() })) setProfile('');
-                    }}
-                  >
-                    Attach to this session
-                  </button>
-                  {status.profileAttached && (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void run({ type: 'profile', text: null })}
-                    >
-                      Clear attached context
-                    </button>
-                  )}
-                </>
+                <button type="button" onClick={() => setScreen('ready')}><SessionIcon name="qr" /> Session link &amp; QR</button>
               )}
-              {status.analysisAllowed && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void run({ type: 'allow-analysis', authorized: false })}
-                >
-                  Disable on-demand input
-                </button>
-              )}
-              {!active && (!status.vision || status.vision === 'off') && (
-                <button disabled={busy} onClick={() => act('renew')}>
-                  Reconnect companion
-                </button>
+              {!active && (!status.vision || status.vision === 'off') && status.viewerMode && status.mediaEnabled && (
+                <button type="button" disabled={busy} onClick={() => act('renew')}>Reconnect companion</button>
               )}
             </div>
-          )}
-        </section>
+          }
+          instructionsActive={Boolean(status.controls?.sessionInstructions)}
+          instructionsDraft={instructionsDraft}
+          appliedInstructions={appliedInstructions}
+          onInstructionsDraft={setInstructionsDraft}
+          saveInstructions={async (text) => {
+            if (!(await run({ type: 'control', action: { type: 'session-instructions', text } }))) return false;
+            setAppliedInstructions(text);
+            setInstructionsDraft(text);
+            return true;
+          }}
+          contextActive={Boolean(status.profileAttached)}
+          contextDraft={profile}
+          appliedContext={appliedProfile}
+          onContextDraft={setProfile}
+          saveContext={async (text) => {
+            if (!(await run({ type: 'profile', text }))) return false;
+            setAppliedProfile(text ?? '');
+            setProfile(text ?? '');
+            return true;
+          }}
+          canContext={status.viewerMode === 'live' && status.mediaEnabled}
+          manual={manual}
+          mediaEnabled={status.mediaEnabled}
+          audioPreference={selectedAudio}
+          onAudioPreference={changeAudioPreference}
+          audioActive={Boolean(manualAudio)}
+          enableAudio={() => void ask(selectedAudio)}
+          selection={() => void ask('selection')}
+          frame={() => void ask('frame')}
+          permissions={inputPermissions}
+          reviewPermissions={reviewPermissions}
+          revokeAll={revokeAllPermissions}
+          onBack={() => {
+            setReviewPermissions(false);
+            setScreen('session');
+            requestAnimationFrame(() => sessionActionsButton.current?.focus());
+          }}
+        />
       ) : consent ? (
         <section className="stack b06-auth" aria-label="Capture authorization">
           <div className="b06-auth-nav">
-            <button type="button" className="quiet back-button" onClick={() => {
-              setConsent(undefined);
-              sessionActionsButton.current?.focus();
-            }}>
+            <button type="button" className="quiet back-button" onClick={cancelConsent}>
               <SessionIcon name="back" /> Authorization
             </button>
             <PopupAskIcon name="shield" />
@@ -1463,10 +1492,7 @@ export default function App() {
           </label>
           <div className="actions b06-auth-buttons">
             <button
-              onClick={() => {
-                setConsent(undefined);
-                sessionActionsButton.current?.focus();
-              }}
+              onClick={cancelConsent}
             >
               Cancel
             </button>
@@ -1585,7 +1611,7 @@ export default function App() {
                     onCompanion={() => void run({ type: 'open-companion' })}
                     onOptions={() => {
                       setConsent(undefined);
-                      setContextActionsOpen(false);
+                      setReviewPermissions(false);
                       setScreen('actions');
                     }}
                     overlayVisible={Boolean(overlayVisible)}
@@ -1651,7 +1677,7 @@ export default function App() {
               time={duration(now - (status.startedAt ?? now))}
               levels={levels}
               disabled={busy || !status.mediaEnabled}
-              onToggle={() => (active ? act('pause') : void ask(status.lastInput ?? 'captions'))}
+              onToggle={() => (active ? act('pause') : void ask(selectedAudio))}
             />
             {active && (
               <p className="sr-only" role="status">
