@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import '../assets/capture-v617.css';
 import type { IntelligenceSettings } from '@shadow-mind/shared';
-import { readStoredScreenshotQuality, saveScreenshotQuality } from '../lib/capture-preferences';
+import { parseStoredScreenshotQuality, readStoredScreenshotQuality, saveScreenshotQuality, screenshotQualityKey } from '../lib/capture-preferences';
 import type { ScreenshotQuality } from '../lib/capture-preferences';
 
 type SampleInterval = NonNullable<IntelligenceSettings['visualSampleMs']>;
@@ -48,20 +48,33 @@ export function useCaptureQuality() {
   const writing = useRef(false);
   useEffect(() => {
     let active = true;
+    let changed = false;
     setPhase('loading');
+    const onStorageChange = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
+      if (!active || area !== 'local' || !changes[screenshotQualityKey] || writing.current) return;
+      changed = true;
+      try {
+        setQuality(parseStoredScreenshotQuality(changes[screenshotQualityKey].newValue));
+        setPhase('idle');
+      } catch {
+        setQuality(undefined);
+        setPhase('load-error');
+      }
+    };
+    chrome.storage.onChanged.addListener(onStorageChange);
     void readStoredScreenshotQuality().then(
       (choice) => {
-        if (!active) return;
+        if (!active || changed) return;
         setQuality(choice);
         setPhase('idle');
       },
       () => {
-        if (!active) return;
+        if (!active || changed) return;
         setQuality(undefined);
         setPhase('load-error');
       },
     );
-    return () => { active = false; };
+    return () => { active = false; chrome.storage.onChanged.removeListener(onStorageChange); };
   }, [attempt]);
 
   async function save(choice: ScreenshotQuality) {
