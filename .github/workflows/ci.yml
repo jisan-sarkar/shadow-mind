@@ -75,6 +75,15 @@ jobs:
         run: node tests/native/foundation-ui.mjs
         env:
           SHADOW_MIND_UI_SHOTS: ${{ runner.temp }}/shadow-mind-ui-shots
+      - name: Save Batch 01 parity evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shadow-mind-batch01-parity
+          path: |
+            ${{ runner.temp }}/shadow-mind-ui-shots/v617-foundation-*.png
+            ${{ runner.temp }}/shadow-mind-ui-shots/v617-foundation-measurements.json
+          if-no-files-found: warn
       - name: V6.17 Batch 02 before-connection parity
         run: node tests/native/before-connection-ui.mjs
         env:

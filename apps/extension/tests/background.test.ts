@@ -376,10 +376,7 @@ it('restricts selection menu visibility and sends the current approved document 
     }),
   );
   expect(executeScript).not.toHaveBeenCalled();
-  click(
-    { menuItemId: menu.id, pageUrl: meeting.url },
-    { id: meeting.tabId, url: meeting.url },
-  );
+  click({ menuItemId: menu.id, pageUrl: meeting.url }, { id: meeting.tabId, url: meeting.url });
   await vi.waitFor(() =>
     expect(messaging.workerCommand).toHaveBeenCalledWith({
       type: 'analysis-selection',

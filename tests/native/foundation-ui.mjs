@@ -205,6 +205,35 @@ async function compareContract(pages, name, selector, keys) {
   contracts.push({ name, differences });
   if (Object.keys(differences).length) mismatches.push(name + ': ' + JSON.stringify(differences));
 }
+async function renderFixture(page, surface, isReference) {
+  const css = isReference ? reference : { popup, settings, overlay }[surface];
+  const className = isReference
+    ? { popup: 'popup-frame', settings: 'settings-document', overlay: 'overlay-window' }[
+        surface
+      ]
+    : { popup: 'popup', settings: 'options-content', overlay: '' }[surface];
+  const content = `<section id="fixture" class="${className}">${markup(isReference ? 'icon-button' : 'icon')}</section>`;
+  if (!isReference && surface === 'overlay') {
+    // Test-only open shadow root. Production uses a closed shadow root.
+    await page.setContent(
+      '<!doctype html><html data-theme="dark"><body style="margin:0;background:#141821"><div id="overlay-host"></div></body></html>',
+    );
+    await page.evaluate(
+      ({ css, layout, content }) => {
+        const host = globalThis.document.querySelector('#overlay-host');
+        const root = host.attachShadow({ mode: 'open' });
+        root.innerHTML = '<style>' + css + '\n' + layout + '</style>' + content;
+      },
+      { css, layout, content },
+    );
+  } else {
+    await page.setContent(
+      `<!doctype html><html data-theme="dark"><head><style>${css}\n${layout}</style></head>
+       <body>${content}</body></html>`,
+    );
+  }
+  await page.evaluate(() => globalThis.document.fonts.ready.then(() => true));
+}
 try {
   for (const surface of ['popup', 'settings', 'overlay']) {
     const pages = [];
@@ -217,33 +246,7 @@ try {
         reducedMotion: 'reduce',
       });
       pages.push(page);
-      const css = isReference ? reference : { popup, settings, overlay }[surface];
-      const className = isReference
-        ? { popup: 'popup-frame', settings: 'settings-document', overlay: 'overlay-window' }[
-            surface
-          ]
-        : { popup: 'popup', settings: 'options-content', overlay: '' }[surface];
-      const content = `<section id="fixture" class="${className}">${markup(isReference ? 'icon-button' : 'icon')}</section>`;
-      if (!isReference && surface === 'overlay') {
-        // Test-only open shadow root. Production uses a closed shadow root.
-        await page.setContent(
-          '<!doctype html><html data-theme="dark"><body style="margin:0;background:#141821"><div id="overlay-host"></div></body></html>',
-        );
-        await page.evaluate(
-          ({ css, layout, content }) => {
-            const host = globalThis.document.querySelector('#overlay-host');
-            const root = host.attachShadow({ mode: 'open' });
-            root.innerHTML = '<style>' + css + '\n' + layout + '</style>' + content;
-          },
-          { css, layout, content },
-        );
-      } else {
-        await page.setContent(
-          `<!doctype html><html data-theme="dark"><head><style>${css}\n${layout}</style></head>
-           <body>${content}</body></html>`,
-        );
-      }
-      await page.evaluate(() => globalThis.document.fonts.ready.then(() => true));
+      await renderFixture(page, surface, isReference);
     }
     for (const width of [420, 320]) {
       const prefix = `v617-foundation-${surface}-${width}`;
@@ -287,7 +290,10 @@ try {
         for (const state of states) {
           const values = [];
           const interactionImages = [];
-          for (const page of pages) {
+          for (const [i, page] of pages.entries()) {
+            // Isolate keyboard paint from previously focused/pressed controls.
+            await page.bringToFront();
+            if (state === 'focus') await renderFixture(page, surface, i === 0);
             const control = page.locator('#' + id);
             await page.mouse.move(0, 690);
             await page.evaluate(() => {
@@ -301,13 +307,23 @@ try {
               await control.hover();
               await page.mouse.down();
             } else if (state === 'focus') {
-              await page.keyboard.press('Tab');
-              await control.focus();
+              // Reach the target using real sequential keyboard navigation.
+              for (let step = 0; step < controls.length + 1; step++) {
+                await page.keyboard.press('Tab');
+                if (await control.evaluate((element) => element.matches(':focus-visible'))) break;
+              }
               assert(
                 await control.evaluate((element) => element.matches(':focus-visible')),
                 prefix + ' ' + id + ': keyboard focus was not visible',
               );
             }
+            // Let Chromium finish the focus paint before capturing the sheet.
+            await page.evaluate(
+              () =>
+                new Promise((resolve) =>
+                  requestAnimationFrame(() => requestAnimationFrame(resolve)),
+                ),
+            );
             values.push(
               await control.evaluate((element, keys) => {
                 const style = element.ownerDocument.defaultView.getComputedStyle(element);
