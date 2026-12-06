@@ -411,7 +411,7 @@ export function AiConfiguration({
         ? 'Unavailable'
         : extensionLayout && capabilities?.settingsEnabled && !settings
           ? 'Admin access required'
-          : settings && draftDirty
+          : !extensionLayout && settings && draftDirty
             ? 'Unsaved changes'
             : !capabilities
               ? 'Checking…'
@@ -439,12 +439,16 @@ export function AiConfiguration({
         <span
           className={
             'ai-state-pill ai-state-' +
-            (settings && draftDirty ? 'draft' : (capabilities?.configuration ?? 'checking'))
+            (!extensionLayout && settings && draftDirty
+              ? 'draft'
+              : extensionLayout && capabilities?.settingsEnabled && !settings
+                ? 'locked'
+                : (capabilities?.configuration ?? 'checking'))
           }
           role="status"
           aria-live="polite"
         >
-          <span className="ai-state-indicator" aria-hidden="true" />
+          {!extensionLayout && <span className="ai-state-indicator" aria-hidden="true" />}
           {statusLabel}
         </span>
       </div>
@@ -541,7 +545,7 @@ export function AiConfiguration({
             capabilities.configuration !== 'unavailable')) && (
           <div className="ai-setup-required">
             <div className="ai-setup-heading">
-              <span className="ai-setup-kicker">SERVER SETUP REQUIRED</span>
+              {!extensionLayout && <span className="ai-setup-kicker">SERVER SETUP REQUIRED</span>}
               <h3>
                 {extensionLayout ? 'Managed by your server' : 'Enable secure provider management'}
               </h3>
@@ -550,18 +554,37 @@ export function AiConfiguration({
                 choose a provider and manage API keys here.
               </p>
             </div>
-            <div className="ai-setup-requirements">
-              <span>Backend configuration required</span>
-              <div>
-                <code>AI_SETTINGS_PATH</code>
-                <code>AI_SETTINGS_KEY</code>
-                <code>AI_ADMIN_TOKEN</code>
-              </div>
-            </div>
-            <p className="ai-field-hint">
-              Keep the encrypted settings file in persistent private storage. Add this extension's
-              exact origin to <code>WS_ALLOWED_ORIGINS</code>, then restart the backend.
-            </p>
+            {extensionLayout ? (
+              <details className="ai-advanced-settings">
+                <summary>Backend setup requirements</summary>
+                <div className="ai-advanced-content">
+                  <code>AI_SETTINGS_PATH</code>
+                  <code>AI_SETTINGS_KEY</code>
+                  <code>AI_ADMIN_TOKEN</code>
+                  <p className="ai-field-hint">
+                    Keep the encrypted settings file in persistent private storage. Add this
+                    extension's exact origin to <code>WS_ALLOWED_ORIGINS</code>, then restart the
+                    backend.
+                  </p>
+                </div>
+              </details>
+            ) : (
+              <>
+                <div className="ai-setup-requirements">
+                  <span>Backend configuration required</span>
+                  <div>
+                    <code>AI_SETTINGS_PATH</code>
+                    <code>AI_SETTINGS_KEY</code>
+                    <code>AI_ADMIN_TOKEN</code>
+                  </div>
+                </div>
+                <p className="ai-field-hint">
+                  Keep the encrypted settings file in persistent private storage. Add this
+                  extension's exact origin to <code>WS_ALLOWED_ORIGINS</code>, then restart the
+                  backend.
+                </p>
+              </>
+            )}
             <a
               href="https://github.com/jisan-sarkar/shadow-mind/blob/dev/docs/integration.md#manage-ai-providers-from-the-extension"
               target="_blank"
@@ -583,7 +606,7 @@ export function AiConfiguration({
           }}
         >
           <div className="ai-admin-heading">
-            <span className="ai-setup-kicker">SECURE ACCESS</span>
+            {!extensionLayout && <span className="ai-setup-kicker">SECURE ACCESS</span>}
             <h3>Unlock provider settings</h3>
             <p>
               The backend admin token authorizes changes to this server's shared AI configuration.
@@ -832,7 +855,7 @@ export function AiConfiguration({
                   <details className="ai-advanced-settings">
                     <summary>
                       <span>Advanced options</span>
-                      <small>Optional</small>
+                      {!extensionLayout && <small>Optional</small>}
                     </summary>
                     <div className="ai-advanced-content">
                       {primary === 'claude' && (
@@ -1009,6 +1032,7 @@ export function AiConfiguration({
                 {validation}
               </p>
             )}
+            {extensionLayout && feedbackAt('provider')}
             <div className="ai-action-footer">
               <div className="ai-action-secondary">
                 <button
@@ -1017,7 +1041,7 @@ export function AiConfiguration({
                   disabled={!canSubmit}
                   onClick={() => submit('test')}
                 >
-                  Test Connection
+                  {extensionLayout ? 'Test connection' : 'Test Connection'}
                 </button>
                 <button
                   type="button"
@@ -1030,7 +1054,7 @@ export function AiConfiguration({
                 </button>
               </div>
               <button className="primary ai-save-button" type="submit" disabled={!canSubmit}>
-                Save Configuration
+                {extensionLayout ? 'Save configuration' : 'Save Configuration'}
               </button>
             </div>
             {busy && (
@@ -1038,7 +1062,7 @@ export function AiConfiguration({
                 {extensionLayout ? operationLabel : 'Verifying configuration…'}
               </p>
             )}
-            {feedbackAt('provider')}
+            {!extensionLayout && feedbackAt('provider')}
             {extensionLayout && (
               <>
                 <details className="b07-maintenance ai-advanced-settings">
