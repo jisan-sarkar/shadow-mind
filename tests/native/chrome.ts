@@ -930,7 +930,7 @@ try {
     for (const [field, choice] of [
       ['Response tone', 'technical'],
       ['Transcription language', 'es'],
-      ['Question sensitivity', 'responsive'],
+      ['Detection sensitivity', 'responsive'],
       ['Question detection language', 'fr'],
     ]) {
       await settings.getByLabel(field).selectOption(choice);
@@ -938,7 +938,7 @@ try {
     }
     for (const [field, value] of [
       ['Answer language', 'Arabic'],
-      ['Programming language', 'TypeScript'],
+      ['Preferred programming language', 'TypeScript'],
     ]) {
       const input = settings.getByLabel(field, { exact: true });
       await input.fill(value);
@@ -948,16 +948,16 @@ try {
     for (const [field, checked] of [
       ['Use current session context', false],
       ['Prevent duplicate automatic answers', false],
-      ['Adapt the answer structure to the question', false],
-      ['Include my recorded voice questions in this session', true],
-      ['Exclude my recorded voice questions from automatic context', false],
+      ['Adaptive answer formatting', false],
+      ['Include my recorded questions', true],
+      ['Exclude from automatic context', false],
     ] as const) {
-      await settings.getByRole('checkbox', { name: field, exact: true }).setChecked(checked);
+      await settings.getByRole('switch', { name: field, exact: true }).setChecked(checked);
       await saved();
     }
     await settings.reload();
     await settings.getByText('Advanced settings', { exact: true }).click();
-    await expect(settings.getByLabel('Programming language')).toHaveValue('TypeScript');
+    await expect(settings.getByLabel('Preferred programming language')).toHaveValue('TypeScript');
     await expect(settings.getByLabel('Answer language')).toHaveValue('Arabic');
     await expect(settings.getByLabel('Response tone')).toHaveValue('technical');
     const stored = await settings.evaluate(
@@ -981,6 +981,30 @@ try {
       },
     });
     await pageShot(settings, 'settings-ai-behavior-advanced-saved');
+    await settingsNav.getByRole('link', { name: 'Capture', exact: true }).click();
+    await settings.getByLabel('Sampling interval').selectOption('5000');
+    await expect(settings.locator('.b08-save')).toHaveAttribute('data-state', 'saved');
+    const storedBeforeReset = await settings.evaluate(() => chrome.storage.local.get(null));
+    await settingsNav.getByRole('link', { name: 'AI behavior', exact: true }).click();
+    await settings.getByRole('button', { name: 'Restore defaults', exact: true }).click();
+    const reset = settings.getByRole('group', { name: 'Restore AI Behavior defaults' });
+    await reset.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(settings.getByLabel('Response tone')).toHaveValue('technical');
+    await settings.getByRole('button', { name: 'Restore defaults', exact: true }).click();
+    await reset.getByRole('button', { name: 'Restore defaults', exact: true }).click();
+    await saved();
+    const storedAfterReset = await settings.evaluate(() => chrome.storage.local.get(null));
+    expect(storedAfterReset[answerPreferencesKey]).toMatchObject({
+      mode: 'automatic', length: 'balanced', tone: 'professional', language: '', programmingLanguage: '',
+      intelligence: { visualSampleMs: 5000, sensitivity: 'balanced', suppressDuplicates: true, transcriptionLanguage: '', detectionLanguage: '', useContext: true, formatAnswers: true, includeVoiceContext: false, ignoreOwnSpeech: true },
+    });
+    // Compare only other existing preference/credential keys, without printing values.
+    for (const key of Object.keys(storedBeforeReset)) {
+      if (key === answerPreferencesKey || !/appearance|voice|quality|credential|provider|context/i.test(key)) continue;
+      expect(JSON.stringify(storedAfterReset[key]) === JSON.stringify(storedBeforeReset[key])).toBe(true);
+    }
+    await settings.getByText('Advanced settings', { exact: true }).click();
+    await expect(settings.getByRole('switch', { name: 'Exclude from automatic context' })).toBeDisabled();
     await settings.evaluate((value) => chrome.storage.local.set(value), original);
     await settings.reload();
     console.log('Acceptance settings persisted advanced AI behavior changes across reload.');
