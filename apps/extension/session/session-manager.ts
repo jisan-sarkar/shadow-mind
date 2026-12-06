@@ -1622,6 +1622,9 @@ export class SessionManager {
             this.#overlayDraft = command.action.draft;
         } else if (command.action.type === 'remove-ask-attachment') {
           await this.execute({ type: 'attachment-remove', id: command.action.id });
+        } else if (command.action.type === 'resume' && (this.#state.controls?.paused?.audio || this.#state.controls?.paused?.vision)) {
+          // Renewed native capture must be authorized in the extension popup.
+          await this.execute({ type: 'resume-prompt', visible: true });
         } else await this.execute({ type: 'control', action: command.action });
         return this.status;
       case 'control': {
