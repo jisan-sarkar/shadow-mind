@@ -95,6 +95,7 @@ export function AskComposer({
   disabled,
   screenshot,
   selectText,
+  analyzeSelection,
   externalImages = 0,
   capturedImages,
   previewCapturedImage,
@@ -118,6 +119,7 @@ export function AskComposer({
   disabled?: boolean | undefined;
   screenshot?: (() => Promise<unknown>) | undefined;
   selectText?: (() => Promise<unknown>) | undefined;
+  analyzeSelection?: (() => Promise<unknown>) | undefined;
   externalImages?: number | undefined;
   capturedImages?: { id: string }[] | undefined;
   previewCapturedImage?: ((id: string) => Promise<string>) | undefined;
@@ -298,7 +300,10 @@ export function AskComposer({
   }
   function submit() {
     if (blocked || !hasInput || (popupStyle && active)) return;
-    if (!consent) { onRequestConsent?.(); return; }
+    if (!consent) {
+      onRequestConsent?.();
+      return;
+    }
     void run(async () => {
       if (imageCount > maxAttachments)
         throw new Error(
@@ -333,7 +338,10 @@ export function AskComposer({
   }
   async function voiceQuestion() {
     if (voice.current || operation.current || disabled) return;
-    if (!consent) { onRequestConsent?.(); return; }
+    if (!consent) {
+      onRequestConsent?.();
+      return;
+    }
     const controller = new AbortController();
     voice.current = controller;
     setRecording('permission');
@@ -607,7 +615,9 @@ export function AskComposer({
           popupStyle
             ? disabled
               ? 'Resume your session to ask AI'
-              : onRequestConsent ? 'Ask Shadow Mind…' : 'Ask about your session…'
+              : onRequestConsent
+                ? 'Ask Shadow Mind…'
+                : 'Ask about your session…'
             : 'Ask anything about your current session…'
         }
         maxLength={maxAskText}
@@ -626,22 +636,24 @@ export function AskComposer({
           submit();
         }}
       />
-      {!onRequestConsent && <label className="ask-consent">
-        <input
-          type="checkbox"
-          ref={consentControl}
-          checked={consent}
-          onChange={({ currentTarget }) => {
-            permission.current = currentTarget.checked;
-            setConsent(currentTarget.checked);
-            if (!currentTarget.checked) voice.current?.abort();
-          }}
-        />
-        Everyone has consented and this session permits AI assistance.{' '}
-        {compact
-          ? 'Text, files and voice go to your AI provider.'
-          : 'Submitted content and voice are sent to the configured provider.'}
-      </label>}
+      {!onRequestConsent && (
+        <label className="ask-consent">
+          <input
+            type="checkbox"
+            ref={consentControl}
+            checked={consent}
+            onChange={({ currentTarget }) => {
+              permission.current = currentTarget.checked;
+              setConsent(currentTarget.checked);
+              if (!currentTarget.checked) voice.current?.abort();
+            }}
+          />
+          Everyone has consented and this session permits AI assistance.{' '}
+          {compact
+            ? 'Text, files and voice go to your AI provider.'
+            : 'Submitted content and voice are sent to the configured provider.'}
+        </label>
+      )}
       {popupStyle && recording === 'recording' && (
         <div className="b05-record" aria-label="Microphone recording">
           <div className="b05-record-top">
@@ -743,6 +755,19 @@ export function AskComposer({
                   >
                     <PopupAskIcon name="text" /> Attach selected text
                   </button>
+                  {analyzeSelection && (
+                    <button
+                      type="button"
+                      disabled={!consent && !onRequestConsent}
+                      onClick={() => {
+                        close();
+                        if (!consent) onRequestConsent?.();
+                        else void run(analyzeSelection);
+                      }}
+                    >
+                      <PopupAskIcon name="text" /> Analyze selected text
+                    </button>
+                  )}
                   <button
                     type="button"
                     disabled={!analyzeFrame || (!consent && !onRequestConsent)}

@@ -46,7 +46,13 @@ export type AnalysisCommand =
   | { type: 'attachment-remove'; id?: string }
   | { type: 'attachment-submit'; instruction?: string };
 type AskCommand =
-  | { type: 'ask'; action: AskAction; meeting?: MeetingDocument; session?: string; requirePopupAuthorization?: true }
+  | {
+      type: 'ask';
+      action: AskAction;
+      meeting?: MeetingDocument;
+      session?: string;
+      requirePopupAuthorization?: true;
+    }
   | { type: 'allow-popup-ask'; session: string; authorized: boolean }
   | { type: 'ask-draft'; draft: string; session: string }
   | { type: 'ask-focus' }

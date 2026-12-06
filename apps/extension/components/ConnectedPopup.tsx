@@ -240,7 +240,9 @@ export function ConnectedHeader({
         onClose={close}
         trigger={trigger}
         actions={[
-          ...(shareInMenu ? [{ label: 'Share session', icon: <SessionIcon name="share" />, action: onShare }] : []),
+          ...(shareInMenu
+            ? [{ label: 'Share session', icon: <SessionIcon name="share" />, action: onShare }]
+            : []),
           { label: 'Session history', icon: <SessionIcon name="history" />, action: onHistory },
           {
             label: 'Quick commands',
@@ -431,8 +433,10 @@ export function ConnectedMode({
   }
   return (
     <>
-      <div className={"b04-mode-line" + (directDestinations ? " b04-direct-mode" : "")}>
-        {directDestinations && <span className="b04-capture-status" role="status">{captureStatus}</span>}
+      <div className={'b04-mode-line' + (directDestinations ? ' b04-direct-mode' : '')}>
+        {directDestinations && (
+          <span className="b04-capture-status" role="status">{captureStatus}</span>
+        )}
         <select
           aria-label="Answer mode"
           value={mode}
@@ -446,51 +450,53 @@ export function ConnectedMode({
           <option value="automatic">Automatic answers</option>
           <option value="on-demand">On-demand answers</option>
         </select>
-        {!directDestinations && <div className="b04-view-wrap">
-          <button
-            className="b04-view-button"
-            ref={trigger}
-            type="button"
-            aria-label="Answer view"
-            aria-controls={viewId}
-            aria-expanded={open}
-            onClick={() => setOpen(!open)}
-          >
-            <SessionIcon name="overlay" /> Answer view <ConnectedIcon name="chevron" />
-          </button>
-          <PopupMenu
-            id={viewId}
-            label="Answer view options"
-            open={open}
-            onClose={close}
-            trigger={trigger}
-            actions={[
-              {
-                label: 'Popup',
-                detail: 'Read answers here',
-                icon: <SessionIcon name="overlay" />,
-                current: true,
-                action: () => {},
-              },
-              {
-                label: overlayVisible ? 'Hide overlay' : 'In-Tab Overlay',
-                detail: overlayDisabled
-                  ? 'Unavailable for this session'
-                  : 'Read within the approved tab',
-                icon: <SessionIcon name="overlay" />,
-                action: onOverlay,
-                disabled: overlayDisabled,
-              },
-              {
-                label: 'Web Companion',
-                detail: 'Open the full workspace',
-                icon: <SessionIcon name="external" />,
-                trailingIcon: <SessionIcon name="external" />,
-                action: onCompanion,
-              },
-            ]}
-          />
-        </div>}
+        {!directDestinations && (
+          <div className="b04-view-wrap">
+            <button
+              className="b04-view-button"
+              ref={trigger}
+              type="button"
+              aria-label="Answer view"
+              aria-controls={viewId}
+              aria-expanded={open}
+              onClick={() => setOpen(!open)}
+            >
+              <SessionIcon name="overlay" /> Answer view <ConnectedIcon name="chevron" />
+            </button>
+            <PopupMenu
+              id={viewId}
+              label="Answer view options"
+              open={open}
+              onClose={close}
+              trigger={trigger}
+              actions={[
+                {
+                  label: 'Popup',
+                  detail: 'Read answers here',
+                  icon: <SessionIcon name="overlay" />,
+                  current: true,
+                  action: () => {},
+                },
+                {
+                  label: overlayVisible ? 'Hide overlay' : 'In-Tab Overlay',
+                  detail: overlayDisabled
+                    ? 'Unavailable for this session'
+                    : 'Read within the approved tab',
+                  icon: <SessionIcon name="overlay" />,
+                  action: onOverlay,
+                  disabled: overlayDisabled,
+                },
+                {
+                  label: 'Web Companion',
+                  detail: 'Open the full workspace',
+                  icon: <SessionIcon name="external" />,
+                  trailingIcon: <SessionIcon name="external" />,
+                  action: onCompanion,
+                },
+              ]}
+            />
+          </div>
+        )}
         <button
           className="icon"
           type="button"
@@ -546,13 +552,51 @@ export function ConnectedMode({
   );
 }
 
-export function ConnectedFooter({ profile, onEnd, onOverlay, onCompanion, overlayVisible, busy }: { profile: string; onEnd: () => void; onOverlay?: () => void; onCompanion?: () => void; overlayVisible?: boolean; busy?: boolean }) {
+export function ConnectedFooter({
+  profile,
+  onEnd,
+  onOverlay,
+  onCompanion,
+  overlayVisible,
+  busy,
+}: {
+  profile: string;
+  onEnd: () => void;
+  onOverlay?: () => void;
+  onCompanion?: () => void;
+  overlayVisible?: boolean;
+  busy?: boolean;
+}) {
   return (
     <footer className="b04-footer">
-      {onOverlay && onCompanion ? <div className="b04-destinations"><button type="button" className="quiet" disabled={busy} aria-label={overlayVisible ? "Hide overlay" : "In-Tab Overlay"} onClick={onOverlay}><SessionIcon name="overlay" />{overlayVisible ? "Hide overlay" : "Overlay"}</button><button type="button" className="quiet" disabled={busy} aria-label="Web Companion" onClick={onCompanion}><SessionIcon name="monitor" /> Companion</button></div> : <span className="b04-profile" title={profile + ' · Change in Session options'}>
-        <ConnectedIcon name={profile === 'General assistance' ? 'spark' : 'folder'} />
-        <span dir="auto">{profile}</span>
-      </span>}
+      {onOverlay && onCompanion ? (
+        <div className="b04-destinations">
+          <button
+            type="button"
+            className="quiet"
+            disabled={busy}
+            aria-label={overlayVisible ? 'Hide overlay' : 'In-Tab Overlay'}
+            onClick={onOverlay}
+          >
+            <SessionIcon name="overlay" />
+            {overlayVisible ? 'Hide overlay' : 'Overlay'}
+          </button>
+          <button
+            type="button"
+            className="quiet"
+            disabled={busy}
+            aria-label="Web Companion"
+            onClick={onCompanion}
+          >
+            <SessionIcon name="monitor" /> Companion
+          </button>
+        </div>
+      ) : (
+        <span className="b04-profile" title={profile + ' · Change in Session options'}>
+          <ConnectedIcon name={profile === 'General assistance' ? 'spark' : 'folder'} />
+          <span dir="auto">{profile}</span>
+        </span>
+      )}
       <button type="button" className="quiet" onClick={onEnd}>
         End session
       </button>

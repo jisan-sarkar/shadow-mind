@@ -469,13 +469,15 @@ try {
       if (!adaptive && (label === 'In-Tab Overlay' || label === 'Hide overlay' || label === 'Web Companion'))
         await click('Answer view');
       if (adaptive && label === 'Share session') await click('More actions');
-      if (adaptive && label === 'Attach image') {
+      if (adaptive && (label === 'Attach image' || label === 'Analyze selected text')) {
+        const action = label === 'Attach image' ? 'Attach screenshot' : 'Analyze selected text';
         await click('More input tools');
-        await click('Attach screenshot');
+        const invoke = () => popup(`[...document.querySelectorAll('.ask-composer button')].find(button => button.textContent.trim() === ${JSON.stringify(action)} && !button.disabled && button.getClientRects().length).click()`);
+        await invoke();
         if ((await popupText()).includes('Authorize Ask AI')) {
           await click('Confirm and continue');
           await click('More input tools');
-          await click('Attach screenshot');
+          await invoke();
         }
         return;
       }
@@ -2032,7 +2034,7 @@ try {
   await expect.poll(popupText).toContain('Ask AI');
   await popup(`(() => {
     const composer = document.querySelector('.ask-composer');
-    composer.querySelector('input[type="checkbox"]').click();
+    if (composer.querySelector('.ask-consent')) throw new Error('Permanent consent checkbox is still visible');
     const input = composer.querySelector('textarea');
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(input, ${JSON.stringify(askText)});
     input.dispatchEvent(new Event('input', { bubbles: true }));
@@ -2051,6 +2053,10 @@ try {
   }
   try {
     await click('Send');
+    if ((await popupText()).includes('Authorize Ask AI')) {
+      await click('Confirm and continue');
+      await click('Send');
+    }
     if (shots) {
       await expect.poll(popupText).toContain('Stop Generation');
       await toolbarShot('generating-answer');
@@ -2091,8 +2097,7 @@ try {
   await toolbarShot('completed-answer');
   const beforeVoice = speechCalls;
   await popup(`(() => {
-    const consent = document.querySelector('.ask-composer input[type="checkbox"]');
-    if (!consent.checked) consent.click();
+    if (document.querySelector('.ask-composer .ask-consent')) throw new Error('Permanent consent checkbox is still visible');
     const audio = new AudioContext();
     const destination = audio.createMediaStreamDestination();
     const oscillator = audio.createOscillator();
@@ -2190,7 +2195,7 @@ try {
     'Native History retained a session, opened it with owner access, and kept capture stopped.',
   );
   console.log(
-    'Native Ask AI passed in popup and overlay with a reviewed synthetic microphone transcription.',
+    'Native Ask AI and the answer-only overlay passed with a reviewed synthetic microphone transcription.',
   );
   console.log(
     'Native on-demand analysis passed with video off, including screenshot previews, queue removal, ordered batches, and selected code.',
@@ -2422,7 +2427,9 @@ try {
   const captureControls = compactPopup.getByRole('group', { name: 'Capture sources' });
   await expect(captureControls).toBeVisible();
   await expect(captureControls.getByRole('button', { name: 'Analyze screenshot' })).toBeEnabled();
+  await compactPopup.getByRole('button', { name: 'More input tools' }).click();
   await expect(compactPopup.getByRole('button', { name: 'Analyze video frame' })).toBeEnabled();
+  await compactPopup.keyboard.press('Escape');
   await compactPopup.getByRole('button', { name: 'Transcript', exact: true }).click();
   await expect(compactPopup.getByRole('region', { name: 'Transcript entries' })).toBeVisible();
   await compactPopup.getByRole('button', { name: 'Answers', exact: true }).click();
@@ -2596,7 +2603,10 @@ try {
   await expect(options.getByText('On-demand analysis', { exact: true })).toBeVisible();
   await expectNoHorizontalOverflow(compactPopup);
   await options.getByRole('button', { name: 'Back to session' }).click();
+  await compactPopup.getByRole('button', { name: 'More input tools' }).click();
   await compactPopup.getByRole('button', { name: 'Analyze video frame' }).click();
+  if (await compactPopup.getByRole('dialog', { name: 'Authorize Ask AI' }).isVisible())
+    await compactPopup.getByRole('dialog', { name: 'Authorize Ask AI' }).getByRole('button', { name: 'Cancel' }).click();
   await expectNoHorizontalOverflow(compactPopup);
   if (shots) {
     await compactPopup.setViewportSize({ width: 420, height: 598 });

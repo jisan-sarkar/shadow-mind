@@ -169,7 +169,12 @@ chrome.runtime.onMessage.addListener((message, sender, respond: (reply: Reply) =
     return false;
   const ask =
     command.type === 'ask'
-      ? manager.ask(command.action, command.meeting, command.session, command.requirePopupAuthorization === true)
+      ? manager.ask(
+          command.action,
+          command.meeting,
+          command.session,
+          command.requirePopupAuthorization === true,
+        )
       : command.type === 'ask-shortcut'
         ? manager.askShortcut(command.operation, command.session)
         : undefined;

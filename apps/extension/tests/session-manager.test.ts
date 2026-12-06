@@ -86,13 +86,21 @@ describe('capture session status', () => {
     const manager = new SessionManager(false, vi.fn());
     try {
       const session = (await manager.execute({ type: 'create' })).session!;
-      await expect(manager.ask({ type: 'generate', authorizedUse: true }, undefined, session, true)).rejects.toThrow('Authorize Ask AI');
-      await expect(manager.execute({ type: 'allow-popup-ask', session, authorized: true })).resolves.toMatchObject({ popupAskAuthorized: true });
-      await expect(manager.execute({ type: 'allow-popup-ask', session, authorized: false })).resolves.toMatchObject({ popupAskAuthorized: false });
+      await expect(
+        manager.ask({ type: 'generate', authorizedUse: true }, undefined, session, true),
+      ).rejects.toThrow('Authorize Ask AI');
+      await expect(
+        manager.execute({ type: 'allow-popup-ask', session, authorized: true }),
+      ).resolves.toMatchObject({ popupAskAuthorized: true });
+      await expect(
+        manager.execute({ type: 'allow-popup-ask', session, authorized: false }),
+      ).resolves.toMatchObject({ popupAskAuthorized: false });
       await manager.execute({ type: 'end' });
       const next = await manager.execute({ type: 'create' });
       expect(next.popupAskAuthorized).toBeUndefined();
-      await expect(manager.execute({ type: 'allow-popup-ask', session, authorized: true })).rejects.toThrow('current session');
+      await expect(
+        manager.execute({ type: 'allow-popup-ask', session, authorized: true }),
+      ).rejects.toThrow('current session');
     } finally {
       manager.dispose();
     }

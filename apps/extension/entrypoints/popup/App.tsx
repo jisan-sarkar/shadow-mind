@@ -642,6 +642,11 @@ export default function App() {
           ? () => attachmentCommand({ type: 'analyze-selection', attachment: true })
           : undefined
       }
+      analyzeSelection={
+        status.mediaEnabled
+          ? () => attachmentCommand({ type: 'analyze-selection' })
+          : undefined
+      }
     />
   );
   const answerPreferences = status.controls?.answerPreferences ?? defaultAnswerPreferences;
@@ -706,7 +711,11 @@ export default function App() {
     </div>
   );
   async function revokeAskPermission() {
-    if (!status.session || !(await run({ type: 'allow-popup-ask', session: status.session, authorized: false }))) return false;
+    if (
+      !status.session ||
+      !(await run({ type: 'allow-popup-ask', session: status.session, authorized: false }))
+    )
+      return false;
     const streaming = live?.cards.find(
       ({ status, source }) => status === 'streaming' && source === 'ask',
     );
@@ -1797,7 +1806,17 @@ export default function App() {
                   )}
                   <ConnectedMode
                     directDestinations
-                    captureStatus={masterPaused ? 'Capture suspended' : audioState === 'active' && visionState === 'active' ? 'Audio + video active' : audioState === 'active' ? 'Audio active' : visionState === 'active' ? 'Video active' : 'Capture off'}
+                    captureStatus={
+                      masterPaused
+                        ? 'Capture suspended'
+                        : audioState === 'active' && visionState === 'active'
+                          ? 'Audio + video active'
+                          : audioState === 'active'
+                            ? 'Audio active'
+                            : visionState === 'active'
+                              ? 'Video active'
+                              : 'Capture off'
+                    }
                     mode={answerPreferences.mode}
                     question={live?.conversation?.candidate?.text ?? ''}
                     disabled={Boolean(masterPaused)}
@@ -1963,19 +1982,44 @@ export default function App() {
         />
       )}
       {askConsentOpen && status.phase === 'ready' && (
-        <dialog ref={askConsentDialog} className="b04-quick-dialog" aria-labelledby="ask-authorization-title" onCancel={(event) => { event.preventDefault(); setAskConsentOpen(false); }}>
+        <dialog
+          ref={askConsentDialog}
+          className="b04-quick-dialog"
+          aria-labelledby="ask-authorization-title"
+          onCancel={(event) => {
+            event.preventDefault();
+            setAskConsentOpen(false);
+          }}
+        >
           <h2 id="ask-authorization-title">Authorize Ask AI</h2>
-          <p>Confirm that everyone has consented and this session permits AI assistance. Submitted text, files and voice are sent to your configured AI provider.</p>
-          <p className="muted">This permission lasts for the current session. Revoke it in Input permissions. Audio, video and captured page content require separate authorization.</p>
+          <p>
+            Confirm that everyone has consented and this session permits AI assistance.
+            Submitted text, files and voice are sent to your configured AI provider.
+          </p>
+          <p className="muted">
+            This permission lasts for the current session. Revoke it in Input permissions.
+            Audio, video and captured page content require separate authorization.
+          </p>
           <div className="row">
-            <button type="button" onClick={() => setAskConsentOpen(false)}>Cancel</button>
-            <button type="button" className="primary" disabled={busy || Boolean(masterPaused)} onClick={() => void (async () => {
-              if (!status.session) return;
-              if (await run({ type: 'allow-popup-ask', session: status.session, authorized: true })) {
-                setAskConsentOpen(false);
-                requestAnimationFrame(() => askPanel.current?.querySelector('textarea')?.focus());
+            <button type="button" onClick={() => setAskConsentOpen(false)}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="primary"
+              disabled={busy || Boolean(masterPaused)}
+              onClick={() =>
+                void (async () => {
+                  if (!status.session) return;
+                  if (await run({ type: 'allow-popup-ask', session: status.session, authorized: true })) {
+                    setAskConsentOpen(false);
+                    requestAnimationFrame(() => askPanel.current?.querySelector('textarea')?.focus());
+                  }
+                })()
               }
-            })()}>Confirm and continue</button>
+            >
+              Confirm and continue
+            </button>
           </div>
           {error && <p role="alert">{error}</p>}
         </dialog>
