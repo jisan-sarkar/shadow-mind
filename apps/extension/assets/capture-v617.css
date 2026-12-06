@@ -31,3 +31,59 @@
   .b08-choice-icon { width: 30px; height: 30px; flex-basis: 30px; }
   .b08-capture .capture-quality-option-title { gap: 3px 6px; }
 }
+
+.b08-capture .capture-quality-option:hover:not(:has(input:disabled)) {
+  background: var(--soft);
+}
+.b08-capture .capture-quality-option-title .capture-recommended {
+  color: var(--muted);
+  border: 0;
+  background: none;
+  padding: 0;
+  font-weight: 400;
+}
+.b08-capture .capture-setting-description {
+  color: var(--muted);
+  line-height: 1.5;
+  margin: 0;
+}
+.b08-capture .capture-quality-fieldset > .capture-setting-description {
+  margin: 4px 0 16px;
+}
+.b08-capture .b08-save {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  border-top: 1px solid var(--border);
+  padding: 12px 2px 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+  min-height: 32px;
+}
+.b08-save > span {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+.b08-save > span > span {
+  font-size: 16px;
+  line-height: 18px;
+  flex: none;
+}
+.b08-save[data-state='saved'] > span > span {
+  color: var(--success);
+}
+.b08-save[data-state='error'] {
+  color: var(--danger);
+}
+.b08-save[data-state='loading'] > span > span,
+.b08-save[data-state='saving'] > span > span {
+  color: var(--accent);
+}
+.b08-save button {
+  font-size: 12px;
+  min-height: 32px;
+}
