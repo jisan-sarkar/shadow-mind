@@ -280,6 +280,10 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
       .b13-consent { display: flex; gap: 6px; align-items: flex-start; color: var(--muted); }
       .b13-consent input { flex: none; }
       .ask-actions { justify-content: flex-end; }
+      .b13-input-tools { min-width: 0; }
+      .b13-input-tools > summary { cursor: pointer; font-size: 12px; border: 1px solid var(--control-border); border-radius: 6px; padding: 5px; }
+      .b13-input-tools[open] { flex-basis: 100%; display: grid; gap: 4px; padding: 4px; border: 1px solid var(--border); border-radius: 8px; }
+      .b13-input-tools button { text-align: left; background: transparent; border: 0; }
       .b13-chip { display: inline-flex; align-items: center; gap: 3px; border: 1px solid var(--border); border-radius: 6px; }
       .b13-chip button { padding: 3px; min-height: 30px; border: 0; }
       .b13-attachment-preview { display: grid; gap: 6px; }
@@ -305,6 +309,7 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
     status.setAttribute('role', 'status');
     const captureStatus = document.createElement('span');
     captureStatus.className = 'capture-status';
+    captureStatus.setAttribute('role', 'status');
     const statusRow = document.createElement('div');
     statusRow.className = 'status-row';
     statusRow.append(captureStatus, status);
@@ -398,7 +403,7 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
       minimize.setAttribute('aria-expanded', String(!collapsed));
       section.dataset.collapsed = String(collapsed);
       toolsRow.hidden = sessionTools.hidden = footer.hidden = composer.hidden = feedHeader.hidden = collapsed;
-      if (collapsed) { endConfirm.hidden = true; attachmentPreview.hidden = true; created.playback?.stop(); }
+      if (collapsed) { endConfirm.hidden = true; attachmentPreview.hidden = true; moreInput.open = false; created.playback?.stop(); }
       body.hidden = collapsed || created.showingTranscript;
       transcript.hidden = collapsed || !created.showingTranscript;
       questionPreview.hidden = collapsed || !questionPreview.textContent;
@@ -478,7 +483,13 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
       }),
     );
     const screenshot = button('Capture and answer', (control) => request(control, 'capture'));
-    const analyze = button('Analyze screenshot', (control) => request(control, 'analyze-visible'));
+    const analyze = button('Analyze screenshot', (control) => {
+      if (!created.current.analysisAllowed) {
+        request(control, 'open-popup', () => { feedback.textContent = 'Review on-demand analysis permission in the popup, then retry.'; });
+        return;
+      }
+      request(control, 'analyze-visible');
+    });
     const composer = document.createElement('details');
     composer.className = 'composer';
     const summary = document.createElement('summary');
@@ -537,6 +548,7 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
       const material = created.current;
       const busy = Boolean(submitted || material.live?.cards.some(({ status, source }) => status === 'streaming' && (source === 'ask' || source === 'on-demand')));
       textarea.disabled = Boolean(material.controls?.paused || busy);
+      if (material.controls?.paused) moreInput.open = false;
       authorized.disabled = Boolean(material.controls?.paused);
       generate.disabled = Boolean(material.controls?.paused || busy || !material.live?.conversation?.candidate);
       for (const control of created.body.querySelectorAll<HTMLButtonElement>('[data-retry]')) control.disabled = Boolean(material.controls?.paused || busy || textarea.value.trim());
@@ -559,6 +571,27 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
     }
     const attach = button('Attach screenshot', (control) => request(control, 'ask-attachment'));
     const selected = button('Attach selection', (control) => request(control, 'ask-selection'));
+    const moreInput = document.createElement('details');
+    moreInput.className = 'b13-input-tools';
+    const moreLabel = document.createElement('summary');
+    moreLabel.textContent = 'More input tools';
+    const reviewPermissions = button('Review permissions', () => {
+      moreInput.open = false;
+      authorized.focus({ preventScroll: true });
+    });
+    const popupInput = button('Files and microphone in popup', (control) => request(control, 'open-popup'));
+    moreInput.append(moreLabel, selected, reviewPermissions, popupInput);
+    moreInput.addEventListener('toggle', () => {
+      if (moreInput.open) (selected.disabled ? reviewPermissions : selected).focus();
+    });
+    moreInput.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && moreInput.open) {
+        event.preventDefault();
+        event.stopPropagation();
+        moreInput.open = false;
+        moreLabel.focus();
+      }
+    });
     const send = button('Send', submit);
     send.className = 'send-answer';
     const stop = button('Stop Generation', (control) => {
@@ -617,7 +650,11 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
     }
     function setDraft(text: string) { textarea.value = text; publishDraft(); }
     textarea.addEventListener('input', publishDraft);
-    composer.addEventListener('toggle', updateSend);
+    composer.addEventListener('toggle', () => {
+      if (!composer.open) { moreInput.open = false; attachmentPreview.hidden = true; }
+      else { textarea.style.height = 'auto'; textarea.style.height = Math.min(98, Math.max(26, textarea.scrollHeight)) + 'px'; }
+      updateSend();
+    });
     composer.addEventListener('keydown', (event) => {
       event.stopPropagation();
       if (
@@ -631,7 +668,7 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
       event.preventDefault();
       submit(send);
     });
-    actions.append(attach, selected, send);
+    actions.append(attach, moreInput, send);
     composer.append(summary, attachments, attachmentPreview, textarea, consent, actions);
     function selectFeed(showTranscript: boolean) {
       created.showingTranscript = showTranscript;
@@ -913,7 +950,10 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
     const copy = panel.transcript.querySelector('button');
     if (copy) copy.hidden = true;
     panel.feedback.textContent = '';
+    panel.attachmentPreview.replaceChildren();
     panel.attachmentPreview.hidden = true;
+    panel.attachments.replaceChildren();
+    delete panel.attachments.dataset.items;
     panel.endConfirm.hidden = true;
     panel.authorized.checked = false;
     return true;
@@ -1057,8 +1097,8 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
           : []),
   ].join(' · ');
   const captureStatus = paused
-    ? 'Paused · Capture stopped'
-    : `Active · Audio ${data.audio ? 'on' : 'off'} · Video ${data.vision ? 'on' : 'off'}`;
+    ? 'Paused · Capture suspended'
+    : `Connected · Audio ${data.audio ? 'on' : 'off'} · Video ${data.vision ? 'on' : 'off'}`;
   if (panel.captureStatus.textContent !== captureStatus)
     panel.captureStatus.textContent = captureStatus;
   panel.captureStatus.dataset.paused = String(paused);
@@ -1079,8 +1119,10 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
     button.setAttribute('aria-pressed', String(active));
   }
   panel.screenshot.disabled = paused || !data.vision || data.capturing;
+  panel.screenshot.textContent = 'Analyze video frame';
+  panel.analyze.textContent = data.analysisAllowed ? 'Analyze screenshot' : 'Authorize screenshot analysis';
   panel.analyze.disabled = paused || Boolean(data.analyzing);
-  panel.analyze.title = data.shortcut ?? '';
+  panel.analyze.title = data.analysisAllowed ? data.shortcut ?? '' : 'Review on-demand analysis permission in the popup.';
 
   function appendMarkdown(parent: HTMLElement, nodes: AnswerNode[]) {
     for (const node of nodes) {
