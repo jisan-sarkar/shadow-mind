@@ -186,7 +186,7 @@ const Answer = memo(function Answer({
         </div>
         <div className="b07-answer-footer">
           {meta}
-          <div className="b07-answer-controls">{actions}{reader.navigation}</div>
+          <div className="b07-answer-controls">{request ? actions : text && <button className="quiet" type="button" aria-label="Copy answer" onClick={() => void navigator.clipboard.writeText(text).catch(() => {})}><PopupAskIcon name="copy" /></button>}{reader.navigation}</div>
         </div>
       </article>
     );

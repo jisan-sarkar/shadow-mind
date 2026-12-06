@@ -42,6 +42,9 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import type { CaptureSource } from '@shadow-mind/shared';
 import { AUDIO_LEVEL_BARS } from '../../capture/audio-processor';
 import { readAiCapabilities } from '../../lib/ai-settings';
+import { readPersonalProvider } from '../../lib/personal-provider';
+import { PopupPages } from '../../components/PopupPages';
+import type { PopupPage } from '../../components/PopupPages';
 import { readKnowledgeCatalog } from '../../lib/knowledge';
 import { useExtensionTheme } from '../../lib/theme';
 import { openHistory } from '../../lib/history';
@@ -123,6 +126,7 @@ export default function App() {
   const [feed, setFeed] = useState<SessionFeed>();
   const live: LiveSnapshot | null =
     status.phase === 'ready' && feed?.session === status.session ? (feed?.live ?? null) : null;
+  const [nestedPage, setNestedPage] = useState<PopupPage>();
   const [screen, setScreen] = useState<'initial' | 'session' | 'actions' | 'ready'>('initial');
   const [retryQuestion, setRetryQuestion] = useState<{ session: string; text: string }>();
   const [shareOpen, setShareOpen] = useState(false);
@@ -202,9 +206,9 @@ export default function App() {
         if (!healthController.signal.aborted)
           setServerStatus(reachable ? 'reachable' : 'unavailable');
       });
-      void readAiCapabilities(capabilityController.signal)
-        .then(({ configuration }) => {
-          if (!capabilityController.signal.aborted) show(configuration);
+      void Promise.all([readAiCapabilities(capabilityController.signal), readPersonalProvider()])
+        .then(([{ configuration }, personal]) => {
+          if (!capabilityController.signal.aborted) show(personal && configuration !== 'disabled' ? 'configured' : configuration);
         })
         .catch(() => {
           if (!capabilityController.signal.aborted) show('unavailable');
@@ -248,8 +252,7 @@ export default function App() {
       window.removeEventListener('keydown', closeOnEscape);
     };
   }, [shortcutsOpen]);
-  const openSettings = () =>
-    void chrome.runtime.openOptionsPage().catch(() => setError('Could not open Settings.'));
+  const openSettings = () => setNestedPage('settings');
 
   useEffect(() => {
     let active = true;
@@ -416,7 +419,7 @@ export default function App() {
     <button
       className="quiet"
       type="button"
-      onClick={() => void openHistory().catch(() => setError('Could not open session history.'))}
+      onClick={() => setNestedPage('history')}
     >
       Session history
     </button>
@@ -1032,8 +1035,7 @@ export default function App() {
     void chrome.tabs
       .create({ url: chrome.runtime.getURL('options.html') + '#about-help' })
       .catch(() => setError('Could not open About & Help.'));
-  const openSessionHistory = () =>
-    void openHistory().catch(() => setError('Could not open session history.'));
+  const openSessionHistory = () => setNestedPage('history');
   const validProfile = (id: string | null | undefined) =>
     id === null ||
     (typeof id === 'string' && library?.profiles.some((profile) => profile.id === id));
@@ -1074,6 +1076,31 @@ export default function App() {
     !manual &&
     !consent &&
     (screen === 'ready' || (screen === 'initial' && !status.viewerMode));
+  const nested = nestedPage && (
+    <PopupPages
+      key={nestedPage}
+      initialPage={nestedPage}
+      onClose={() => {
+        setNestedPage(undefined);
+        setReadinessRetry((value) => value + 1);
+      }}
+      active={status.phase === 'ready'}
+      paused={Boolean(masterPaused)}
+      busy={busy}
+      permissions={inputPermissions}
+      revokeAll={revokeAllPermissions}
+      invitation={invitation}
+      instructions={instructionsDraft}
+      onInstructions={setInstructionsDraft}
+      saveInstructions={async (text) => {
+        if (!(await run({ type: 'control', action: { type: 'session-instructions', text } }))) return false;
+        setAppliedInstructions(text);
+        setInstructionsDraft(text);
+        return true;
+      }}
+    />
+  );
+  if (nested && !workspaceLayout) return nested;
   if (createPending || createFailed || readyLauncher || disconnected) {
     const captureStatus = masterPaused
       ? 'Capture suspended'
@@ -1256,25 +1283,15 @@ export default function App() {
           if (readiness !== 'ready' || busy || catalogError) return;
           void run({ type: 'connect', profileId: selectedProfile });
         }}
-        onSettings={() =>
-          void chrome.tabs
-            .create({ url: chrome.runtime.getURL('options.html') + '#ai' })
-            .catch(() => setError('Could not open Settings.'))
-        }
-        onConfigure={() =>
-          void chrome.tabs
-            .create({ url: chrome.runtime.getURL('options.html') + '#ai' })
-            .catch(() => setError('Could not open AI Configuration.'))
-        }
+        onSettings={openSettings}
+        onConfigure={() => setNestedPage('ai')}
         onTroubleshooting={() =>
           void chrome.tabs
             .create({ url: chrome.runtime.getURL('options.html') + '#about' })
             .catch(() => setError('Could not open troubleshooting.'))
         }
         onAbout={openAbout}
-        onHistory={() =>
-          void openHistory().catch(() => setError('Could not open session history.'))
-        }
+        onHistory={openSessionHistory}
         onManageProfiles={() =>
           void openHistory('context').catch(() => setError('Could not open context profiles.'))
         }
@@ -1294,7 +1311,9 @@ export default function App() {
     );
   }
   return (
+    <>
     <main
+      hidden={Boolean(nested)}
       className={
         optionsLayout
           ? 'popup connected-popup b04-popup b06-popup'
@@ -1307,14 +1326,15 @@ export default function App() {
         <ConnectedHeader
           shareButton={shareButton}
           moreButton={shortcutsButton}
-          onShare={() => setShareOpen(true)}
+          onShare={() => connectedLayout ? setNestedPage('share') : setShareOpen(true)}
           showShare={!optionsLayout && !connectedLayout}
           shareInMenu={connectedLayout}
+          compactMenu={connectedLayout}
           statusLabel={masterPaused ? 'Paused' : 'Connected'}
           statusTone={masterPaused ? 'warn' : 'good'}
           onSettings={openSettings}
           onHistory={openSessionHistory}
-          onQuickCommands={() => setShortcutsOpen((open) => !open)}
+          onQuickCommands={() => connectedLayout ? setNestedPage('shortcuts') : setShortcutsOpen((open) => !open)}
           onSupport={openSupport}
           onAbout={openAbout}
         />
@@ -1872,11 +1892,7 @@ export default function App() {
                     {...(candidate?.id && { onDismiss: dismissCandidate })}
                     onOverlay={() => void selectOverlay()}
                     onCompanion={() => void run({ type: 'open-companion' })}
-                    onOptions={() => {
-                      setConsent(undefined);
-                      setReviewPermissions(false);
-                      setScreen('actions');
-                    }}
+                    onOptions={() => setNestedPage('instructions')}
                     overlayVisible={Boolean(overlayVisible)}
                     optionsButton={sessionActionsButton}
                   />
@@ -2090,5 +2106,7 @@ export default function App() {
         />
       )}
     </main>
+    {nested}
+    </>
   );
 }

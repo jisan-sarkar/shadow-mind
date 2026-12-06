@@ -189,3 +189,17 @@ export const historyCommandSchema = z.discriminatedUnion('type', [
   }),
 ]);
 export type HistoryCommand = z.input<typeof historyCommandSchema>;
+
+export const popupHistoryListSchema = z.strictObject({
+  rows: z.array(z.strictObject({
+    id: idSchema, title: z.string().max(140), startedAt: timestampSchema,
+    answers: z.number().int().nonnegative(),
+  })).max(15),
+  more: z.boolean(),
+});
+export const popupHistoryDetailSchema = archivedSessionSchema.pick({
+  id: true, title: true, startedAt: true, cards: true,
+});
+export const popupHistorySettingsSchema = z.strictObject({
+  days: days, count: z.number().int().nonnegative(),
+});

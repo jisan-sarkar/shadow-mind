@@ -148,6 +148,7 @@ export function ConnectedHeader({
   onShare,
   showShare = true,
   shareInMenu = false,
+  compactMenu = false,
   statusLabel = 'Connected',
   statusTone = 'good',
   onSettings,
@@ -161,6 +162,7 @@ export function ConnectedHeader({
   onShare: () => void;
   showShare?: boolean;
   shareInMenu?: boolean;
+  compactMenu?: boolean;
   statusLabel?: string;
   statusTone?: 'good' | 'warn' | 'pending';
   onSettings: () => void;
@@ -245,12 +247,14 @@ export function ConnectedHeader({
             : []),
           { label: 'Session history', icon: <SessionIcon name="history" />, action: onHistory },
           {
-            label: 'Quick commands',
+            label: compactMenu ? 'Keyboard shortcuts' : 'Quick commands',
             icon: <ConnectedIcon name="keyboard" />,
             action: onQuickCommands,
           },
-          { label: 'Troubleshooting', icon: <SessionIcon name="wrench" />, action: onSupport },
-          { label: 'About & Help', icon: <SessionIcon name="help" />, action: onAbout },
+          ...(!compactMenu ? [
+            { label: 'Troubleshooting', icon: <SessionIcon name="wrench" />, action: onSupport },
+            { label: 'About & Help', icon: <SessionIcon name="help" />, action: onAbout },
+          ] : []),
         ]}
       />
     </header>
