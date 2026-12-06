@@ -29,6 +29,8 @@ export const createSessionResponseSchema = z.strictObject({
   token: tokenSchema,
   pairingCode: pairingCodeSchema,
   pairingExpiresAt: timestampSchema,
+  // Separate guest invitation capability; never accepted as an owner credential.
+  invitationCode: tokenSchema.optional(),
   expiresAt: timestampSchema,
 });
 

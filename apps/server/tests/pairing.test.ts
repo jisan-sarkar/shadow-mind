@@ -59,6 +59,37 @@ describe('single-use pairing', () => {
   });
 });
 
+describe('session invitations', () => {
+  it('resolves a separate reusable invitation only after owner authentication', () => {
+    const sessions = new SessionService();
+    const capture = sessions.create();
+    expect(capture.invitationCode).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(capture.invitationCode).not.toBe(capture.token);
+    expect(() => sessions.resolveInvitation(capture.invitationCode)).toThrow('PAIRING_UNAVAILABLE');
+    expect(() => sessions.authenticate(capture.invitationCode)).toThrow('UNAUTHENTICATED');
+    sessions.authenticate(capture.token);
+    for (let i = 0; i < 3; i++)
+      expect(sessions.resolveInvitation(capture.invitationCode).sessionId).toBe(capture.sessionId);
+    expect(sessions.hasViewer(capture.sessionId)).toBe(false);
+    const viewer = sessions.pair(capture.pairingCode);
+    expect(sessions.resolveInvitation(capture.invitationCode).sessionId).toBe(viewer.sessionId);
+    expect(sessions.authenticate(viewer.token).role).toBe('viewer');
+    sessions.end(capture.token);
+    expect(() => sessions.resolveInvitation(capture.invitationCode)).toThrow('PAIRING_UNAVAILABLE');
+  });
+
+  it('expires invitations at the session deadline, not the pairing deadline', () => {
+    let now = 1000;
+    const sessions = new SessionService({ now: () => now });
+    const capture = sessions.create();
+    sessions.authenticate(capture.token);
+    now = capture.pairingExpiresAt;
+    expect(sessions.resolveInvitation(capture.invitationCode).sessionId).toBe(capture.sessionId);
+    now = capture.expiresAt;
+    expect(() => sessions.resolveInvitation(capture.invitationCode)).toThrow('PAIRING_UNAVAILABLE');
+  });
+});
+
 describe('request quotas', () => {
   it('limits individual clients and resets at the window boundary', () => {
     let now = 1_000;

@@ -52,6 +52,7 @@ export class SessionService {
     const expiresAt = now + LIMITS.sessionTtlMs;
     const pairingExpiresAt = Math.min(now + LIMITS.pairingTtlMs, expiresAt);
     const token = this.#uniqueToken();
+    const invitation = this.#uniqueToken(token.digest);
     for (let attempt = 0; attempt < 8; attempt++) {
       const pairingCode = this.#codes.create();
       const digest = this.#codes.digest(pairingCode);
@@ -67,6 +68,7 @@ export class SessionService {
           answers: [],
         },
         captureDigest: token.digest,
+        invitationDigest: invitation.digest,
         viewerDigest: null,
         pairing: { digest, expiresAt: pairingExpiresAt },
         ownerAuthDeadline: pairingExpiresAt,
@@ -77,6 +79,7 @@ export class SessionService {
         token: token.raw,
         pairingCode,
         pairingExpiresAt,
+        invitationCode: invitation.raw,
         expiresAt,
       };
     }
@@ -99,6 +102,16 @@ export class SessionService {
       token: token.raw,
       expiresAt: snapshot.expiresAt,
     };
+  }
+
+  // Invitation validation is deliberately separate from credential authentication.
+  // A later guest-join route must issue a separately scoped viewer credential.
+  resolveInvitation(code: unknown): SessionSnapshot {
+    this.#ensureOpen();
+    const digest = tokenDigest(code);
+    const snapshot = digest && this.#store.resolveInvitation(digest, this.#now());
+    if (!snapshot) throw new AppError('PAIRING_UNAVAILABLE');
+    return snapshot;
   }
 
   issueHandoff(id: string): string {
@@ -238,11 +251,17 @@ export class SessionService {
     if (this.#closed) throw new AppError('BACKPRESSURE');
   }
 
-  #uniqueToken(): { raw: string; digest: string } {
+  #uniqueToken(exclude?: string): { raw: string; digest: string } {
     for (let attempt = 0; attempt < 8; attempt++) {
       const raw = createToken();
       const digest = tokenDigest(raw);
-      if (digest !== null && !this.#store.hasCredential(digest)) return { raw, digest };
+      if (
+        digest !== null &&
+        digest !== exclude &&
+        !this.#store.hasCredential(digest) &&
+        !this.#store.hasInvitation(digest)
+      )
+        return { raw, digest };
     }
     throw new AppError('INTERNAL_ERROR');
   }

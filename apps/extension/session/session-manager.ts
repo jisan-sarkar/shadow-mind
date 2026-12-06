@@ -496,7 +496,10 @@ export class SessionManager {
         });
       if (epoch !== this.#epoch) return;
       if (!this.#client.ready) throw new Error('Connection closed');
-      this.#patch({ phase: 'ready' });
+      this.#patch({
+        phase: 'ready',
+        ...(result.invitationCode && { invitationCode: result.invitationCode }),
+      });
       void this.#watchPairing(result.token);
       if (this.feedChanged) void this.#syncFeed();
     } catch (error) {

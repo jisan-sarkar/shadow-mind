@@ -7,6 +7,7 @@ export type SessionStatus = {
   capture: 'idle' | 'active' | 'paused';
   pairingCode: string | null;
   pairingExpiresAt: number | null;
+  invitationCode?: string;
   viewerPaired: boolean;
   viewerMode?: ViewerMode | undefined;
   expiresAt: number | null;

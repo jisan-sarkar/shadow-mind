@@ -10,6 +10,7 @@ export type SessionRecord = {
   viewerDigest: string | null;
   pairing: { digest: string; expiresAt: number } | null;
   handoff?: { digest: string; expiresAt: number };
+  invitationDigest?: string;
   ownerAuthDeadline: number | null;
 };
 
@@ -20,6 +21,7 @@ type Credential = { sessionId: string; role: Role };
 export class SessionStore {
   readonly #sessions = new Map<string, SessionRecord>();
   readonly #credentials = new Map<string, Credential>();
+  readonly #invitations = new Map<string, string>();
   readonly #pairing = new Map<string, string>();
   readonly #retiredPairing = new Map<string, number>();
 
@@ -34,6 +36,20 @@ export class SessionStore {
 
   hasCredential(digest: string): boolean {
     return this.#credentials.has(digest);
+  }
+
+  hasInvitation(digest: string): boolean {
+    return this.#invitations.has(digest);
+  }
+
+  // Internal lookup only. Resolving an invitation does not authenticate a
+  // viewer, consume a pairing code, or change capture state.
+  resolveInvitation(digest: string, now: number): SessionSnapshot | null {
+    const id = this.#invitations.get(digest);
+    if (!id) return null;
+    const record = this.#current(id, now);
+    if (!record?.captureDigest || record.ownerAuthDeadline !== null) return null;
+    return structuredClone(record.snapshot);
   }
 
   hasPairing(digest: string): boolean {
@@ -60,9 +76,14 @@ export class SessionStore {
   insert(record: SessionRecord): void {
     const id = record.snapshot.sessionId;
     if (this.size >= this.capacity) throw new AppError('BACKPRESSURE');
-    const { captureDigest, viewerDigest, pairing } = record;
+    const { captureDigest, viewerDigest, pairing, invitationDigest } = record;
     if (
       this.#sessions.has(id) ||
+      (invitationDigest !== undefined &&
+        (captureDigest === null ||
+          invitationDigest === captureDigest ||
+          this.hasCredential(invitationDigest) ||
+          this.hasInvitation(invitationDigest))) ||
       (captureDigest === null
         ? viewerDigest === null || this.hasCredential(viewerDigest) || pairing !== null
         : this.hasCredential(captureDigest) ||
@@ -78,6 +99,7 @@ export class SessionStore {
     if (viewerDigest !== null)
       this.#credentials.set(viewerDigest, { sessionId: record.snapshot.sessionId, role: 'viewer' });
     if (pairing !== null) this.#pairing.set(pairing.digest, id);
+    if (invitationDigest !== undefined) this.#invitations.set(invitationDigest, id);
   }
 
   resolve(digest: string, now: number): Credential | null {
@@ -211,6 +233,7 @@ export class SessionStore {
     if (record.captureDigest !== null) this.#credentials.delete(record.captureDigest);
     if (record.viewerDigest !== null) this.#credentials.delete(record.viewerDigest);
     if (record.pairing !== null) this.#retirePairing(record.pairing);
+    if (record.invitationDigest !== undefined) this.#invitations.delete(record.invitationDigest);
     record.snapshot.transcripts.length = 0;
     record.snapshot.answers.length = 0;
     this.#sessions.delete(id);
