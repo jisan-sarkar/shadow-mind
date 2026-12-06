@@ -78,7 +78,7 @@ export type WorkerCommand =
   | AskCommand
   | { type: 'analysis-image'; frame: VisualFrame; thumbnail?: string; session: string }
   | { type: 'analysis-selection'; text: string; session: string; attachment?: true }
-  | { type: 'ask-shortcut'; operation: 'generate' | 'stop' | 'regenerate' }
+  | { type: 'ask-shortcut'; operation: 'generate' | 'stop' | 'regenerate'; session: string }
   | { type: 'analysis-notice'; message: string }
   | { type: 'toggle-overlay'; meeting: MeetingDocument }
   | Simple<'status' | 'validate' | 'end' | 'renew' | 'refresh-overlay' | 'feed' | 'hide-overlay'>

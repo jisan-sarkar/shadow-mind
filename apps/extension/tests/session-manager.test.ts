@@ -156,6 +156,23 @@ describe('capture session status', () => {
     }
   });
 
+  it('rejects an Ask shortcut belonging to a replaced session', async () => {
+    const manager = new SessionManager(false, vi.fn());
+    try {
+      const original = (await manager.execute({ type: 'create' })).session!;
+      await manager.execute({ type: 'end' });
+      await manager.execute({ type: 'create' });
+      transport.request.mockClear();
+      for (const operation of ['generate', 'stop', 'regenerate'] as const)
+        await expect(manager.askShortcut(operation, original)).rejects.toThrow(
+          'The session changed',
+        );
+      expect(transport.request).not.toHaveBeenCalled();
+    } finally {
+      manager.dispose();
+    }
+  });
+
   it('does not route a previous popup draft or Ask request to a new session', async () => {
     const manager = new SessionManager(false, vi.fn());
     try {

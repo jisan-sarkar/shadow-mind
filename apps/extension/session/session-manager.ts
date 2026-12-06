@@ -1538,8 +1538,20 @@ export class SessionManager {
     return {};
   }
 
-  async askShortcut(operation: 'generate' | 'stop' | 'regenerate') {
-    if (operation === 'generate') return this.ask({ type: 'generate', authorizedUse: true });
+  async askShortcut(operation: 'generate' | 'stop' | 'regenerate', session: string) {
+    const check = () => {
+      if (!session || this.#state.session !== session || this.#state.phase !== 'ready')
+        throw new Error('The session changed. Try the shortcut again.');
+    };
+    check();
+    if (operation === 'generate')
+      return this.ask({ type: 'generate', authorizedUse: true }, undefined, session);
+    if (!this.#feed || this.#missingFeedRevision > this.#feed.revision) {
+      await this.#syncFeed();
+      check();
+      if (!this.#feed || this.#missingFeedRevision > this.#feed.revision)
+        throw new Error('Could not synchronize answers. Try the shortcut again.');
+    }
     const card = this.#feed?.cards.find(
       ({ status }) => status === (operation === 'stop' ? 'streaming' : 'completed'),
     );
@@ -1551,6 +1563,8 @@ export class SessionManager {
       operation === 'stop'
         ? { type: 'stop', answerId: card.id }
         : { type: 'refine', operation: 'regenerate', answerId: card.id, authorizedUse: true },
+      undefined,
+      session,
     );
   }
 

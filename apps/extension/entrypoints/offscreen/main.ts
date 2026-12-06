@@ -165,7 +165,7 @@ chrome.runtime.onMessage.addListener((message, sender, respond: (reply: Reply) =
     command.type === 'ask'
       ? manager.ask(command.action, command.meeting, command.session)
       : command.type === 'ask-shortcut'
-        ? manager.askShortcut(command.operation)
+        ? manager.askShortcut(command.operation, command.session)
         : undefined;
   const task =
     ask?.then((result) => ({ status: manager.status, ...result })) ??

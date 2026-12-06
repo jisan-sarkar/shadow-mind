@@ -747,8 +747,14 @@ export default defineBackground(() => {
       if (command === 'focus-ask') {
         const result = await workerCommand({ type: 'ask-focus' });
         if (!result.ok) await feedback(result.message, true);
-        else if (!overlayReady || controls?.view !== 'overlay')
-          await chrome.action.openPopup?.().catch(() => {});
+        else if (!overlayReady || controls?.view !== 'overlay') {
+          try {
+            if (!chrome.action.openPopup) throw new Error('Popup unavailable');
+            await chrome.action.openPopup();
+          } catch {
+            await feedback('Open the toolbar popup to focus Ask AI.');
+          }
+        }
         return;
       }
       if (
@@ -756,8 +762,11 @@ export default defineBackground(() => {
         command === 'stop-generation' ||
         command === 'regenerate-answer'
       ) {
+        if (!reply.status.session)
+          return await feedback('Create a session first.', true);
         const result = await workerCommand({
           type: 'ask-shortcut',
+          session: reply.status.session,
           operation:
             command === 'generate-answer'
               ? 'generate'
