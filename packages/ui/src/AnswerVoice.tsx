@@ -55,7 +55,7 @@ export function AnswerVoice({
   const [loaded, setLoaded] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
   const engine =
-    typeof window !== 'undefined' && 'speechSynthesis' in window
+    typeof window !== 'undefined' && 'speechSynthesis' in window && typeof SpeechSynthesisUtterance === 'function'
       ? window.speechSynthesis
       : undefined;
 
@@ -130,13 +130,19 @@ export function AnswerVoice({
       .replace(/\x60{3}[\s\S]*?\x60{3}/g, ' Code example omitted. ')
       .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
       .replace(/[#*_`]/g, '');
-    const utterance = new SpeechSynthesisUtterance(readable);
-    utterance.voice = voice;
-    utterance.lang = voice.lang;
-    utterance.rate = speed;
+    let utterance: SpeechSynthesisUtterance;
+    try {
+      utterance = new SpeechSynthesisUtterance(readable);
+      utterance.voice = voice;
+      utterance.lang = voice.lang;
+      utterance.rate = speed;
+    } catch {
+      setState('unavailable');
+      return;
+    }
     const stop = () => {
       active = undefined;
-      engine.cancel();
+      try { engine.cancel(); } catch { /* Browser speech engine became unavailable. */ }
       setState('ready');
     };
     active = { id, stop };
@@ -175,7 +181,7 @@ export function AnswerVoice({
       ready: '',
     }[status];
     function choose(voice: string, rate: number) {
-      if (blocked || !rates.includes(rate) || (voice && !voices.some((item) => item.voiceURI === voice && item.localService))) return;
+      if (blocked || !rates.includes(rate) || (voice && voice !== voiceURI && !voices.some((item) => item.voiceURI === voice && item.localService))) return;
       if (active?.id === id) active.stop();
       if (rememberVoice(voice, rate)) {
         setVoice(voice);
@@ -202,7 +208,7 @@ export function AnswerVoice({
             <div className="b11-field">
               <span id={id + '-speed'}>Playback speed</span>
               <div className="b11-speeds" role="group" aria-labelledby={id + '-speed'}>
-                {rates.map((rate) => <button type="button" key={rate} disabled={blocked} aria-pressed={speed === rate} onClick={() => choose(voiceURI && !voices.some((voice) => voice.voiceURI === voiceURI) ? '' : voiceURI, rate)}>{rate}×</button>)}
+                {rates.map((rate) => <button type="button" key={rate} disabled={blocked} aria-pressed={speed === rate} onClick={() => choose(voiceURI, rate)}>{rate}×</button>)}
               </div>
             </div>
           </>}
@@ -256,8 +262,7 @@ export function AnswerVoice({
           <select
             value={voiceURI}
             onChange={(e) => {
-              setVoice(e.target.value);
-              rememberVoice(e.target.value, speed);
+              if (rememberVoice(e.target.value, speed)) setVoice(e.target.value);
             }}
             disabled={!voices.length}
           >
@@ -275,8 +280,7 @@ export function AnswerVoice({
             value={speed}
             onChange={(e) => {
               const next = Number(e.target.value);
-              setSpeed(next);
-              rememberVoice(voiceURI, next);
+              if (rememberVoice(voiceURI, next)) setSpeed(next);
             }}
           >
             {rates.map((rate) => (
