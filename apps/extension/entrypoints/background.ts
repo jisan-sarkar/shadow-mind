@@ -54,16 +54,21 @@ export default defineBackground(() => {
   let speechIndicator = false;
   let shortcutIndicator = false;
   let lifecycleTitle = 'No active session';
+  let overlayWasOpen = false;
+  let overlayClosed = false;
   let lastPresentation = '';
   let actionNotice = '';
   let noticeTimer: ReturnType<typeof setTimeout> | undefined;
   let indicatorRevision = 0;
-  function setLifecycleTitle(status: { phase?: unknown; outcome?: unknown; capture?: unknown; source?: unknown; captionsActive?: unknown; paused?: unknown; visionGrant?: unknown }) {
+  function setLifecycleTitle(status: { phase?: unknown; outcome?: unknown; capture?: unknown; source?: unknown; captionsActive?: unknown; paused?: unknown; visionGrant?: unknown; overlayReady?: unknown }) {
     const previous = lifecycleTitle;
     const audio = status.capture === 'active';
     const captions = status.captionsActive === true || (audio && status.source === 'captions');
     const vision = Boolean(status.visionGrant);
-    lifecycleTitle = status.phase === 'connecting' ? 'Connecting' : status.phase === 'ending' ? 'Ending session' : status.outcome === 'failed' ? 'Connection lost' : status.outcome === 'expired' ? 'Session expired' : status.outcome === 'ended' ? 'Session ended' : status.outcome === 'cleanup-unconfirmed' ? 'Capture stopped · Cleanup unconfirmed' : status.phase !== 'ready' ? 'No active session' : status.paused ? 'Session paused' : vision && (audio || captions) ? 'Audio or captions and visual sampling authorized' : captions ? 'Visible captions active' : audio ? 'Tab audio active' : vision ? 'Visual sampling authorized' : 'Connected · Capture off';
+    if (status.phase !== 'ready') { overlayWasOpen = false; overlayClosed = false; }
+    else if (status.overlayReady === true) { overlayWasOpen = true; overlayClosed = false; }
+    else if (status.overlayReady === false && overlayWasOpen) { overlayWasOpen = false; overlayClosed = true; }
+    lifecycleTitle = status.phase === 'connecting' ? 'Connecting' : status.phase === 'ending' ? 'Ending session' : status.outcome === 'failed' ? 'Connection lost' : status.outcome === 'expired' ? 'Session expired' : status.outcome === 'ended' ? 'Session ended' : status.outcome === 'cleanup-unconfirmed' ? 'Capture stopped · Cleanup unconfirmed' : status.phase !== 'ready' ? 'No active session' : status.paused ? 'Session paused' : overlayClosed && (audio || captions || vision) ? 'Overlay closed · Capture active' : vision && (audio || captions) ? 'Audio or captions and visual sampling authorized' : captions ? 'Visible captions active' : audio ? 'Tab audio active' : vision ? 'Visual sampling authorized' : 'Connected · Capture off';
     if (previous !== lifecycleTitle) { actionNotice = ''; clearTimeout(noticeTimer); }
   }
   let overlayWork = Promise.resolve(false);
@@ -480,7 +485,7 @@ export default defineBackground(() => {
       const status = await currentSession();
       if (!status.ok) return status;
       const { session, analysisAllowed, analysisPending, controls, attachments } = status.status;
-      if (status.status.phase !== 'ready' || !session) return failure(status.status.outcome === 'failed' ? 'Connection unavailable. Review connectivity in the extension popup.' : 'Create a session first.');
+      if (status.status.phase !== 'ready' || !session) return failure(status.status.outcome === 'failed' ? 'Connection unavailable. Review connectivity in the extension popup.' : status.status.outcome === 'expired' ? 'Session expired. Create a new session.' : 'Create a session first.');
       if (controls?.paused) return failure('Session paused. Resume with renewed authorization where required.');
       if (!analysisAllowed) return failure('Authorization required. Allow on-demand analysis in the extension popup.');
       if (analysisPending) return failure('Wait for the current analysis to finish.');
@@ -1063,6 +1068,17 @@ export default defineBackground(() => {
       pendingCapture = null;
     await workerCommand({ type: 'tab-gone', tabId: id });
   }
+  // Reconcile persisted browser presentation after the background worker restarts.
+  // A stale response cannot overwrite a newer offscreen capture-state publication.
+  void (async () => {
+    const revision = indicatorRevision;
+    const reply = await currentSession();
+    if (!reply.ok || revision !== indicatorRevision) return;
+    speechIndicator = reply.status.capture === 'active' || Boolean(reply.status.visionGrant) || reply.status.captionsActive === true;
+    shortcutIndicator = reply.status.takingScreenshot === true;
+    setLifecycleTitle({ ...reply.status, paused: Boolean(reply.status.controls?.paused) });
+    await updateBadge();
+  })().catch(() => {});
   chrome.tabs.onRemoved.addListener((id) => {
     void tabGone(id).catch(() => {});
   });
