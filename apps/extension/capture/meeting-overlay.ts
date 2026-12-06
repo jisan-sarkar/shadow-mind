@@ -36,7 +36,7 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
     attachments: HTMLElement;
     focus: number;
     request: (
-      control: HTMLButtonElement,
+      control: HTMLButtonElement | HTMLSelectElement,
       action: unknown,
       complete?: (analysisId?: string) => void,
     ) => void;
@@ -357,7 +357,7 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
       return control;
     }
     function request(
-      control: HTMLButtonElement,
+      control: HTMLButtonElement | HTMLSelectElement,
       action: unknown,
       complete?: (analysisId?: string) => void,
     ) {
@@ -396,6 +396,7 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
         .finally(() => {
           control.removeAttribute('aria-busy');
           if (control === send) updateSend();
+          if (control === mode) { mode.value = created.current.controls?.answerPreferences?.mode ?? 'automatic'; mode.disabled = Boolean(created.current.controls?.paused); }
         });
     }
     const close = button('Close', (control) => request(control, 'close'));
@@ -509,7 +510,7 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
     const consent = document.createElement('label');
     const authorized = document.createElement('input');
     authorized.type = 'checkbox';
-    consent.append(authorized, ' Everyone has consented and the session permits AI assistance.');
+    consent.append(authorized, ' Everyone has consented and the session permits AI assistance. Text and captured inputs go to the configured AI provider.');
     const attachments = document.createElement('div');
     attachments.className = 'attachments';
     const attachmentPreview = document.createElement('div');
@@ -542,8 +543,8 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
           if (analysisId) {
             submitted = { id: analysisId, draft };
             settleAsk();
-          } else if (textarea.value === draft) {
-            textarea.value = '';
+          } else {
+            feedback.textContent = 'Submission was not confirmed. Your draft is preserved.';
           }
           updateSend();
         },
@@ -552,7 +553,7 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
     }
     function updateSend() {
       const material = created.current;
-      const busy = Boolean(submitted || material.live?.cards.some(({ status, source }) => status === 'streaming' && (source === 'ask' || source === 'on-demand')));
+      const busy = Boolean(submitted || send.getAttribute('aria-busy') === 'true' || material.live?.cards.some(({ status }) => status === 'streaming'));
       textarea.disabled = Boolean(material.controls?.paused || busy);
       if (material.controls?.paused) moreInput.open = false;
       authorized.disabled = Boolean(material.controls?.paused);
@@ -561,7 +562,7 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
       summary.textContent = !composer.open && textarea.value.trim() ? 'Ask AI · Draft' : 'Ask AI';
       for (const control of created.body.querySelectorAll<HTMLButtonElement>('[data-refine]')) control.disabled = Boolean(material.controls?.paused || busy);
       send.disabled =
-        Boolean(material.controls?.paused || submitted) ||
+        Boolean(material.controls?.paused || busy) ||
         send.getAttribute('aria-busy') === 'true' ||
         !authorized.checked ||
         Boolean(
@@ -629,7 +630,7 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
       mode.append(option);
     }
     mode.addEventListener('change', () => {
-      request(generate, {
+      request(mode, {
         type: 'answer-preferences',
         preferences: {
           length: 'balanced',
@@ -656,7 +657,7 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
         .catch(() => {});
     }
     function setDraft(text: string) { textarea.value = text; publishDraft(); }
-    function restoreDraft(text: string) { textarea.value = text; updateSend(); }
+    function restoreDraft(text: string) { textarea.value = text; textarea.style.height = 'auto'; updateSend(); }
     function clearSensitive() {
       submitted = undefined;
       textarea.value = '';
@@ -990,7 +991,7 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
   if (audioBlocked) panel.playback?.stop();
   const paused = Boolean(data.controls?.paused);
   panel.mode.value = data.controls?.answerPreferences?.mode ?? 'automatic';
-  panel.mode.disabled = paused;
+  panel.mode.disabled = paused || panel.mode.getAttribute('aria-busy') === 'true';
   panel.generate.hidden = panel.mode.value !== 'on-demand';
   panel.generate.disabled = paused || !data.live?.conversation?.candidate || Boolean(data.live?.cards.some(({ status }) => status === 'streaming'));
   panel.feedCount.textContent = panel.showingTranscript ? (data.live?.conversation?.entries.length ?? 0) + ' entries' : (data.live?.cards.length ?? 0) + ' answers';
