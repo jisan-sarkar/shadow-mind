@@ -829,12 +829,16 @@ try {
   await settings.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
   await settingsNav.getByRole('link', { name: 'Appearance' }).click();
   await expect(settings.locator('html')).toHaveCSS('color-scheme', 'dark');
-  await expect(settings.getByRole('button', { name: 'Reset appearance' })).toHaveCSS(
+  await expect(settings.getByRole('button', { name: 'Restore appearance defaults' })).toHaveCSS(
     'transition-duration',
     '0s',
   );
   // V6.17 shared foundation; check real extension controls, not a standalone mock.
-  const resetAppearance = settings.getByRole('button', { name: 'Reset appearance' });
+  const restoreAppearance = settings.getByRole('button', { name: 'Restore appearance defaults' });
+  await expect(restoreAppearance).toBeEnabled();
+  await restoreAppearance.click();
+  const appearanceConfirmation = settings.getByRole('group', { name: 'Restore appearance defaults' });
+  const resetAppearance = appearanceConfirmation.getByRole('button', { name: 'Cancel', exact: true });
   await expect(resetAppearance).toBeEnabled();
   await expect(settings.locator('body')).toHaveCSS('font-size', '14px');
   await expect(resetAppearance).toHaveCSS('font-weight', '550');
@@ -842,7 +846,8 @@ try {
   await expect(resetAppearance).toHaveCSS('border-radius', '8px');
   await expect(resetAppearance).toHaveCSS('background-color', 'rgb(29, 34, 46)');
   await expect(resetAppearance).toHaveCSS('border-top-color', 'rgb(104, 116, 138)');
-  await expect(settings.getByLabel('Default overlay size')).toHaveCSS(
+  await resetAppearance.click();
+  await expect(settings.getByRole('button', { name: 'large overlay size', exact: true })).toHaveCSS(
     'background-color',
     'rgb(20, 24, 33)',
   );
@@ -867,13 +872,25 @@ try {
   }
   await settings.getByRole('button', { name: 'large answer font size', exact: true }).click();
   await expect(settings.getByText('Appearance saved.')).toBeVisible();
-  await settings.getByLabel('Default overlay size').selectOption('large');
-  await expect(settings.getByLabel('Default overlay size')).toHaveValue('large');
+  await settings.getByRole('button', { name: 'large overlay size', exact: true }).click();
+  await expect(settings.getByRole('button', { name: 'large overlay size', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(settings.getByText('Appearance saved.')).toBeVisible();
-  await settings.getByRole('button', { name: 'Reset appearance' }).click();
-  await expect(settings.getByLabel('Default overlay size')).toHaveValue('medium');
+  const beforeAppearanceReset = await settings.evaluate(async () => ({
+    voice: localStorage.getItem('shadow-mind.voice-playback'),
+    appearance: (await chrome.storage.local.get('appearance')).appearance,
+  }));
+  await restoreAppearance.click();
+  await appearanceConfirmation.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(settings.getByRole('button', { name: 'large overlay size', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await restoreAppearance.click();
+  await appearanceConfirmation.getByRole('button', { name: 'Restore defaults', exact: true }).click();
+  await expect(settings.getByRole('button', { name: 'medium overlay size', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(settings.getByRole('button', { name: 'medium answer font size', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(settings.getByText('Appearance saved.')).toBeVisible();
+  const afterAppearanceReset = await settings.evaluate(async () => ({ voice: localStorage.getItem('shadow-mind.voice-playback'), appearance: (await chrome.storage.local.get('appearance')).appearance }));
+  expect(afterAppearanceReset.voice === beforeAppearanceReset.voice).toBe(true);
+  expect(typeof afterAppearanceReset.appearance.overlayReset).toBe('string');
+  expect(afterAppearanceReset.appearance.overlayReset).not.toBe(beforeAppearanceReset.appearance.overlayReset);
   await settings.getByRole('button', { name: 'large answer font size', exact: true }).click();
   await expect(settings.getByText('Appearance saved.')).toBeVisible();
   await expect(settings.locator('html')).toHaveAttribute('data-theme', 'dark');
@@ -951,7 +968,7 @@ try {
   await settingsNav.getByRole('link', { name: 'AI behavior', exact: true }).click();
   await expect(settingsNav.getByRole('link')).toHaveCount(7);
   await expect(
-    settings.locator('.behavior-voice-card').getByText('Voice playback', { exact: true }),
+    settings.getByRole('link', { name: 'Open voice preferences', exact: true }),
   ).toBeVisible();
   await expect(settings.getByLabel('Transcription language')).toBeVisible();
   await expect(settings.getByLabel('Response tone')).toBeVisible();
@@ -1046,17 +1063,20 @@ try {
     await settings.reload();
     console.log('Acceptance settings persisted advanced AI behavior changes across reload.');
   }
-  await settings.locator('.behavior-voice-card > summary').click();
-  await settings.getByLabel('Playback speed').selectOption('1.25');
+  await settings.getByRole('link', { name: 'Open voice preferences', exact: true }).click();
+  const speedGroup = settings.getByRole('group', { name: 'Playback speed' });
+  await speedGroup.getByRole('button', { name: '1.25×', exact: true }).click();
   await expect(settings.getByText('Voice preference saved.')).toBeVisible();
+  await settingsNav.getByRole('link', { name: 'AI behavior', exact: true }).click();
   await settings.getByLabel('Response length').selectOption('detailed');
   await expect(settings.getByText('Preferences saved.')).toBeVisible();
   await settings.reload();
   await expect(settings.getByLabel('Response length')).toHaveValue('detailed');
-  await settings.locator('.behavior-voice-card > summary').click();
-  await expect(settings.getByLabel('Playback speed')).toHaveValue('1.25');
-  await settings.getByLabel('Playback speed').selectOption('1');
-  await settings.locator('.behavior-voice-card > summary').click();
+  await settings.getByRole('link', { name: 'Open voice preferences', exact: true }).click();
+  await expect(speedGroup.getByRole('button', { name: '1.25×', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await speedGroup.getByRole('button', { name: '1×', exact: true }).click();
+  await expect(settings.getByText('Voice preference saved.')).toBeVisible();
+  await settingsNav.getByRole('link', { name: 'AI behavior', exact: true }).click();
   await settings.getByLabel('Response length').selectOption('balanced');
   await expect(settings.getByText('Preferences saved.')).toBeVisible();
   for (const width of [320, 390, 768, 1440]) {
@@ -2072,7 +2092,8 @@ try {
         path: resolve(shots, 'phase2-settings.png'),
         fullPage: true,
       });
-    await afterRestart.getByRole('button', { name: 'Reset appearance', exact: true }).click();
+    await afterRestart.getByRole('button', { name: 'Restore appearance defaults', exact: true }).click();
+    await afterRestart.getByRole('group', { name: 'Restore appearance defaults' }).getByRole('button', { name: 'Restore defaults', exact: true }).click();
     await expect(afterRestart.locator('html')).toHaveAttribute('data-theme', 'dark');
     await expect(afterRestart.getByRole('button', { name: 'medium answer font size', exact: true })).toHaveAttribute('aria-pressed', 'true');
     await restartedSettingsNav.getByRole('link', { name: 'AI configuration' }).click();
