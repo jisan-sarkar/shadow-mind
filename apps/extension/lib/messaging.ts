@@ -23,6 +23,7 @@ export type OverlayRender = {
   notice: string;
   shortcut?: string;
   appearance?: Appearance;
+  overlayReset?: string | undefined;
   formattedAnswers?: Record<string, AnswerNode[]>;
   sourceLabels?: Record<string, string>;
   askFocus?: number;
