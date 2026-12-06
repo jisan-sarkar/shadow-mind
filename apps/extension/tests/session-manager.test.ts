@@ -15,6 +15,7 @@ const transport = vi.hoisted(() => ({
   create: vi.fn(),
   end: vi.fn(),
   connectionError: null as Error | null,
+  ready: true,
 }));
 const meeting = {
   tabId: 1,
@@ -42,11 +43,14 @@ beforeEach(() => {
   transport.check.mockReset().mockResolvedValue(undefined);
   transport.request.mockReset().mockResolvedValue({ type: 'ack' });
   transport.connectionError = null;
+  transport.ready = true;
   transport.captureState = 'idle';
 });
 vi.mock('../lib/websocket', () => ({
   RealtimeClient: class {
-    ready = true;
+    get ready() {
+      return transport.ready;
+    }
     request = transport.request;
     check = transport.check;
 
@@ -55,7 +59,7 @@ vi.mock('../lib/websocket', () => ({
       transport.lost.mockImplementation(lost);
     }
 
-    async connect() {
+    async connect(_token: string, sessionId: string) {
       if (transport.connectionError) throw transport.connectionError;
       transport.receive({
         type: 'auth.ok',
@@ -63,7 +67,7 @@ vi.mock('../lib/websocket', () => ({
         requestId: crypto.randomUUID(),
         role: 'capture',
         snapshot: {
-          sessionId: crypto.randomUUID(),
+          sessionId,
           revision: 1,
           captureState: transport.captureState,
           expiresAt: Date.now() + 60_000,
@@ -128,6 +132,26 @@ describe('capture session status', () => {
         credential,
         profileId,
       });
+    } finally {
+      manager.dispose();
+    }
+  });
+
+  it('does not publish a ready session after disconnecting during profile setup', async () => {
+    const manager = new SessionManager(false, vi.fn());
+    try {
+      transport.request.mockImplementationOnce(async () => {
+        transport.ready = false;
+        transport.lost();
+        throw new Error('Connection closed');
+      });
+      await expect(
+        manager.execute({
+          type: 'create',
+          knowledge: { profileId: crypto.randomUUID(), credential: 'a'.repeat(64) },
+        }),
+      ).resolves.toMatchObject({ phase: 'idle', outcome: 'failed', pairingCode: null });
+      expect(transport.end).toHaveBeenCalledOnce();
     } finally {
       manager.dispose();
     }

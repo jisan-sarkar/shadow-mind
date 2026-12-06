@@ -1,6 +1,7 @@
 import {
   API_PATHS,
   PROTOCOL_VERSION,
+  apiErrorResponseSchema,
   createSessionResponseSchema,
   healthResponseSchema,
 } from '@shadow-mind/shared';
@@ -59,8 +60,13 @@ export async function createSession(signal: AbortSignal) {
   });
   if (response.status === 403) throw new Error('FORBIDDEN');
   if (response.status === 429) throw new Error('RATE_LIMITED');
-  if (!response.ok) throw new Error('Session creation failed');
-  return createSessionResponseSchema.parse(await response.json());
+  if (!response.ok) {
+    const error = apiErrorResponseSchema.safeParse(await response.json().catch(() => null));
+    throw new Error(error.success ? error.data.error.code : 'Session creation failed');
+  }
+  const result = createSessionResponseSchema.safeParse(await response.json().catch(() => null));
+  if (!result.success) throw new Error('Invalid session response');
+  return result.data;
 }
 
 export async function endSession(token: string): Promise<void> {

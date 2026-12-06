@@ -40,7 +40,7 @@ export class RealtimeClient {
     return this.#authenticated && this.#socket?.readyState === WebSocket.OPEN;
   }
 
-  async connect(token: string): Promise<void> {
+  async connect(token: string, sessionId: string): Promise<void> {
     this.close();
     const socket = new WebSocket(SOCKET_URL);
     this.#socket = socket;
@@ -109,8 +109,15 @@ export class RealtimeClient {
       });
       if (this.#socket !== socket) throw new Error('Connection superseded');
       const auth = await this.request({ type: 'auth', token });
-      if (auth.type !== 'auth.ok' || auth.role !== 'capture' || this.#socket !== socket)
+      if (
+        auth.type !== 'auth.ok' ||
+        auth.role !== 'capture' ||
+        auth.snapshot.sessionId !== sessionId ||
+        this.#socket !== socket ||
+        socket.readyState !== WebSocket.OPEN
+      )
         throw new Error('Authentication failed');
+      if (auth.snapshot.expiresAt <= Date.now()) throw new Error('UNAUTHENTICATED');
       this.#authenticated = true;
       this.receive(auth);
       this.#heartbeat = setInterval(() => {

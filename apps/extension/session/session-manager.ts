@@ -453,8 +453,9 @@ export class SessionManager {
         () => this.#reset('Session expired.', 'expired'),
         Math.max(0, result.expiresAt - Date.now()),
       );
-      await this.#client.connect(result.token);
+      await this.#client.connect(result.token, result.sessionId);
       if (epoch !== this.#epoch) return;
+      if (!this.#client.ready) throw new Error('Connection closed');
       if (archiveCredential) {
         await this.#client
           .request({ type: 'history.attach', credential: archiveCredential })
@@ -467,6 +468,7 @@ export class SessionManager {
             this.#patch({ notice: 'Connected without a knowledge profile.' });
         });
       if (epoch !== this.#epoch) return;
+      if (!this.#client.ready) throw new Error('Connection closed');
       this.#patch({ phase: 'ready' });
       void this.#watchPairing(result.token);
       if (this.feedChanged) void this.#syncFeed();
@@ -479,9 +481,13 @@ export class SessionManager {
           ? 'Too many attempts. Wait a minute and try again.'
           : reason === 'FORBIDDEN'
             ? 'The backend blocked this extension. Check the allowed origins.'
-            : timedOut || reason.includes('timed out')
-              ? 'Connection timed out. Check the backend and try again.'
-              : 'Could not connect. Check that the backend is running and allows this extension.';
+            : reason === 'UNSUPPORTED_VERSION'
+              ? 'Extension and backend versions are incompatible. Update them together.'
+              : reason === 'UNAUTHENTICATED'
+                ? 'Session expired or authentication failed. Create a new session.'
+                : timedOut || reason.includes('timed out')
+                  ? 'Connection timed out. Check the backend and try again.'
+                  : 'Could not connect. Check that the backend is running and allows this extension.';
       this.#reset(notice, 'failed');
       if (token) void endSession(token).catch(() => {});
     } finally {
