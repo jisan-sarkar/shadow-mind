@@ -63,15 +63,18 @@ function selectedCategory(): Category {
 function CompanionLink({
   page,
   label,
+  behaviorTile = false,
 }: {
   page: Parameters<typeof openHistory>[0];
   label: string;
+  behaviorTile?: boolean;
 }) {
   const [state, setState] = useState<'idle' | 'opening' | 'failed'>('idle');
   return (
-    <div className="companion-link">
+    <div className={behaviorTile ? 'b09-context-link' : 'companion-link'}>
       <button
         type="button"
+        className={behaviorTile ? 'b09-link' : undefined}
         disabled={state === 'opening'}
         onClick={async () => {
           setState('opening');
@@ -83,7 +86,28 @@ function CompanionLink({
           }
         }}
       >
-        {state === 'opening' ? 'Opening Web Companion…' : label}
+        {behaviorTile ? (
+          <>
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.75"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M4 7h16M4 17h16M8 4v6M16 14v6" />
+            </svg>
+            <span>
+              <strong>{state === 'opening' ? 'Opening Web Companion…' : label}</strong>
+              <small>Manage profiles, documents and global instructions.</small>
+            </span>
+            <SupportIcon name="external" />
+          </>
+        ) : (
+          state === 'opening' ? 'Opening Web Companion…' : label
+        )}
       </button>
       {state === 'failed' && (
         <p role="alert">
@@ -116,6 +140,19 @@ export default function App() {
   const qualityState = useCaptureQuality();
   const [answerSettingsNotice, setAnswerSettingsNotice] = useState('');
   const [behaviorResetOpen, setBehaviorResetOpen] = useState(false);
+  const behaviorResetDialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (!behaviorResetOpen || category !== 'behavior') return;
+    const dialog = behaviorResetDialog.current;
+    if (!dialog) return;
+    dialog.showModal();
+    return () => {
+      if (dialog.open) dialog.close();
+    };
+  }, [behaviorResetOpen, category]);
+  useEffect(() => {
+    if (category !== 'behavior') setBehaviorResetOpen(false);
+  }, [category]);
   const [behaviorSavedVisible, setBehaviorSavedVisible] = useState(false);
   const [preferencesError, setPreferencesError] = useState(false);
   const saves = useRef(Promise.resolve());
@@ -639,9 +676,6 @@ export default function App() {
               aria-labelledby="answer-behavior-heading"
             >
               <header className="behavior-page-heading">
-                <span className="behavior-page-icon">
-                  <SettingsNavIcon section="behavior" />
-                </span>
                 <div>
                   <h2 id="answer-behavior-heading">AI Behavior</h2>
                   <p>Personalize how Shadow Mind understands and responds.</p>
@@ -654,21 +688,8 @@ export default function App() {
                 compact
                 extensionLayout
               />
-              <div className="behavior-support-grid b09-support">
-                <div className="behavior-context-card" id="knowledge-heading">
-                  <div>
-                    <h3>Context & instructions</h3>
-                    <p>Manage profiles, documents and global instructions.</p>
-                  </div>
-                  <CompanionLink page="context" label="Open in Web Companion" />
-                </div>
-                <div className="behavior-context-card">
-                  <div>
-                    <h3>Voice playback</h3>
-                    <p>Customize local voice, speaking speed and preview in Preferences.</p>
-                  </div>
-                  <a href="#voice">Open voice preferences</a>
-                </div>
+              <div id="knowledge-heading">
+                <CompanionLink page="context" label="Context & instructions" behaviorTile />
               </div>
               <div className="b09-footer">
                 <p
@@ -687,21 +708,35 @@ export default function App() {
                   }
                   aria-live="polite"
                 >
-                  <span aria-hidden="true">
-                    {preferencesSaving || (!preferencesReady && !preferencesError)
-                      ? '↻'
-                      : behaviorSavedVisible
-                        ? '✓'
-                        : 'ⓘ'}
-                  </span>
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.75"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d={
+                        preferencesSaving || (!preferencesReady && !preferencesError)
+                          ? 'M20 7v5h-5M20 12a8 8 0 0 0-14-5L4 9M4 17v-5h5M4 12a8 8 0 0 0 14 5l2-2'
+                          : behaviorSavedVisible && !preferencesError
+                            ? 'm5 12 4 4L19 6'
+                            : 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20ZM12 11v5M12 7h.01'
+                      }
+                    />
+                  </svg>
                   <span>
-                    {preferencesError || preferencesSaving
+                    {preferencesError
                       ? answerSettingsNotice
-                      : !preferencesReady
+                      : preferencesSaving
+                        ? 'Saving…'
+                        : !preferencesReady
                         ? 'Loading preferences…'
                         : behaviorSavedVisible
                           ? 'Preferences saved.'
-                          : 'Changes save automatically.'}
+                          : 'Changes save automatically'}
                   </span>
                 </p>
                 {!preferencesReady && preferencesError && (
@@ -719,12 +754,16 @@ export default function App() {
                 </button>
               </div>
               {behaviorResetOpen && (
-                <div
+                <dialog
+                  ref={behaviorResetDialog}
                   className="b09-reset-confirm"
-                  role="group"
-                  aria-label="Restore AI Behavior defaults"
+                  aria-labelledby="b09-reset-title"
+                  onCancel={(event) => {
+                    event.preventDefault();
+                    setBehaviorResetOpen(false);
+                  }}
                 >
-                  <strong>Restore AI Behavior defaults?</strong>
+                  <h2 id="b09-reset-title">Restore AI Behavior defaults?</h2>
                   <p>
                     Only AI Behavior preferences will be reset. Capture settings, appearance, voice
                     playback, saved AI credentials and context profiles will not be affected.
@@ -742,7 +781,7 @@ export default function App() {
                       Restore defaults
                     </button>
                   </div>
-                </div>
+                </dialog>
               )}
             </section>
           )}

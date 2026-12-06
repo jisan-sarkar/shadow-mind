@@ -102,8 +102,10 @@ export function AnswerBehavior({
               return;
             }
             const next = { ...preferences, [key]: value };
-            if (!answerPreferencesSchema.safeParse(next).success)
+            if (!answerPreferencesSchema.safeParse(next).success) {
               currentTarget.value = preferences[key];
+              return;
+            }
             change(next);
           }}
           onKeyDown={(event) => {
@@ -227,7 +229,7 @@ export function AnswerBehavior({
               strokeWidth="1.75"
               aria-hidden="true"
             >
-              <path d="M4 6h16M4 12h16M4 18h16M8 3v6m8 0v6m-6 0v6" />
+              <path d="M4 7h16M4 17h16M8 4v6M16 14v6" />
             </svg>
             <span>
               <strong>Advanced settings</strong>
