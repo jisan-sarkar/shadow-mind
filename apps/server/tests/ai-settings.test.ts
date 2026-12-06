@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { aiSettingsPaths, PROTOCOL_VERSION } from '@shadow-mind/shared';
+import { aiSettingsFailureSchema, aiSettingsPaths, PROTOCOL_VERSION } from '@shadow-mind/shared';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../src/app.js';
@@ -317,7 +317,9 @@ it('sends only the custom credential to the exact operator-approved endpoint', a
   expect((await post(aiSettingsPaths.change, { ...draft, key: openAiKey })).statusCode).toBe(200);
   requests.length = 0;
   const custom = { ...draft, revision: 1, endpoint };
-  expect((await post(aiSettingsPaths.change, custom)).json()).toEqual({ reason: 'missing-key' });
+  const missing = await post(aiSettingsPaths.change, custom);
+  expect(aiSettingsFailureSchema.parse(missing.json())).toEqual({ reason: 'missing-key' });
+  expect(missing.statusCode).toBe(422);
   expect(
     (
       await post(aiSettingsPaths.change, {

@@ -136,6 +136,69 @@ it('opts in, retains encrypted text across restart, searches it and isolates das
   }
 });
 
+it('uses only eligible retained transcript text for titles and clears derived metadata', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'shadow-history-privacy-'));
+  const archive = new Archive(directory);
+  const key = secret();
+  const session = randomUUID();
+  try {
+    const owner = account(archive, key);
+    archive.settings(owner, { ...defaultHistorySettings, historyDays: 7 });
+    archive.bind(session, key);
+    const old = {
+      id: randomUUID(),
+      text: 'Unretained private transcript',
+      source: 'caption' as const,
+      speaker: 'unknown' as const,
+      final: true,
+      timestamp: Date.now() - 1000,
+    };
+    archive.settings(owner, { ...archive.settings(owner), transcripts: true });
+    const retained = { ...old, id: randomUUID(), text: 'Retained fixture', timestamp: Date.now() };
+    archive.observe(
+      session,
+      {
+        armed: true,
+        revision: 1,
+        notice: null,
+        cards: [],
+        conversation: { entries: [old, retained] },
+      },
+      'automatic',
+    );
+    archive.end(session, true);
+    const row = archive.read(owner, session);
+    expect(row.title).toBe(retained.text);
+    expect(row.transcript).toEqual([retained]);
+    const item = {
+      task: 'Fixture task',
+      assignee: null,
+      due: null,
+      priority: null,
+      completed: false,
+    };
+    archive.write(owner, {
+      ...row,
+      summary: 'Derived fixture',
+      actions: [
+        { ...item, id: randomUUID(), origin: 'ai' },
+        { ...item, id: randomUUID(), origin: 'edited' },
+        { ...item, id: randomUUID(), origin: 'manual' },
+      ],
+    });
+    archive.clear(owner, 'transcripts');
+    expect(archive.read(owner, session)).toMatchObject({
+      title: 'Untitled session',
+      transcript: [],
+      actions: [{ origin: 'manual' }],
+    });
+    expect(archive.read(owner, session).summary).toBeUndefined();
+  } finally {
+    archive.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 it('paginates search, applies expiry and exports only authorized text with CSV formula protection', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'shadow-history-'));
   const archive = new Archive(directory);

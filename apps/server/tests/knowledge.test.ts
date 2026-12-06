@@ -8,6 +8,8 @@ import {
   knowledgeCommandSchema,
   knowledgePath,
   knowledgeReplySchema,
+  knowledgeUploadSchema,
+  maxKnowledgeDocumentBytes,
   profileInputSchema,
 } from '@shadow-mind/shared';
 import type { KnowledgeCommand, LiveSnapshot } from '@shadow-mind/shared';
@@ -23,6 +25,15 @@ const owner = () => randomBytes(32).toString('hex');
 const upload = (name: string, text: string): Extract<KnowledgeCommand, { type: 'upload' }> => ({
   type: 'upload',
   document: { name, data: Buffer.from(text).toString('base64') },
+});
+
+it('enforces the decoded knowledge upload limit including base64 padding', () => {
+  const document = (length: number) => ({
+    name: 'notes.txt',
+    data: Buffer.alloc(length).toString('base64'),
+  });
+  expect(knowledgeUploadSchema.safeParse(document(maxKnowledgeDocumentBytes)).success).toBe(true);
+  expect(knowledgeUploadSchema.safeParse(document(maxKnowledgeDocumentBytes + 1)).success).toBe(false);
 });
 
 it('persists encrypted isolated libraries and tracks revision, ingestion, deduplication and deletion', async () => {
@@ -95,12 +106,19 @@ it('persists encrypted isolated libraries and tracks revision, ingestion, dedupl
     expect(active.resolve('Explain quaternions').evidence).toEqual([]);
     request(first, { type: 'enable-document', id: document.id, enabled: false });
     expect(active.resolve('OrchidCache TTLs').evidence).toEqual([]);
+    expect(active.profile()?.revision).toBe(3);
+    request(first, { type: 'enable-document', id: document.id, enabled: false });
+    expect(active.profile()?.revision).toBe(3);
     request(first, { type: 'enable-document', id: document.id, enabled: true });
+    expect(active.profile()?.revision).toBe(4);
+    request(first, { type: 'rename-document', id: document.id, name: 'updated.md' });
+    expect(active.profile()?.revision).toBe(5);
+    expect(active.resolve('OrchidCache TTLs').evidence[0]?.source.name).toBe('updated.md');
     request(first, { type: 'delete-profile', id: copy.id });
     expect(request(first, { type: 'list' }).documents).toHaveLength(1);
     const deleted = request(first, { type: 'delete-document', id: document.id });
     expect(deleted.documents).toEqual([]);
-    expect(deleted.profiles[0]).toMatchObject({ revision: 3, documentIds: [] });
+    expect(deleted.profiles[0]).toMatchObject({ revision: 6, documentIds: [] });
     expect(active.resolve('OrchidCache TTLs').evidence).toEqual([]);
     request(first, { type: 'delete-profile', id: profile.id });
     expect(library.catalog(first)).toEqual({ defaultId: null, profiles: [] });

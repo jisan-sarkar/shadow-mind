@@ -4,6 +4,7 @@ import {
   idSchema,
   answerPreferencesSchema,
   answerPreferencesKey,
+  defaultAnswerPreferences,
   maxAttachmentBytes,
   maxAttachments,
   maxAskText,
@@ -22,7 +23,7 @@ import { readVisibleCaption } from '../captions/visible-captions';
 import { ensureOffscreen, hasOffscreen } from '../lib/offscreen';
 import { workerCommand } from '../lib/messaging';
 import type { MeetingDocument, OverlayRender, PopupCommand, Reply } from '../lib/messaging';
-import { themeKey } from '../lib/theme';
+import { overlayResetToken, themeKey } from '../lib/theme';
 import { isShortcut, screenshotCommand } from '../lib/commands';
 import type { Shortcut } from '../lib/commands';
 import { initialStatus } from '../session/session-state';
@@ -53,7 +54,70 @@ export default defineBackground(() => {
   let lastVisibleCapture = 0;
   let speechIndicator = false;
   let shortcutIndicator = false;
+  let lifecycleTitle = 'No active session';
+  let overlayWasOpen = false;
+  let overlayClosed = false;
+  let lastPresentation = '';
+  let actionNotice = '';
+  let noticeTimer: ReturnType<typeof setTimeout> | undefined;
   let indicatorRevision = 0;
+  function setLifecycleTitle(status: {
+    phase?: unknown;
+    outcome?: unknown;
+    capture?: unknown;
+    source?: unknown;
+    captionsActive?: unknown;
+    paused?: unknown;
+    visionGrant?: unknown;
+    overlayReady?: unknown;
+  }) {
+    const previous = lifecycleTitle;
+    const audio = status.capture === 'active';
+    const captions = status.captionsActive === true || (audio && status.source === 'captions');
+    const vision = Boolean(status.visionGrant);
+    if (status.phase !== 'ready') {
+      overlayWasOpen = false;
+      overlayClosed = false;
+    } else if (status.overlayReady === true) {
+      overlayWasOpen = true;
+      overlayClosed = false;
+    } else if (status.overlayReady === false && overlayWasOpen) {
+      overlayWasOpen = false;
+      overlayClosed = true;
+    }
+    lifecycleTitle =
+      status.phase === 'connecting'
+        ? 'Connecting'
+        : status.phase === 'ending'
+          ? 'Ending session'
+          : status.outcome === 'failed'
+            ? 'Connection lost'
+            : status.outcome === 'expired'
+              ? 'Session expired'
+              : status.outcome === 'ended'
+                ? 'Session ended'
+                : status.outcome === 'cleanup-unconfirmed'
+                  ? 'Capture stopped · Cleanup unconfirmed'
+                  : status.phase !== 'ready'
+                    ? 'No active session'
+                    : status.paused
+                      ? 'Session paused'
+                      : overlayClosed && (audio || captions || vision)
+                        ? 'Overlay closed · Capture active'
+                        : vision && (audio || captions)
+                          ? 'Audio or captions and visual sampling authorized'
+                          : captions
+                            ? 'Visible captions active'
+                            : audio
+                              ? 'Tab audio active'
+                              : vision
+                                ? 'Visual sampling authorized'
+                                : 'Connected · Capture off';
+    if (previous !== lifecycleTitle) {
+      actionNotice = '';
+      clearTimeout(noticeTimer);
+    }
+  }
   let overlayWork = Promise.resolve(false);
   let companionTabId: number | undefined;
   let pendingDemand: { tabId?: number; windowId?: number } | null = null;
@@ -63,11 +127,26 @@ export default defineBackground(() => {
   function updateBadge() {
     const next = badgeUpdate
       .catch(() => {})
-      .then(() =>
-        chrome.action.setBadgeText({
-          text: capturingImage || shortcutIndicator ? 'IMG' : speechIndicator ? 'ON' : '',
-        }),
-      );
+      .then(async () => {
+        const image = capturingImage || shortcutIndicator;
+        const text = image ? 'IMG' : speechIndicator ? 'ON' : '';
+        const title =
+          'Shadow Mind · ' +
+          (image
+            ? 'Image action in progress'
+            : actionNotice || lifecycleTitle);
+        await chrome.action.setBadgeText({ text });
+        const presentation = JSON.stringify([text, title]);
+        if (lastPresentation !== presentation) {
+          // A title failure must not invalidate a successfully updated capture badge.
+          try {
+            await chrome.action.setTitle({ title });
+            lastPresentation = presentation;
+          } catch {
+            /* Retry on the next state update. */
+          }
+        }
+      });
     badgeUpdate = next;
     return next;
   }
@@ -76,6 +155,7 @@ export default defineBackground(() => {
     clearTimeout(intent.timer);
     pendingImage = null;
   }
+  class UnsupportedTab extends Error {}
   async function activeTab() {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     if (
@@ -85,7 +165,7 @@ export default defineBackground(() => {
       tab.incognito ||
       tab.status === 'loading'
     )
-      throw new Error('Unsupported tab');
+      throw new UnsupportedTab('Unsupported webpage. Switch to an eligible, approved webpage.');
     return { id: tab.id, url: tab.url, windowId: tab.windowId };
   }
   async function identifyDocument(tabId: number, url: string): Promise<MeetingDocument> {
@@ -122,7 +202,7 @@ export default defineBackground(() => {
           const saved = await chrome.storage.local.get(answerPreferencesKey).catch(() => ({}));
           if (pendingConnection !== attempt) return fail();
           const preferences = answerPreferencesSchema.safeParse(
-            (saved as Record<string, unknown>)[answerPreferencesKey],
+            (saved as Record<string, unknown>)[answerPreferencesKey] ?? defaultAnswerPreferences,
           );
           if (preferences.success) {
             const updated = await workerCommand({
@@ -202,6 +282,10 @@ export default defineBackground(() => {
         if (pendingResume === operation) pendingResume = null;
       }
     }
+    if (command.type === 'allow-analysis' && !command.authorized) {
+      pendingDemand = null;
+      discardImage();
+    }
     if (command.type === 'control' && command.action.type === 'pause') {
       pendingCapture = null;
       pendingResume = null;
@@ -220,10 +304,20 @@ export default defineBackground(() => {
           ? await workerCommand({ type: 'validate' })
           : { ok: true, status: initialStatus(enabled) };
       if (reply.ok && revision === indicatorRevision) {
-        speechIndicator = reply.status.capture === 'active' || Boolean(reply.status.visionGrant);
+        speechIndicator =
+          reply.status.capture === 'active' ||
+          Boolean(reply.status.visionGrant) ||
+          reply.status.captionsActive === true;
+        setLifecycleTitle({ ...reply.status, paused: Boolean(reply.status.controls?.paused) });
         shortcutIndicator = reply.status.takingScreenshot === true;
         void updateBadge().catch(() => {});
       }
+      if (reply.ok && actionNotice && !reply.status.notice)
+        return {
+          ...reply,
+          status: { ...reply.status, notice: actionNotice },
+          ...(shortcut && { shortcut }),
+        };
       return reply.ok && shortcut ? { ...reply, shortcut } : reply;
     }
     if (command.type === 'analyze-visible')
@@ -299,7 +393,8 @@ export default defineBackground(() => {
     const intent = { id: crypto.randomUUID(), tabId: meeting.tabId };
     pendingCapture = intent;
     try {
-      if (!(await activeDocument(meeting)) || pendingCapture !== intent) return fail();
+      if (!(await activeDocument(meeting)) || pendingCapture !== intent)
+        return failure('The approved tab changed. Review authorization again.');
       const prepared = await workerCommand({
         type: 'prepare-live',
         meeting,
@@ -327,8 +422,14 @@ export default defineBackground(() => {
         intentId: intent.id,
         streamId: id,
       });
-    } catch {
-      return fail();
+    } catch (error) {
+      return failure(
+        error instanceof UnsupportedTab
+          ? error.message
+          : error instanceof DOMException && error.name === 'TimeoutError'
+            ? 'Browser capture request timed out. Retry authorization in the popup.'
+            : 'Browser capture unavailable or permission denied. The requested input was not authorized.',
+      );
     } finally {
       if (pendingCapture === intent) pendingCapture = null;
       await workerCommand({ type: 'cancel-live', intentId: intent.id }).catch(() => {});
@@ -350,10 +451,21 @@ export default defineBackground(() => {
     const args: OverlayRender | null =
       data && presentation
         ? {
-            ...data,
+            ...(data.visible
+              ? data
+              : {
+                  visible: false,
+                  session: data.session,
+                  live: null,
+                  audio: false,
+                  vision: false,
+                  capturing: false,
+                  notice: '',
+                }),
             live: data.visible ? data.live : null,
             ...(presentation[0] && { shortcut: presentation[0] }),
             appearance: readAppearance((presentation[1] as Record<string, unknown>)[themeKey]),
+            overlayReset: overlayResetToken((presentation[1] as Record<string, unknown>)[themeKey]),
           }
         : null;
     const [frame] = await chrome.scripting.executeScript({
@@ -446,6 +558,7 @@ export default defineBackground(() => {
       id?: number | undefined;
       url?: string | undefined;
       documentId?: string | undefined;
+      session?: string | undefined;
     },
     attachSelection = false,
   ): Promise<Reply> {
@@ -458,9 +571,20 @@ export default defineBackground(() => {
       const status = await currentSession();
       if (!status.ok) return status;
       const { session, analysisAllowed, analysisPending, controls, attachments } = status.status;
-      if (status.status.phase !== 'ready' || !session) return failure('Create a session first.');
-      if (!analysisAllowed) return failure('Allow on-demand analysis in the extension popup.');
-      if (controls?.paused) return failure('Resume the session before analyzing input.');
+      if (expected?.session && session !== expected.session)
+        return failure('The session changed. Review authorization again.');
+      if (status.status.phase !== 'ready' || !session)
+        return failure(
+          status.status.outcome === 'failed'
+            ? 'Connection unavailable. Review connectivity in the extension popup.'
+            : status.status.outcome === 'expired'
+              ? 'Session expired. Create a new session.'
+              : 'Create a session first.',
+        );
+      if (controls?.paused)
+        return failure('Session paused. Resume with renewed authorization where required.');
+      if (!analysisAllowed)
+        return failure('Authorization required. Allow on-demand analysis in the extension popup.');
       if (analysisPending) return failure('Wait for the current analysis to finish.');
       if (kind === 'attachment' && (attachments?.length ?? 0) >= maxAttachments)
         return failure('Remove an attachment before adding another.');
@@ -521,7 +645,8 @@ export default defineBackground(() => {
         session,
         ...(thumbnail && { thumbnail }),
       });
-    } catch {
+    } catch (error) {
+      if (error instanceof UnsupportedTab) return failure(error.message);
       return failure(
         kind === 'selection'
           ? 'Could not read the selection. Use an approved, active webpage.'
@@ -539,10 +664,26 @@ export default defineBackground(() => {
   async function feedback(message: string, showPopup = false) {
     if (await hasOffscreen())
       await workerCommand({ type: 'analysis-notice', message }).catch(() => {});
-    await chrome.action
-      .setTitle({ title: message ? `Shadow Mind · ${message}` : 'Shadow Mind' })
-      .catch(() => {});
-    if (showPopup) await chrome.action.openPopup?.().catch(() => {});
+    actionNotice = message;
+    clearTimeout(noticeTimer);
+    if (message)
+      noticeTimer = setTimeout(() => {
+        actionNotice = '';
+        void updateBadge().catch(() => {});
+      }, 8000);
+    await updateBadge().catch(() => {});
+    if (showPopup) {
+      try {
+        if (!chrome.action.openPopup) throw new Error('Popup unavailable');
+        await chrome.action.openPopup();
+      } catch {
+        // Do not resurrect expired feedback or overwrite a newer action notice.
+        if (actionNotice === message && message) {
+          actionNotice = message + ' Open the toolbar popup to continue.';
+          await updateBadge().catch(() => {});
+        }
+      }
+    }
   }
 
   async function dispatchShortcut(command: Shortcut, tab?: chrome.tabs.Tab) {
@@ -566,10 +707,7 @@ export default defineBackground(() => {
         );
         if (!result.ok) await feedback(result.message, true);
         else if (command === 'capture-attachment') await feedback('Screenshot added.');
-        else
-          await chrome.action
-            .setTitle({ title: 'Shadow Mind · Analysis submitted' })
-            .catch(() => {});
+        else await feedback('Analysis submitted.');
         return;
       }
       const reply = await currentSession();
@@ -609,8 +747,14 @@ export default defineBackground(() => {
       if (command === 'focus-ask') {
         const result = await workerCommand({ type: 'ask-focus' });
         if (!result.ok) await feedback(result.message, true);
-        else if (!overlayReady || controls?.view !== 'overlay')
-          await chrome.action.openPopup?.().catch(() => {});
+        else if (!overlayReady || controls?.view !== 'overlay') {
+          try {
+            if (!chrome.action.openPopup) throw new Error('Popup unavailable');
+            await chrome.action.openPopup();
+          } catch {
+            await feedback('Open the toolbar popup to focus Ask AI.');
+          }
+        }
         return;
       }
       if (
@@ -618,8 +762,11 @@ export default defineBackground(() => {
         command === 'stop-generation' ||
         command === 'regenerate-answer'
       ) {
+        if (!reply.status.session)
+          return await feedback('Create a session first.', true);
         const result = await workerCommand({
           type: 'ask-shortcut',
+          session: reply.status.session,
           operation:
             command === 'generate-answer'
               ? 'generate'
@@ -656,9 +803,11 @@ export default defineBackground(() => {
           : result.message,
         turningOn || !result.ok,
       );
-    } catch {
+    } catch (error) {
       await feedback(
-        'Could not complete the shortcut. Check the approved tab and session.',
+        error instanceof UnsupportedTab
+          ? error.message
+          : 'Could not complete the shortcut. Check the approved tab and session.',
         true,
       ).catch(() => {});
     } finally {
@@ -695,22 +844,30 @@ export default defineBackground(() => {
     try {
       await updateBadge();
       if (!(await sameDocument(intent))) return fail();
+      const mask = await frameMask(intent.meeting);
+      if (!mask.ok || !(await sameDocument(intent))) return failure('The approved tab changed.');
       const screenshot = await visibleScreenshot(intent.windowId, () => sameDocument(intent));
       if (!(await sameDocument(intent))) return fail();
       const frame = await normalizeVisibleFrame(
         screenshot,
         undefined,
-        undefined,
+        mask.mask,
         await readScreenshotQuality(),
       );
       if (!(await sameDocument(intent))) return fail();
       intent.frame = frame;
       intent.timer = setTimeout(() => discardImage(intent), 30_000);
       return { ...status, preview: { id: intent.id, url: 'data:image/jpeg;base64,' + frame.data } };
+    } catch (error) {
+      return failure(
+        error instanceof UnsupportedTab
+          ? error.message
+          : 'Could not capture the approved tab. Check browser permissions and retry.',
+      );
     } finally {
       if (!intent.frame) discardImage(intent);
       capturingImage = false;
-      await updateBadge();
+      await updateBadge().catch(() => {});
     }
   }
   async function capture(command: Extract<PopupCommand, { type: 'begin' }>): Promise<Reply> {
@@ -760,6 +917,7 @@ export default defineBackground(() => {
       sender.url === chrome.runtime.getURL('popup.html') && (!sender.tab || sender.frameId === 0);
     if (sender.tab && !popup) {
       const action: unknown = message?.action;
+      const session: unknown = message?.session;
       const control = liveControlActionSchema.safeParse(action);
       const ask = askActionSchema.safeParse(action);
       const draft =
@@ -782,6 +940,8 @@ export default defineBackground(() => {
           : undefined;
       if (
         message?.target !== 'meeting-overlay' ||
+        typeof session !== 'string' ||
+        !idSchema.safeParse(session).success ||
         sender.frameId !== 0 ||
         sender.tab.id === undefined ||
         !sender.documentId ||
@@ -789,6 +949,8 @@ export default defineBackground(() => {
         !allowedTab(sender.url) ||
         (action !== 'capture' &&
           action !== 'close' &&
+          action !== 'open-popup' &&
+          action !== 'end-session' &&
           action !== 'analyze-visible' &&
           action !== 'ask-attachment' &&
           action !== 'ask-selection' &&
@@ -800,9 +962,18 @@ export default defineBackground(() => {
       )
         return false;
       if (ask.success) {
+        if (ask.data.type === 'voice') {
+          respond('Record voice questions in the extension popup.');
+          return false;
+        }
+        if (ask.data.type !== 'stop' && message.authorizedUse !== true) {
+          respond('Confirm consent before requesting AI assistance.');
+          return false;
+        }
         void workerCommand({
           type: 'ask',
           action: ask.data,
+          session,
           meeting: { tabId: sender.tab.id, documentId: sender.documentId, url: sender.url },
         }).then(
           (reply) =>
@@ -826,29 +997,37 @@ export default defineBackground(() => {
         const url = sender.url;
         const documentId = sender.documentId;
         const capture = async () => {
-          if (action !== 'analyze-visible') {
-            if (message.authorizedUse !== true) return failure('Confirm consent before capturing.');
-            const grant = await workerCommand({
-              type: 'overlay-action',
-              action: 'allow-analysis',
-              meeting: { tabId: tab.id!, url, documentId },
-            });
-            if (!grant.ok) return grant;
-          }
+          // Validate the live, visible overlay and its session before any collection.
+          const meeting = { tabId: tab.id!, url, documentId };
+          const verified = await workerCommand({
+            type: 'overlay-action',
+            action: 'open-popup',
+            meeting,
+            session,
+          });
+          if (!verified.ok) return verified;
+          if (action !== 'analyze-visible' && message.authorizedUse !== true)
+            return failure('Confirm consent before capturing.');
+          if (!verified.status.analysisAllowed)
+            return failure('Authorize on-demand analysis in the extension popup, then retry.');
           return demand(
             action === 'ask-attachment'
               ? 'attachment'
               : action === 'ask-selection'
                 ? 'selection'
                 : 'screenshot',
-            { id: tab.id, url, documentId },
+            { id: tab.id, url, documentId, session },
             action === 'ask-selection',
           );
         };
         void capture().then(
           async (reply) => {
             if (!reply.ok)
-              await feedback(reply.message, action === 'analyze-visible').catch(() => {});
+              await feedback(
+                reply.message,
+                action === 'analyze-visible' ||
+                  reply.message.startsWith('Authorize on-demand analysis'),
+              ).catch(() => {});
             respond(reply.ok ? true : reply.message);
           },
           () => respond(false),
@@ -857,9 +1036,14 @@ export default defineBackground(() => {
       }
       void workerCommand({
         type: 'overlay-action',
+        session,
         meeting: { tabId: sender.tab.id, documentId: sender.documentId, url: sender.url },
         action:
-          action === 'capture' || action === 'close' || action === 'clear-selection'
+          action === 'capture' ||
+          action === 'close' ||
+          action === 'clear-selection' ||
+          action === 'open-popup' ||
+          action === 'end-session'
             ? action
             : draft !== undefined
               ? { type: 'ask-draft', draft }
@@ -867,7 +1051,34 @@ export default defineBackground(() => {
                 ? { type: 'remove-ask-attachment', id: removal.data }
                 : control.data!,
       }).then(
-        (reply) => respond(reply?.ok === true),
+        async (reply) => {
+          if (!reply?.ok) {
+            respond(reply?.message ?? false);
+            return;
+          }
+          if (action === 'end-session' || (control.success && control.data.type === 'pause')) {
+            pendingCapture = null;
+            pendingResume = null;
+            pendingDemand = null;
+            discardImage();
+          }
+          if (
+            action === 'open-popup' ||
+            (control.success &&
+              ((control.data.type === 'resume' && reply.status.resumePrompt) ||
+                ((control.data.type === 'audio' || control.data.type === 'vision') &&
+                  control.data.enabled)))
+          ) {
+            try {
+              if (!chrome.action.openPopup) throw new Error('Popup unavailable');
+              await chrome.action.openPopup();
+            } catch {
+              respond('Open Shadow Mind using its browser toolbar icon.');
+              return;
+            }
+          }
+          respond(true);
+        },
         () => respond(false),
       );
       return true;
@@ -923,6 +1134,7 @@ export default defineBackground(() => {
         Boolean(message.visionGrant) ||
         message.captionsActive === true;
       shortcutIndicator = message.takingScreenshot === true;
+      setLifecycleTitle(message);
       if (pendingImage && message.visionGrant !== pendingImage.activation) discardImage();
       void Promise.all([
         updateBadge(),
@@ -950,7 +1162,11 @@ export default defineBackground(() => {
   });
   chrome.storage?.onChanged.addListener((changes, area) => {
     if (area === 'local' && changes[answerPreferencesKey]) {
-      const preferences = answerPreferencesSchema.safeParse(changes[answerPreferencesKey].newValue);
+      const preferences = answerPreferencesSchema.safeParse(
+        changes[answerPreferencesKey].newValue === undefined
+          ? defaultAnswerPreferences
+          : changes[answerPreferencesKey].newValue,
+      );
       if (preferences.success)
         void workerCommand({
           type: 'control',
@@ -980,7 +1196,26 @@ export default defineBackground(() => {
     chrome.contextMenus.onClicked.addListener((info, tab) => {
       if (info.menuItemId !== selectionMenu) return;
       if (info.frameId || info.editable) {
-        void feedback('Select text on the main approved page.', true).catch(() => {});
+        void feedback(
+          info.editable
+            ? 'Unsupported selection. Select text outside editable fields.'
+            : 'Unsupported selection. Select text on the main approved page.',
+          true,
+        ).catch(() => {});
+        return;
+      }
+      if (!tab || tab.incognito || !allowedTab(tab.url) || !allowedTab(info.pageUrl)) {
+        void feedback(
+          'Unsupported webpage. Switch to an eligible, approved webpage.',
+          true,
+        ).catch(() => {});
+        return;
+      }
+      if (tab.url !== info.pageUrl || tab.status === 'loading') {
+        void feedback(
+          'The approved tab changed. Return to the approved source or authorize another.',
+          true,
+        ).catch(() => {});
         return;
       }
       void dispatchShortcut('analyze-selection', tab);
@@ -1005,6 +1240,22 @@ export default defineBackground(() => {
       pendingCapture = null;
     await workerCommand({ type: 'tab-gone', tabId: id });
   }
+  // Reconcile persisted browser presentation after the background worker restarts.
+  // A stale response cannot overwrite a newer offscreen capture-state publication.
+  void (async () => {
+    const revision = indicatorRevision;
+    const reply = await currentSession();
+    if (!reply.ok || revision !== indicatorRevision) return;
+    speechIndicator =
+      reply.status.capture === 'active' ||
+      Boolean(reply.status.visionGrant) ||
+      reply.status.captionsActive === true;
+    shortcutIndicator = reply.status.takingScreenshot === true;
+    setLifecycleTitle({ ...reply.status, paused: Boolean(reply.status.controls?.paused) });
+    // Apply the reference badge color even before the next offscreen publication.
+    await chrome.action.setBadgeBackgroundColor({ color: '#b91c1c' }).catch(() => {});
+    await updateBadge();
+  })().catch(() => {});
   chrome.tabs.onRemoved.addListener((id) => {
     void tabGone(id).catch(() => {});
   });

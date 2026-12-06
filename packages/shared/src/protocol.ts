@@ -1,14 +1,13 @@
-import { LIMITS, PROTOCOL_VERSION } from './constants.js';
+import { PROTOCOL_VERSION, withinWireLimit } from './constants.js';
 import { clientEventSchema, serverEventSchema } from './events.js';
 import type { ClientEvent, ServerEvent } from './events.js';
 
 export type DecodeError = 'INVALID_MESSAGE' | 'UNSUPPORTED_VERSION' | 'PAYLOAD_TOO_LARGE';
 export type DecodeResult<T> = { ok: true; value: T } | { ok: false; error: DecodeError };
 
-// Transport must impose the same UTF-8 byte ceiling before buffering/parsing.
-// This environment-independent guard bounds JS string size as a second check.
+// Transports must also bound incoming frames before buffering them.
 function parseEnvelope(raw: string): DecodeResult<unknown> {
-  if (raw.length > LIMITS.maxWireBytes) return { ok: false, error: 'PAYLOAD_TOO_LARGE' };
+  if (!withinWireLimit(raw)) return { ok: false, error: 'PAYLOAD_TOO_LARGE' };
 
   let value: unknown;
   try {

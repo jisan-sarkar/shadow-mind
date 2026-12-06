@@ -14,6 +14,8 @@ export type KnowledgeSelection = { credential: string; profileId: string | null 
 export type LiveInputs = { audio: boolean; vision: boolean };
 export type OverlayRender = {
   visible: boolean;
+  // Session identity is used only inside the approved document's isolated world.
+  session?: string | undefined;
   live: LiveSnapshot | null;
   audio: boolean;
   vision: boolean;
@@ -23,6 +25,7 @@ export type OverlayRender = {
   notice: string;
   shortcut?: string;
   appearance?: Appearance;
+  overlayReset?: string | undefined;
   formattedAnswers?: Record<string, AnswerNode[]>;
   sourceLabels?: Record<string, string>;
   askFocus?: number;
@@ -36,7 +39,7 @@ type StartSource = Extract<CaptureSource, 'captions' | 'tab_audio' | 'selection'
 export type Attachment = { id: string; thumbnail: string };
 export type AnalysisCommand =
   | { type: 'resume-prompt'; visible: boolean }
-  | { type: 'allow-analysis'; authorized: boolean }
+  | { type: 'allow-analysis'; authorized: boolean; session?: string | undefined }
   | { type: 'attachment-preview'; id: string }
   | { type: 'attachment-remove'; id?: string }
   | { type: 'attachment-submit'; instruction?: string };
@@ -75,7 +78,7 @@ export type WorkerCommand =
   | AskCommand
   | { type: 'analysis-image'; frame: VisualFrame; thumbnail?: string; session: string }
   | { type: 'analysis-selection'; text: string; session: string; attachment?: true }
-  | { type: 'ask-shortcut'; operation: 'generate' | 'stop' | 'regenerate' }
+  | { type: 'ask-shortcut'; operation: 'generate' | 'stop' | 'regenerate'; session: string }
   | { type: 'analysis-notice'; message: string }
   | { type: 'toggle-overlay'; meeting: MeetingDocument }
   | Simple<'status' | 'validate' | 'end' | 'renew' | 'refresh-overlay' | 'feed' | 'hide-overlay'>
@@ -89,10 +92,12 @@ export type WorkerCommand =
   | {
       type: 'overlay-action';
       meeting: MeetingDocument;
+      session: string;
       action:
         | 'capture'
         | 'close'
-        | 'allow-analysis'
+        | 'open-popup'
+        | 'end-session'
         | 'clear-selection'
         | { type: 'ask-draft'; draft: string }
         | { type: 'remove-ask-attachment'; id: string }

@@ -1,4 +1,11 @@
-import { API_PATHS, PROTOCOL_VERSION, createSessionResponseSchema } from '@shadow-mind/shared';
+import {
+  API_PATHS,
+  PROTOCOL_VERSION,
+  apiErrorResponseSchema,
+  createSessionResponseSchema,
+  healthResponseSchema,
+} from '@shadow-mind/shared';
+import type { CreatePairingRequest } from '@shadow-mind/shared';
 import { privateServerOrigin } from './server-origin';
 
 // Only the two documented loopback entry points are accepted for development.
@@ -30,10 +37,7 @@ export async function checkServerHealth(signal?: AbortSignal): Promise<boolean> 
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     });
     if (!response.ok) return false;
-    const result: unknown = await response.json();
-    return (
-      result !== null && typeof result === 'object' && 'status' in result && result.status === 'ok'
-    );
+    return healthResponseSchema.safeParse(await response.json()).success;
   } catch {
     return false;
   }
@@ -44,10 +48,11 @@ socketUrl.protocol = socketUrl.protocol === 'https:' ? 'wss:' : 'ws:';
 export const SOCKET_URL = socketUrl.toString();
 
 export async function createSession(signal: AbortSignal) {
+  const request: CreatePairingRequest = { version: PROTOCOL_VERSION, intent: 'pair' };
   const response = await fetch(`${SERVER_URL}${API_PATHS.sessions}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ version: PROTOCOL_VERSION, intent: 'pair' }),
+    body: JSON.stringify(request),
     credentials: 'omit',
     cache: 'no-store',
     redirect: 'error',
@@ -55,8 +60,13 @@ export async function createSession(signal: AbortSignal) {
   });
   if (response.status === 403) throw new Error('FORBIDDEN');
   if (response.status === 429) throw new Error('RATE_LIMITED');
-  if (!response.ok) throw new Error('Session creation failed');
-  return createSessionResponseSchema.parse(await response.json());
+  if (!response.ok) {
+    const error = apiErrorResponseSchema.safeParse(await response.json().catch(() => null));
+    throw new Error(error.success ? error.data.error.code : 'Session creation failed');
+  }
+  const result = createSessionResponseSchema.safeParse(await response.json().catch(() => null));
+  if (!result.success) throw new Error('Invalid session response');
+  return result.data;
 }
 
 export async function endSession(token: string): Promise<void> {

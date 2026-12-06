@@ -55,6 +55,7 @@ export async function extractDocument(
   signal: AbortSignal,
   limits = { bytes: maxDocumentBytes, text: maxDocumentText, keepPages: false },
 ) {
+  signal.throwIfAborted();
   const bytes = Buffer.from(document.data, 'base64');
   try {
     if (!bytes.length || bytes.length > limits.bytes) throw new AppError('PAYLOAD_TOO_LARGE');
@@ -63,9 +64,10 @@ export async function extractDocument(
       ? new TextDecoder('utf-8', { fatal: true }).decode(bytes)
       : extension === 'pdf' && bytes.subarray(0, 5).equals(Buffer.from('%PDF-'))
         ? await structuredDocument(bytes, 'pdf', signal, limits.text)
-        : extension === 'docx' && bytes.readUInt32LE(0) === 0x04034b50
+        : extension === 'docx' && bytes.length >= 4 && bytes.readUInt32LE(0) === 0x04034b50
           ? await structuredDocument(bytes, 'docx', signal, limits.text)
           : null;
+    signal.throwIfAborted();
     if (typeof text === 'string' && !text.trim()) throw new EmptyDocument();
     if (
       typeof text !== 'string' ||

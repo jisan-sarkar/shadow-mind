@@ -861,12 +861,40 @@ export class RealtimeGateway {
       case 'live.input-failed': {
         const changedAt = event.input === 'audio' ? state.audioChangedAt : state.visionChangedAt;
         if (
-          state.controls?.[event.input] !== 'off' &&
+          state.controls &&
+          !state.controls.paused &&
+          ['active', 'authorization'].includes(state.controls[event.input]) &&
           changedAt !== undefined &&
           event.revision >= changedAt &&
-          event.revision <= state.controls!.revision
-        )
+          event.revision <= state.controls.revision
+        ) {
+          // An unavailable input must not retain an activation that can accept media.
+          if (event.input === 'audio') {
+            delete state.speechValidation;
+            if (state.source === 'tab_audio' || state.source === 'captions') {
+              delete state.source;
+              delete state.withCaptions;
+              delete state.speechActivation;
+              this.#inputs.stopSpeech(id);
+              const paused = this.sessions.updateCaptureState(id, 'paused');
+              if (paused && paused.revision !== state.revision) {
+                state.revision = paused.revision;
+                this.#broadcast(id, {
+                  version,
+                  type: 'capture.updated',
+                  revision: paused.revision,
+                  state: 'paused',
+                });
+              }
+            }
+            delete state.speechActivation;
+          } else {
+            delete state.visionValidation;
+            delete state.visionActivation;
+            this.#inputs.live.setVision(id, false);
+          }
           this.#updateControls(id, state, { [event.input]: 'unavailable' });
+        }
         this.#send(peer, { version, type: 'ack', requestId: event.requestId });
         return;
       }
@@ -953,8 +981,7 @@ export class RealtimeGateway {
         return;
       }
       case 'session.end':
-        this.#send(peer, { version, type: 'ack', requestId: event.requestId });
-        this.#end(id, 'requested');
+        this.#end(id, 'requested', { peer, requestId: event.requestId });
         return;
       case 'vision.set':
       case 'vision.share':
@@ -1307,7 +1334,11 @@ export class RealtimeGateway {
     for (const peer of this.#connections.forSession(id)) this.#send(peer, event);
   }
 
-  #end(id: string, reason: EndReason): void {
+  #end(
+    id: string,
+    reason: EndReason,
+    acknowledgement?: { peer: Peer; requestId: string },
+  ): void {
     const state = this.#states.get(id);
     const snapshot = this.sessions.snapshotById(id);
     const revision = Math.max(state?.revision ?? 0, snapshot?.revision ?? 0) + 1;
@@ -1337,6 +1368,13 @@ export class RealtimeGateway {
     this.#states.delete(id);
     this.#inputs.end(id);
     this.sessions.terminate(id);
+    // Confirm termination only after input shutdown and credential revocation.
+    if (acknowledgement)
+      this.#send(acknowledgement.peer, {
+        version,
+        type: 'ack',
+        requestId: acknowledgement.requestId,
+      });
     for (const peer of this.#connections.forSession(id)) {
       this.#send(peer, { version, type: 'session.ended', revision, reason });
       this.#close(peer, 1000);

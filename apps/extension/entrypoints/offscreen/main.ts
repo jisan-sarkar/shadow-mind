@@ -15,19 +15,38 @@ const manager = new SessionManager(
   enabled,
   (status) => {
     updates.postMessage(status);
-    const active = status.capture === 'active' || Boolean(status.visionGrant);
-    const key = `${active}:${status.visionGrant ?? ''}:${status.takingScreenshot ?? false}`;
+    const key = JSON.stringify([
+      status.phase,
+      status.outcome,
+      status.capture,
+      status.source,
+      status.captionsActive,
+      Boolean(status.controls?.paused),
+      status.visionGrant,
+      status.takingScreenshot,
+      status.overlayReady,
+    ]);
     if (badgeKey === key) return indicator;
     badgeKey = key;
     indicator = chrome.runtime
       .sendMessage({
         target: 'worker-status',
+        phase: status.phase,
+        outcome: status.outcome,
+        paused: Boolean(status.controls?.paused),
+        source: status.source,
+        captionsActive: status.captionsActive,
+        overlayReady: status.overlayReady,
         capture: status.capture,
         visionGrant: status.visionGrant,
         takingScreenshot: status.takingScreenshot,
       })
       .then((shown) => shown === true)
-      .catch(() => false);
+      .catch(() => false)
+      .then((shown) => {
+        if (!shown && badgeKey === key) badgeKey = '';
+        return shown;
+      });
     return indicator;
   },
   async ({ tabId, url, documentId }) => {
@@ -146,7 +165,7 @@ chrome.runtime.onMessage.addListener((message, sender, respond: (reply: Reply) =
     command.type === 'ask'
       ? manager.ask(command.action, command.meeting, command.session)
       : command.type === 'ask-shortcut'
-        ? manager.askShortcut(command.operation)
+        ? manager.askShortcut(command.operation, command.session)
         : undefined;
   const task =
     ask?.then((result) => ({ status: manager.status, ...result })) ??

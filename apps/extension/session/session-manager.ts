@@ -69,6 +69,7 @@ export class SessionManager {
   #overlayStarting = false;
   #companionOpening = false;
   #feedRequest: Promise<void> | null = null;
+  #missingFeedRevision = -1;
   #videoTimer: ReturnType<typeof setTimeout> | undefined;
   #videoEpoch = 0;
   #audioNative = false;
@@ -278,6 +279,7 @@ export class SessionManager {
     this.#overlayDraft = '';
     this.#queue.remove();
     this.#feedRequest = null;
+    this.#missingFeedRevision = -1;
     this.feedChanged?.(this.#state.session, null);
     this.#liveMeeting = null;
     this.#companionMode = undefined;
@@ -331,7 +333,10 @@ export class SessionManager {
       else {
         const updated = this.#feed && applyLiveDelta(this.#feed, event.delta);
         if (updated) this.#storeFeed(updated);
-        else void this.#syncFeed();
+        else {
+          this.#missingFeedRevision = Math.max(this.#missingFeedRevision, event.delta.revision);
+          void this.#syncFeed();
+        }
       }
       return;
     }
@@ -367,10 +372,20 @@ export class SessionManager {
       return;
     }
     if (event.type === 'session.ended') {
-      this.#reset(
-        event.reason === 'expired' ? 'Session expired.' : 'Session ended.',
-        event.reason === 'expired' ? 'expired' : 'ended',
-      );
+      switch (event.reason) {
+        case 'expired':
+          this.#reset('Session expired.', 'expired');
+          break;
+        case 'disconnected':
+          this.#reset('Connection lost. Create a session when the backend is reachable.', 'failed');
+          break;
+        case 'server_shutdown':
+          this.#reset('The backend stopped. Create a session when it is reachable again.', 'failed');
+          break;
+        case 'requested':
+          this.#reset('Session ended.', 'ended');
+          break;
+      }
       return;
     }
     if (event.type === 'error' && !event.requestId && event.error.providerIssue) {
@@ -453,8 +468,9 @@ export class SessionManager {
         () => this.#reset('Session expired.', 'expired'),
         Math.max(0, result.expiresAt - Date.now()),
       );
-      await this.#client.connect(result.token);
+      await this.#client.connect(result.token, result.sessionId);
       if (epoch !== this.#epoch) return;
+      if (!this.#client.ready) throw new Error('Connection closed');
       if (archiveCredential) {
         await this.#client
           .request({ type: 'history.attach', credential: archiveCredential })
@@ -467,6 +483,7 @@ export class SessionManager {
             this.#patch({ notice: 'Connected without a knowledge profile.' });
         });
       if (epoch !== this.#epoch) return;
+      if (!this.#client.ready) throw new Error('Connection closed');
       this.#patch({ phase: 'ready' });
       void this.#watchPairing(result.token);
       if (this.feedChanged) void this.#syncFeed();
@@ -479,9 +496,13 @@ export class SessionManager {
           ? 'Too many attempts. Wait a minute and try again.'
           : reason === 'FORBIDDEN'
             ? 'The backend blocked this extension. Check the allowed origins.'
-            : timedOut || reason.includes('timed out')
-              ? 'Connection timed out. Check the backend and try again.'
-              : 'Could not connect. Check that the backend is running and allows this extension.';
+            : reason === 'UNSUPPORTED_VERSION'
+              ? 'Extension and backend versions are incompatible. Update them together.'
+              : reason === 'UNAUTHENTICATED'
+                ? 'Session expired or authentication failed. Create a new session.'
+                : timedOut || reason.includes('timed out')
+                  ? 'Connection timed out. Check the backend and try again.'
+                  : 'Could not connect. Check that the backend is running and allows this extension.';
       this.#reset(notice, 'failed');
       if (token) void endSession(token).catch(() => {});
     } finally {
@@ -583,13 +604,22 @@ export class SessionManager {
       this.#visionActivation
     )
       throw new Error('Pause capture before reconnecting the companion');
-    const epoch = this.#epoch;
+    const token = this.#token;
     const reply = await this.#client.request({ type: 'pairing.renew' });
-    if (epoch !== this.#epoch || reply.type !== 'pairing.issued')
+    // Revoking the old viewer can stop local input and advance the capture
+    // epoch before the server returns the replacement code.
+    if (
+      !token ||
+      token !== this.#token ||
+      this.#state.phase !== 'ready' ||
+      this.#ending ||
+      !this.#client.ready ||
+      reply.type !== 'pairing.issued'
+    )
       throw new Error('Pairing cancelled');
     this.#patch({
       viewerPaired: false,
-      viewerMode: undefined,
+      viewerMode: this.#overlay || this.#liveMeeting ? 'live' : undefined,
       pairingCode: reply.pairingCode,
       pairingExpiresAt: reply.pairingExpiresAt,
       notice: '',
@@ -702,14 +732,15 @@ export class SessionManager {
       this.#visionActivation = null;
       this.#imageMeeting = null;
     }
-    if (controls.audio === 'off' || controls.audio === 'paused') {
-      if (this.#state.capture === 'active' && this.#state.controls?.audio !== controls.audio)
-        this.#stopLocal();
-    }
+    const audioUnavailable = ['off', 'paused', 'unavailable'].includes(controls.audio);
+    const visionUnavailable = ['off', 'paused', 'unavailable'].includes(controls.vision);
     if (
-      (controls.vision === 'off' || controls.vision === 'paused') &&
-      this.#state.controls?.vision !== controls.vision
-    ) {
+      audioUnavailable &&
+      this.#state.controls?.audio !== controls.audio &&
+      (this.#state.capture === 'active' || this.#audioNative || this.#pendingStream)
+    )
+      this.#stopLocal();
+    if (visionUnavailable && this.#state.controls?.vision !== controls.vision) {
       this.#visionActivation = null;
       this.#imageMeeting = null;
       this.#stopVideo();
@@ -718,7 +749,7 @@ export class SessionManager {
       controls,
       ...(!controls.paused && { resumePrompt: false }),
       profileAttached: controls.profileAttached,
-      ...((controls.vision === 'off' || controls.vision === 'paused') && { vision: 'off' }),
+      ...(visionUnavailable && { vision: 'off' }),
     });
     if (
       controls.requestedView === 'overlay' &&
@@ -732,6 +763,7 @@ export class SessionManager {
   #syncFeed(): Promise<void> {
     if (!this.#feedRequest && this.#state.phase === 'ready') {
       const token = this.#token;
+      const requestedRevision = this.#missingFeedRevision;
       const request = this.#client
         .request({ type: 'live.sync' })
         .then((reply) => {
@@ -740,7 +772,16 @@ export class SessionManager {
         .catch(() => {});
       this.#feedRequest = request;
       void request.finally(() => {
-        if (this.#feedRequest === request) this.#feedRequest = null;
+        if (this.#feedRequest !== request) return;
+        this.#feedRequest = null;
+        // Coalesce gaps, but don't lose a newer gap observed while refreshing.
+        // A failed request alone must not create an unbounded retry loop.
+        if (
+          token === this.#token &&
+          this.#missingFeedRevision > requestedRevision &&
+          this.#missingFeedRevision > (this.#feed?.revision ?? -1)
+        )
+          void this.#syncFeed();
       });
     }
     return this.#feedRequest ?? Promise.resolve();
@@ -750,6 +791,7 @@ export class SessionManager {
     if (this.#feed && live.revision <= this.#feed.revision) return;
     const pending = this.status.analysisPending;
     this.#feed = live;
+    if (live.revision >= this.#missingFeedRevision) this.#missingFeedRevision = -1;
     this.#settleAttachments();
     if (pending !== this.status.analysisPending) {
       if (pending && this.#state.notice === 'Analyzing input…') this.#state.notice = '';
@@ -773,6 +815,7 @@ export class SessionManager {
     void platform
       .render(meeting, {
         visible: this.#state.controls?.view === 'overlay',
+        session: this.#state.session,
         live,
         ...(this.#state.controls && { controls: this.#state.controls }),
         audio: this.#state.capture === 'active' && this.#state.inputSince !== undefined,
@@ -828,6 +871,7 @@ export class SessionManager {
       if (this.#overlay?.documentId !== meeting.documentId) {
         const mounted = await this.platform.render(meeting, {
           visible: false,
+          session: this.#state.session,
           live: null,
           audio: false,
           vision: false,
@@ -1421,6 +1465,8 @@ export class SessionManager {
     const submittedDraft = meeting ? this.#overlayDraft : this.#state.askDraft;
     if (action.type === 'submit') {
       ids = this.#queue.items.map(({ id }) => id);
+      if ((ids.length || selection) && !this.#state.analysisAllowed)
+        throw new Error('Review on-demand input authorization before sending captured material.');
       if (action.input.images.length + ids.length > maxAttachments)
         throw new Error('Attach up to three images, including captured screenshots.');
       const queued = [];
@@ -1439,43 +1485,73 @@ export class SessionManager {
         },
       };
     }
+    // Attachment decoding is asynchronous. Recheck the grant and exact queued material after it.
+    if (
+      action.type === 'submit' &&
+      (ids.length || selection) &&
+      (!this.#state.analysisAllowed ||
+        ids.some((id) => !this.#queue.items.some((item) => item.id === id)) ||
+        this.#state.askSelection !== selection)
+    )
+      throw new Error(
+        'Captured material changed or authorization was revoked. Review attachments before sending.',
+      );
     const parsed = askActionSchema.safeParse(action);
     if (!parsed.success) throw new Error('Check the question and attachments before sending.');
     if (
       this.#state.phase !== 'ready' ||
       this.#state.session !== session ||
-      (action.type !== 'stop' && this.#state.controls?.paused)
+      (action.type !== 'stop' && this.#state.controls?.paused) ||
+      (meeting &&
+        (this.#overlay?.documentId !== meeting.documentId ||
+          this.#overlay.tabId !== meeting.tabId ||
+          this.#overlay.url !== meeting.url ||
+          this.#state.controls?.view !== 'overlay'))
     )
       throw new Error('The session changed. Review your draft and try again.');
-    try {
-      const reply = await this.#client.request({ type: 'ask.action', action: parsed.data });
-      if (reply.type === 'ask.transcript') return { transcript: reply.text };
-      if (reply.type === 'ack' && reply.analysisId) {
-        if (action.type === 'submit' && this.#state.session === session) {
-          this.#attachmentResult = {
-            cardId: reply.analysisId,
-            ids,
-            selection,
-            draft: submittedDraft,
-            overlay: Boolean(meeting),
-          };
-          this.#settleAttachments();
-        }
-        return { analysisId: reply.analysisId };
+    const reply = await this.#client
+      .request({ type: 'ask.action', action: parsed.data })
+      .catch((error: unknown) => {
+        if (error instanceof RealtimeRequestError && error.providerIssue) throw error;
+        throw new Error(
+          error instanceof Error && error.message === 'Message too large'
+            ? askFailure('PAYLOAD_TOO_LARGE')
+            : askFailure(error instanceof Error ? error.message : ''),
+        );
+      });
+    if (this.#state.session !== session || this.#state.phase !== 'ready')
+      throw new Error('The session changed. Review your draft and try again.');
+    if (reply.type === 'ask.transcript') return { transcript: reply.text };
+    if (reply.type === 'ack' && reply.analysisId) {
+      if (action.type === 'submit') {
+        this.#attachmentResult = {
+          cardId: reply.analysisId,
+          ids,
+          selection,
+          draft: submittedDraft,
+          overlay: Boolean(meeting),
+        };
+        this.#settleAttachments();
       }
-      return {};
-    } catch (error) {
-      if (error instanceof RealtimeRequestError && error.providerIssue) throw error;
-      throw new Error(
-        error instanceof Error && error.message === 'Message too large'
-          ? askFailure('PAYLOAD_TOO_LARGE')
-          : askFailure(error instanceof Error ? error.message : ''),
-      );
+      return { analysisId: reply.analysisId };
     }
+    return {};
   }
 
-  async askShortcut(operation: 'generate' | 'stop' | 'regenerate') {
-    if (operation === 'generate') return this.ask({ type: 'generate', authorizedUse: true });
+  async askShortcut(operation: 'generate' | 'stop' | 'regenerate', session: string) {
+    const check = () => {
+      if (!session || this.#state.session !== session || this.#state.phase !== 'ready')
+        throw new Error('The session changed. Try the shortcut again.');
+    };
+    check();
+    if (operation === 'generate')
+      return this.ask({ type: 'generate', authorizedUse: true }, undefined, session);
+    if (!this.#feed || this.#missingFeedRevision > this.#feed.revision) {
+      await this.#syncFeed();
+      check();
+      if (!this.#feed || this.#missingFeedRevision > this.#feed.revision)
+        throw new Error('Could not synchronize answers. Try the shortcut again.');
+    }
     const card = this.#feed?.cards.find(
       ({ status }) => status === (operation === 'stop' ? 'streaming' : 'completed'),
     );
@@ -1487,13 +1563,16 @@ export class SessionManager {
       operation === 'stop'
         ? { type: 'stop', answerId: card.id }
         : { type: 'refine', operation: 'regenerate', answerId: card.id, authorizedUse: true },
+      undefined,
+      session,
     );
   }
 
   async execute(command: WorkerCommand): Promise<SessionStatus> {
     if (command.type === 'status') return this.status;
     if (command.type === 'feed') {
-      if (!this.#feed) await this.#syncFeed();
+      if (!this.#feed || this.#missingFeedRevision > this.#feed.revision)
+        await this.#syncFeed();
       return this.status;
     }
     if (command.type === 'validate') {
@@ -1531,10 +1610,21 @@ export class SessionManager {
         this.#renderOverlay();
         return this.status;
       case 'allow-analysis':
-        if (!this.mediaEnabled || this.#state.phase !== 'ready')
-          throw new Error('Create or reconnect to a session first.');
-        if (!command.authorized) this.#queue.remove();
-        this.#patch({ analysisAllowed: command.authorized === true, notice: '' });
+        if (
+          !this.mediaEnabled ||
+          this.#state.phase !== 'ready' ||
+          (command.session !== undefined && command.session !== this.#state.session)
+        )
+          throw new Error('Create or reconnect to the current session first.');
+        if (!command.authorized) {
+          // Revoke before the queue callback publishes its next snapshot.
+          this.#patch({ analysisAllowed: false, askSelection: undefined, notice: '' });
+          this.#queue.remove();
+        } else {
+          if (this.#state.controls?.paused)
+            throw new Error('Resume the session before authorizing analysis.');
+          this.#patch({ analysisAllowed: true, notice: '' });
+        }
         return this.status;
       case 'resume-prompt':
         this.#patch({ resumePrompt: command.visible && Boolean(this.#state.controls?.paused) });
@@ -1576,6 +1666,8 @@ export class SessionManager {
             return image;
           }),
         );
+        if (ids.some((id) => !this.#queue.items.some((item) => item.id === id)))
+          throw new Error('An attachment expired. Review and submit again.');
         const cardId = await this.#analyze(
           {
             kind: 'screenshots',
@@ -1600,23 +1692,36 @@ export class SessionManager {
         return this.status;
       case 'overlay-action':
         if (
+          command.session !== this.#state.session ||
           this.#overlay?.documentId !== command.meeting.documentId ||
           this.#overlay.tabId !== command.meeting.tabId ||
-          this.#overlay.url !== command.meeting.url
+          this.#overlay.url !== command.meeting.url ||
+          (command.action !== 'close' &&
+            (this.#state.phase !== 'ready' ||
+              this.#ending ||
+              this.#state.controls?.view !== 'overlay'))
         )
           throw new Error('Overlay unavailable');
         if (command.action === 'close') await this.#overlayGone();
+        else if (command.action === 'open-popup') {
+          // The background opens the popup only after this document-bound check.
+          if (this.#state.phase !== 'ready' || !this.#client.ready || this.#ending)
+            throw new Error('Session unavailable');
+        } else if (command.action === 'end-session') await this.#end();
         else if (command.action === 'capture') await this.#takeLiveFrame(true);
-        else if (command.action === 'allow-analysis') {
-          if (this.#state.controls?.paused) throw new Error('Resume the session first.');
-          await this.execute({ type: 'allow-analysis', authorized: true });
-        } else if (command.action === 'clear-selection')
+        else if (command.action === 'clear-selection')
           await this.execute({ type: 'clear-selection' });
         else if (command.action.type === 'ask-draft') {
           if (this.#state.phase === 'ready' && command.action.draft.length <= maxAskText)
             this.#overlayDraft = command.action.draft;
         } else if (command.action.type === 'remove-ask-attachment') {
           await this.execute({ type: 'attachment-remove', id: command.action.id });
+        } else if (
+          command.action.type === 'resume' &&
+          (this.#state.controls?.paused?.audio || this.#state.controls?.paused?.vision)
+        ) {
+          // Renewed native capture must be authorized in the extension popup.
+          await this.execute({ type: 'resume-prompt', visible: true });
         } else await this.execute({ type: 'control', action: command.action });
         return this.status;
       case 'control': {

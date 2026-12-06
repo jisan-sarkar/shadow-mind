@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { providerIssueSchema } from './provider-issues.js';
 
 export const aiProviders = ['groq', 'openai', 'gemini', 'claude'] as const;
 export const aiProviderSchema = z.enum(aiProviders);
@@ -65,6 +66,20 @@ export const aiSettingsCommandSchema = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('purge'), revision }),
 ]);
 export type AiSettingsCommand = z.input<typeof aiSettingsCommandSchema>;
+
+export const aiSettingsErrorReasonSchema = z.enum([
+  'missing-key',
+  'conflict',
+  'busy',
+  'storage',
+  'disabled',
+  'endpoint-not-allowed',
+]);
+export type AiSettingsErrorReason = z.infer<typeof aiSettingsErrorReasonSchema>;
+export const aiSettingsFailureSchema = z.strictObject({
+  reason: z.union([aiSettingsErrorReasonSchema, providerIssueSchema]),
+});
+export type AiSettingsFailure = z.infer<typeof aiSettingsFailureSchema>;
 
 export const aiSettingsPaths = {
   capabilities: '/api/ai/capabilities',

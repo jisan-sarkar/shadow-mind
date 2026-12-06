@@ -60,9 +60,7 @@ function entryOf(session: ArchivedSession): Manifest['entries'][number] {
   const entry = archiveEntry.omit({ answers: true, transcripts: true }).strip().parse(session);
   return { ...entry, answers: session.cards.length, transcripts: session.transcript.length };
 }
-function titleOf(live: LiveSnapshot) {
-  const value =
-    live.cards.at(-1)?.question ?? live.conversation?.entries.find((entry) => entry.final)?.text;
+function titleOf(value?: string) {
   return (
     value
       ?.replace(/\s+/gu, ' ')
@@ -211,7 +209,9 @@ export class Archive {
     const ended = status !== 'active' && status !== 'paused';
     this.write(owner, {
       id,
-      title: previous?.title ?? (update ? titleOf(update.live) : 'Untitled session'),
+      title:
+        previous?.title ??
+        titleOf(update?.live.cards.at(-1)?.question ?? newTranscript[0]?.text),
       startedAt: capture.started,
       endedAt: ended ? now : null,
       durationMs: capture.duration + (capture.status === 'active' ? now - capture.at : 0),
@@ -344,12 +344,20 @@ export class Archive {
         const row = this.read(owner, id);
         if (row.practice) continue;
         const { summary, meeting, actions, ...session } = row;
-        if (summary !== undefined || meeting || actions || row.transcript.length)
+        if (summary !== undefined || meeting || actions || row.transcript.length) {
+          const answerTitle = titleOf(row.cards.at(-1)?.question);
+          const transcriptTitle =
+            row.title !== answerTitle &&
+            row.transcript.some(({ text }) => titleOf(text) === row.title);
           this.write(owner, {
             ...session,
+            ...(transcriptTitle && { title: answerTitle }),
             transcript: [],
-            ...(actions && { actions: actions.filter((item) => !item.citation) }),
+            ...(actions && {
+              actions: actions.filter((item) => item.origin === 'manual' && !item.citation),
+            }),
           });
+        }
       }
       owner.dirty = true;
     }

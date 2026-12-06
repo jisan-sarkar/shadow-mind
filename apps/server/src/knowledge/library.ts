@@ -338,8 +338,22 @@ export class KnowledgeLibrary {
   }
 
   #replace(owner: Owner, store: Store, document: Document) {
+    const previous = documentAt(store, document.id);
+    const contextChanged =
+      previous.name !== document.name ||
+      previous.enabled !== document.enabled ||
+      previous.status !== document.status ||
+      previous.text !== document.text;
+    const profiles = contextChanged
+      ? store.profiles.map((profile) =>
+          profile.documentIds.includes(document.id)
+            ? { ...profile, revision: profile.revision + 1, updatedAt: document.updatedAt }
+            : profile,
+        )
+      : store.profiles;
     return this.#save(owner, {
       ...store,
+      profiles,
       documents: store.documents.map((item) => (item.id === document.id ? document : item)),
     });
   }

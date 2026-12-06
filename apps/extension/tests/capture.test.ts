@@ -2,6 +2,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { AUDIO_LEVEL_BARS, audioChunk, audioLevels, pcm16 } from '../capture/audio-processor';
 import { allowedTab, openTabStream } from '../capture/tab-capture';
 import { CaptureManager } from '../capture/capture-manager';
+import { LiveVideo } from '../capture/live-video';
+import { captureFrame } from '../capture/frame-capture';
+import { normalizeVisibleFrame } from '../capture/visible-frame';
 import { audioChunkSchema, LIMITS } from '@shadow-mind/shared';
 import {
   parseScreenshotQuality,
@@ -106,7 +109,10 @@ describe('capture resource cleanup', () => {
     const destination = {};
     const sourceConnect = vi.fn();
     const worklet = {
-      port: { onmessage: null, close: portClose },
+      port: {
+        onmessage: null as ((event: { data: Float32Array }) => void) | null,
+        close: portClose,
+      },
       connect: vi.fn(),
       disconnect: vi.fn(() => {
         throw new Error('Already disconnected');
@@ -142,18 +148,19 @@ describe('capture resource cleanup', () => {
     );
     const manager = new CaptureManager();
     try {
-      await manager.start(
-        'synthetic-stream',
-        async () => {},
-        () => {},
-      );
+      const submit = vi.fn(async () => {});
+      await manager.start('synthetic-stream', submit, () => {});
       expect(getUserMedia).toHaveBeenCalledExactlyOnceWith({
         audio: { mandatory: { chromeMediaSource: 'tab', chromeMediaSourceId: 'synthetic-stream' } },
         video: false,
       });
       expect(sourceConnect.mock.calls).toEqual([[destination], [worklet]]);
       expect(worklet.connect).toHaveBeenCalledExactlyOnceWith(destination);
+      // Stop before the queued submission microtask runs.
+      worklet.port.onmessage?.({ data: new Float32Array(3200) });
       expect(() => manager.stop()).not.toThrow();
+      await Promise.resolve();
+      expect(submit).not.toHaveBeenCalled();
       expect(stop).toHaveBeenCalledOnce();
       expect(worklet.port.onmessage).toBeNull();
       expect(portClose).toHaveBeenCalledOnce();
@@ -164,6 +171,48 @@ describe('capture resource cleanup', () => {
       manager.stop();
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe('visual capture boundaries', () => {
+  it('releases a stream that contains no video track', async () => {
+    const stop = vi.fn();
+    const video = { muted: false, srcObject: null, pause: vi.fn() };
+    vi.stubGlobal('document', { createElement: () => video });
+    const capture = new LiveVideo();
+    try {
+      const stream = {
+        getVideoTracks: () => [],
+        getTracks: () => [{ stop }],
+      } as unknown as MediaStream;
+      await expect(capture.start(stream, vi.fn())).rejects.toThrow('No video track');
+      expect(stop).toHaveBeenCalledOnce();
+      expect(video.srcObject).toBeNull();
+      capture.stop();
+      expect(stop).toHaveBeenCalledOnce();
+    } finally {
+      capture.stop();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('does not acquire a native stream for an already cancelled frame', async () => {
+    const getUserMedia = vi.fn();
+    vi.stubGlobal('navigator', { mediaDevices: { getUserMedia } });
+    try {
+      await expect(captureFrame('synthetic-stream', AbortSignal.abort())).rejects.toThrow(
+        'Cancelled',
+      );
+      expect(getUserMedia).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('rejects a screenshot budget above the shared frame limit before decoding', async () => {
+    await expect(
+      normalizeVisibleFrame('data:image/jpeg;base64,AAAA', LIMITS.maxFrameBytes + 1),
+    ).rejects.toThrow('Screenshot too large or unavailable');
   });
 });
 

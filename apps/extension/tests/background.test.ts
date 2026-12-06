@@ -59,6 +59,7 @@ async function setup(url = meeting.url) {
     },
     action: {
       setBadgeText: vi.fn().mockResolvedValue(undefined),
+      setBadgeBackgroundColor: vi.fn().mockResolvedValue(undefined),
       setTitle: vi.fn().mockResolvedValue(undefined),
       openPopup: vi.fn().mockResolvedValue(undefined),
     },
@@ -68,6 +69,12 @@ async function setup(url = meeting.url) {
   });
   const { default: background } = await import('../entrypoints/background');
   (background as unknown as () => void)();
+  // The worker reconciles the toolbar presentation once on startup. Verify that
+  // initial read before isolating each test's command assertions.
+  await vi.waitFor(() => expect(chrome.action.setTitle).toHaveBeenCalledOnce());
+  expect(chrome.action.setBadgeBackgroundColor).toHaveBeenCalledWith({ color: '#b91c1c' });
+  expect(messaging.workerCommand).toHaveBeenCalledExactlyOnceWith({ type: 'status' });
+  messaging.workerCommand.mockClear();
   const send = (command: PopupCommand, documentId = 'popup-document', inTab = false) =>
     new Promise<Reply>((resolve) => {
       listeners.mock.calls[0]?.[0](
@@ -367,11 +374,11 @@ it('restricts selection menu visibility and sends the current approved document 
   await vi.waitFor(() =>
     expect(messaging.workerCommand).toHaveBeenCalledWith({
       type: 'analysis-notice',
-      message: 'Select text on the main approved page.',
+      message: 'Unsupported selection. Select text outside editable fields.',
     }),
   );
   expect(executeScript).not.toHaveBeenCalled();
-  click({ menuItemId: menu.id }, { id: meeting.tabId, url: meeting.url });
+  click({ menuItemId: menu.id, pageUrl: meeting.url }, { id: meeting.tabId, url: meeting.url });
   await vi.waitFor(() =>
     expect(messaging.workerCommand).toHaveBeenCalledWith({
       type: 'analysis-selection',
@@ -379,6 +386,33 @@ it('restricts selection menu visibility and sends the current approved document 
       session: 'session',
     }),
   );
+});
+
+it.each([
+  [
+    'chrome://settings',
+    meeting.url,
+    'Unsupported webpage. Switch to an eligible, approved webpage.',
+  ],
+  [
+    'https://meet.google.com/other-page',
+    meeting.url,
+    'The approved tab changed. Return to the approved source or authorize another.',
+  ],
+])('shows specific context-menu feedback for %s without collecting input', async (url, pageUrl, message) => {
+  const { onMenuClick, executeScript } = await setup();
+  const click = onMenuClick.mock.calls[0]?.[0];
+  click(
+    { menuItemId: 'shadow-mind-analyze-selection', pageUrl },
+    { id: meeting.tabId, url },
+  );
+  await vi.waitFor(() =>
+    expect(chrome.action.setTitle).toHaveBeenLastCalledWith({
+      title: 'Shadow Mind · ' + message,
+    }),
+  );
+  expect(messaging.workerCommand).toHaveBeenCalledWith({ type: 'analysis-notice', message });
+  expect(executeScript).not.toHaveBeenCalled();
 });
 
 it('captures a visible screenshot without a running video stream and drops it on navigation', async () => {
@@ -463,10 +497,26 @@ it('discards a managed media grant if the approved document changes during autho
   );
 });
 
+it('reports when the browser cannot open the popup for Focus Ask AI', async () => {
+  const { onCommand } = await setup();
+  messaging.workerCommand.mockResolvedValue({
+    ok: true,
+    status: { ...initialStatus(true), phase: 'ready', session: 'session' },
+  });
+  vi.mocked(chrome.action.openPopup).mockRejectedValueOnce(new Error('Popup unavailable'));
+  onCommand.mock.calls[0]?.[0]('focus-ask');
+  await vi.waitFor(() =>
+    expect(messaging.workerCommand).toHaveBeenCalledWith({
+      type: 'analysis-notice',
+      message: 'Open the toolbar popup to focus Ask AI.',
+    }),
+  );
+});
+
 it.each([
-  ['generate-answer', { type: 'ask-shortcut', operation: 'generate' }],
-  ['regenerate-answer', { type: 'ask-shortcut', operation: 'regenerate' }],
-  ['stop-generation', { type: 'ask-shortcut', operation: 'stop' }],
+  ['generate-answer', { type: 'ask-shortcut', operation: 'generate', session: 'session' }],
+  ['regenerate-answer', { type: 'ask-shortcut', operation: 'regenerate', session: 'session' }],
+  ['stop-generation', { type: 'ask-shortcut', operation: 'stop', session: 'session' }],
   ['focus-ask', { type: 'ask-focus' }],
 ] as const)(
   'dispatches the Phase 4 command %s through the current session',

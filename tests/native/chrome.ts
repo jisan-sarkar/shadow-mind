@@ -3,6 +3,7 @@ import {
   aiSettingsPaths,
   answerPreferencesKey,
   LIMITS,
+  API_PATHS,
   PROTOCOL_VERSION,
 } from '../../packages/shared/dist/index.js';
 import { RuntimeClient } from '../../apps/server/tests/runtime-client.ts';
@@ -50,7 +51,11 @@ async function attachPopup(browser: CDPSession, targetId: string) {
       const message = JSON.parse(event.message);
       if (message.id !== id) return;
       if (message.error || message.result?.exceptionDetails)
-        response.reject(new Error(`Popup command failed: ${method}`));
+        response.reject(
+          new Error(
+            `Popup command failed: ${method}: ${message.error?.message ?? message.result?.exceptionDetails?.exception?.description ?? message.result?.exceptionDetails?.text ?? 'Unknown error'}`,
+          ),
+        );
       else response.resolve(message.result as T);
     };
     browser.on('Target.receivedMessageFromTarget', receive);
@@ -226,6 +231,8 @@ try {
   let createGate: PromiseWithResolvers<void> | undefined;
   let answerGate: PromiseWithResolvers<void> | undefined;
   let setupFixture = false;
+  let unavailableFixture = false;
+  let readinessGate: PromiseWithResolvers<void> | undefined;
 
   app = buildApp(
     loadConfig({
@@ -310,9 +317,10 @@ try {
     new RequestLimiter(20, 30),
   );
   app.addHook('onRequest', async (request, reply) => {
-    if (setupFixture && request.url === aiSettingsPaths.capabilities) {
+    if (request.url === aiSettingsPaths.capabilities && readinessGate) await readinessGate.promise;
+    if ((setupFixture || unavailableFixture) && request.url === aiSettingsPaths.capabilities) {
       await reply.send({
-        configuration: 'missing',
+        configuration: setupFixture ? 'missing' : 'unavailable',
         settingsEnabled: true,
         language: false,
         captions: false,
@@ -434,16 +442,28 @@ try {
       });
   }
   async function click(label: string) {
+    // The approved connected toolbar groups navigation in two disclosure menus.
+    // Exercise the visible trigger before invoking a relocated action.
+    const connected = await popup<boolean>("Boolean(document.querySelector('.b04-popup'))");
+    if (connected) {
+      if (label === 'Session actions') label = 'Session options';
+      if (label === 'Keyboard shortcuts') {
+        await click('More actions');
+        label = 'Quick commands';
+      }
+      if (label === 'In-Tab Overlay' || label === 'Hide overlay' || label === 'Web Companion')
+        await click('Answer view');
+    }
     const code = JSON.stringify(label);
     await expect
       .poll(() =>
         popup<boolean>(
-          `[...document.querySelectorAll('button')].some(button => (button.textContent.trim() === ${code} || button.getAttribute('aria-label') === ${code}) && !button.disabled)`,
+          `[...document.querySelectorAll('button')].some(button => (button.textContent.trim() === ${code} || button.getAttribute('aria-label') === ${code}) && !button.disabled && button.getClientRects().length > 0)`,
         ),
       )
       .toBe(true);
     await popup(
-      `[...document.querySelectorAll('button')].find(button => (button.textContent.trim() === ${code} || button.getAttribute('aria-label') === ${code})).click()`,
+      `[...document.querySelectorAll('button')].find(button => (button.textContent.trim() === ${code} || button.getAttribute('aria-label') === ${code}) && !button.disabled && button.getClientRects().length > 0).click()`,
     );
   }
   async function indicators() {
@@ -462,6 +482,19 @@ try {
       const badge = await api.action.getBadgeText({});
       const tabs = await api.tabCapture.getCapturedTabs();
       return { badge, active: tabs.filter((tab) => tab.status === 'active').length };
+    });
+  }
+  async function browserTitle() {
+    const worker =
+      context.serviceWorkers()[0] ??
+      (await context.waitForEvent('serviceworker', { timeout: 5000 }));
+    return worker.evaluate(async () => {
+      const api = (
+        globalThis as unknown as {
+          chrome: { action: { getTitle: (details: object) => Promise<string> } };
+        }
+      ).chrome;
+      return api.action.getTitle({});
     });
   }
   const capturing = { badge: 'ON', active: 1 };
@@ -483,8 +516,22 @@ try {
     await expect.poll(popupText).toContain('Everyone has consented');
     await expectPopupFits();
     if (action === 'Resume session') await toolbarShot('consent-resume');
-    await popup("document.querySelector('input[type=checkbox]').click()");
-    await click('Start capture');
+    const consentCheckbox = 'section[aria-label="Capture authorization"] input[type="checkbox"]';
+    const consentState = () =>
+      popup<boolean | null>(
+        `document.querySelector(${JSON.stringify(consentCheckbox)})?.checked ?? null`,
+      );
+    await expect.poll(consentState).toBe(false);
+    await popup(`document.querySelector(${JSON.stringify(consentCheckbox)}).click()`);
+    await expect.poll(consentState).toBe(true);
+    const confirmation = await popup<string>(
+      `document.querySelector('section[aria-label="Capture authorization"] button.primary').textContent.trim()`,
+    );
+    assert.match(
+      confirmation,
+      /^(Enable audio|Enable captions|Enable video|Allow selected text|Allow frame analysis|Resume capture)$/,
+    );
+    await click(confirmation);
   }
   async function pairManual(code: string) {
     const paired = await fetch(`${base}/api/sessions/pair`, {
@@ -537,27 +584,68 @@ try {
       .toBeLessThanOrEqual(1);
   }
 
-  await expect.poll(popupText).toContain('Ready to assist');
-  await expect.poll(popupText).toContain('Server reachable');
-  await expect.poll(popupText).toContain('No active session');
+  await expect.poll(popupText).toContain('Start a session');
+  await expect.poll(popupText).toContain('Ready');
+  await expect.poll(popupText).toContain('General assistance');
   await expect
     .poll(() =>
       popup(
-        "Array.from(document.querySelectorAll('button')).some((button) => button.textContent?.trim() === 'Create Session' && button instanceof HTMLButtonElement && !button.disabled)",
+        "Array.from(document.querySelectorAll('button')).some((button) => button.textContent?.trim() === 'Create session' && button instanceof HTMLButtonElement && !button.disabled)",
       ),
     )
     .toBe(true);
   await expect
-    .poll(() => popup("document.querySelector('.lifecycle-symbol')?.getAttribute('aria-hidden')"))
+    .poll(() => popup("document.querySelector('.pre-status i')?.getAttribute('aria-hidden')"))
     .toBe('true');
   await expectPopupFits();
   await toolbarShot('disconnected');
   if (shots) {
+    const readiness = await context.newPage();
+    readinessGate = Promise.withResolvers<void>();
+    try {
+      await readiness.setViewportSize({ width: 420, height: 598 });
+      await readiness.goto(`chrome-extension://${extensionId}/popup.html`);
+      await expect(readiness.getByRole('heading', { name: 'Checking connection…' })).toBeVisible();
+      await expect(readiness.getByRole('button', { name: 'Create session' })).toHaveCount(0);
+      await pageShot(readiness, 'popup-tab-readiness-checking');
+      readinessGate.resolve();
+      readinessGate = undefined;
+      await expect(readiness.getByRole('heading', { name: 'Start a session' })).toBeVisible();
+      const profile = readiness.getByRole('button', { name: 'Context profile General assistance' });
+      await profile.click();
+      await expect(readiness.getByRole('option', { name: 'General assistance' })).toBeFocused();
+      await pageShot(readiness, 'popup-tab-profile-list');
+      await readiness.keyboard.press('Escape');
+      await expect(profile).toBeFocused();
+      await expect(readiness.getByRole('listbox')).toHaveCount(0);
+      await readiness.getByRole('button', { name: 'Ready. View readiness details' }).click();
+      await expect(readiness.getByText('Server connection', { exact: true })).toBeVisible();
+      await readiness.keyboard.press('Escape');
+      for (const width of [420, 320]) {
+        await readiness.setViewportSize({ width, height: 598 });
+        await expectNoHorizontalOverflow(readiness);
+        await pageShot(readiness, `popup-tab-ready-${width}`);
+      }
+      unavailableFixture = true;
+      await readiness.reload();
+      await expect(readiness.getByRole('heading', { name: 'AI unavailable' })).toBeVisible();
+      await expect(readiness.getByRole('button', { name: 'Create session' })).toHaveCount(0);
+      await pageShot(readiness, 'popup-tab-ai-unavailable');
+    } finally {
+      readinessGate?.resolve();
+      readinessGate = undefined;
+      unavailableFixture = false;
+      await readiness.close();
+    }
     setupFixture = true;
     const setup = await context.newPage();
     try {
       await setup.goto(`chrome-extension://${extensionId}/popup.html`);
-      await expect(setup.getByRole('heading', { name: 'Setup required' })).toBeVisible();
+      await expect(
+        setup.getByRole('heading', { name: 'Configure your AI provider' }),
+      ).toBeVisible();
+      await expect(setup.getByRole('button', { name: 'Configure AI' })).toBeEnabled();
+      await expect(setup.getByRole('button', { name: 'Create session' })).toHaveCount(0);
       await pageShot(setup, 'popup-tab-setup-required');
     } finally {
       await setup.close();
@@ -566,11 +654,11 @@ try {
     popup = await openPopup();
     createGate = Promise.withResolvers<void>();
     try {
-      await click('Create Session');
-      await expect.poll(popupText).toContain('Connecting…');
+      await click('Create session');
+      await expect.poll(popupText).toContain('Creating session…');
       await toolbarShot('connecting');
       await click('Cancel');
-      await expect.poll(popupText).toContain('Ready to assist');
+      await expect.poll(popupText).toContain('Start a session');
       assert.equal(sessions.size, 0);
       console.log('Acceptance native popup cancelled a delayed Create with no session left.');
     } finally {
@@ -581,7 +669,7 @@ try {
   let settingsTab = context.waitForEvent('page');
   await click('Settings');
   const settings = await settingsTab;
-  await settings.waitForURL(`chrome-extension://${extensionId}/options.html`);
+  await settings.waitForURL(`chrome-extension://${extensionId}/options.html#ai`);
   await expect(settings.getByRole('heading', { name: 'AI Configuration' })).toBeVisible();
   const settingsNav = settings.getByRole('navigation', { name: 'Settings categories' });
   if (shots) {
@@ -622,7 +710,27 @@ try {
   const screenshotShortcut = shortcutSettings.locator('dl > div').filter({
     has: settings.getByText('Analyze Screenshot', { exact: true }),
   });
-  await expect(screenshotShortcut.locator('kbd')).toHaveText(command.shortcut || 'Unassigned');
+  const actualCommands = await settings.evaluate(() => chrome.commands.getAll());
+  const assignments = new Map(actualCommands.map(({ name, shortcut }) => [name, shortcut ?? '']));
+  const commandRows = shortcutSettings.locator('[data-command-id]');
+  await expect(commandRows).toHaveCount(13);
+  for (const id of await commandRows.evaluateAll((rows) =>
+    rows.map((row) => row.getAttribute('data-command-id')!),
+  )) {
+    const row = shortcutSettings.locator('[data-command-id="' + id + '"]');
+    const binding = row.locator('.b10-keys');
+    const value = assignments.get(id);
+    await expect(binding).toHaveAttribute(
+      'data-state',
+      value === undefined ? 'unavailable' : value ? 'assigned' : 'unassigned',
+    );
+    if (value) await expect(binding.locator('kbd')).toHaveText(value.split(/\s*\+\s*/));
+    else await expect(binding).toHaveText(value === undefined ? '—' : 'Unassigned');
+  }
+  await expect(screenshotShortcut.locator('.b10-keys')).toHaveAttribute(
+    'aria-label',
+    command.shortcut ? 'Shortcut: ' + command.shortcut : 'Unassigned',
+  );
   await expect(shortcutSettings.getByText('Unassigned').first()).toBeVisible();
   await expect(
     shortcutSettings.getByRole('heading', { name: 'Essential shortcuts' }),
@@ -655,10 +763,58 @@ try {
   }
   await settings.setViewportSize(shortcutViewport);
   const shortcutPageOpening = context.waitForEvent('page');
-  await shortcutSettings.getByRole('button', { name: 'Manage Shortcuts' }).click();
+  await shortcutSettings.getByRole('button', { name: 'Manage shortcuts' }).click();
+  const shortcutDialog = shortcutSettings.getByRole('dialog', { name: 'Manage browser shortcuts' });
+  await expect(shortcutDialog.getByLabel('Browser settings address')).toHaveValue(
+    'chrome://extensions/shortcuts',
+  );
+  await shortcutDialog.getByRole('button', { name: 'Open browser settings' }).click();
   const shortcutPage = await shortcutPageOpening;
   await shortcutPage.waitForURL('chrome://extensions/shortcuts');
   await shortcutPage.close();
+  await expect(shortcutSettings.locator('.b10-assignment small[role="status"]')).toContainText(
+    'commands assigned',
+  );
+  await shortcutSettings.getByText('Having trouble with shortcuts?', { exact: true }).click();
+  await expect(
+    shortcutSettings.getByText('Check that the command is assigned', { exact: false }),
+  ).toBeVisible();
+  await expect(
+    shortcutSettings.getByText(
+      'Shortcuts follow the same session permissions and capture authorization requirements as on-screen controls.',
+    ),
+  ).toBeVisible();
+  await shortcutSettings.getByText('Having trouble with shortcuts?', { exact: true }).click();
+  // Exercise the actual UI's failed-read/retry branch without altering any real command assignment.
+  await settings.evaluate(() => {
+    const original = chrome.commands.getAll;
+    chrome.commands.getAll = (() =>
+      Promise.reject(new Error('Synthetic read failure'))) as typeof original;
+    window.dispatchEvent(new Event('focus'));
+    Object.defineProperty(window, '__restoreCommandRead', {
+      configurable: true,
+      value: () => {
+        chrome.commands.getAll = original;
+      },
+    });
+  });
+  try {
+    await expect(
+      shortcutSettings.getByText('Browser assignments are unavailable.', { exact: true }),
+    ).toBeVisible();
+    await expect(shortcutSettings.locator('.b10-keys[data-state="unavailable"]')).toHaveCount(13);
+  } finally {
+    await settings.evaluate(() => {
+      const fixture = window as Window & { __restoreCommandRead?: () => void };
+      fixture.__restoreCommandRead?.();
+      delete fixture.__restoreCommandRead;
+    });
+  }
+  await shortcutSettings.getByRole('button', { name: 'Retry', exact: true }).click();
+  await expect(shortcutSettings.locator('.b10-assignment small[role="status"]')).toContainText(
+    'commands assigned',
+  );
+  await expect(shortcutSettings.getByRole('button', { name: 'Manage shortcuts' })).toBeFocused();
   if (shots) await shortcutSettings.screenshot({ path: resolve(shots, 'phase3-shortcuts.png') });
 
   await settingsNav.getByRole('link', { name: 'AI configuration' }).click();
@@ -676,6 +832,9 @@ try {
   const groqCard = providerGroup.getByRole('button', { name: /GroqCloud/ });
   await expect(groqCard).toHaveAttribute('aria-pressed', 'true');
   await expect(providerGroup).toBeFocused();
+  await expect(
+    settings.getByText('Based on saved provider configuration.', { exact: true }),
+  ).toBeVisible();
   await pageShot(settings, 'settings-ai-configuration-unlocked');
   const openAiCard = providerGroup.getByRole('button', { name: /OpenAI/ });
   await openAiCard.click();
@@ -720,9 +879,32 @@ try {
   await settings.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
   await settingsNav.getByRole('link', { name: 'Appearance' }).click();
   await expect(settings.locator('html')).toHaveCSS('color-scheme', 'dark');
-  await expect(settings.getByRole('button', { name: 'Reset appearance' })).toHaveCSS(
+  await expect(settings.getByRole('button', { name: 'Restore appearance defaults' })).toHaveCSS(
     'transition-duration',
     '0s',
+  );
+  // V6.17 shared foundation; check real extension controls, not a standalone mock.
+  const restoreAppearance = settings.getByRole('button', { name: 'Restore appearance defaults' });
+  await expect(restoreAppearance).toBeEnabled();
+  await restoreAppearance.click();
+  const appearanceConfirmation = settings.getByRole('dialog', {
+    name: 'Restore appearance defaults',
+  });
+  const resetAppearance = appearanceConfirmation.getByRole('button', {
+    name: 'Cancel',
+    exact: true,
+  });
+  await expect(resetAppearance).toBeEnabled();
+  await expect(settings.locator('body')).toHaveCSS('font-size', '14px');
+  await expect(resetAppearance).toHaveCSS('font-weight', '550');
+  await expect(resetAppearance).toHaveCSS('min-height', '38px');
+  await expect(resetAppearance).toHaveCSS('border-radius', '8px');
+  await expect(resetAppearance).toHaveCSS('background-color', 'rgb(29, 34, 46)');
+  await expect(resetAppearance).toHaveCSS('border-top-color', 'rgb(104, 116, 138)');
+  await resetAppearance.click();
+  await expect(settings.getByRole('button', { name: 'large overlay size', exact: true })).toHaveCSS(
+    'background-color',
+    'rgb(20, 24, 33)',
   );
   await settings.evaluate(async () => {
     await chrome.storage.local.set({
@@ -738,46 +920,124 @@ try {
         return Promise.reject(new Error('Synthetic storage write failure'));
       }) as typeof save;
     });
-    await settings.getByLabel('Answer font size').selectOption('large');
+    await settings.getByRole('button', { name: 'large answer font size', exact: true }).click();
     await expect(settings.getByRole('alert')).toContainText('Could not save');
-    await expect(settings.getByLabel('Answer font size')).toHaveValue('medium');
+    await expect(
+      settings.getByRole('button', { name: 'medium answer font size', exact: true }),
+    ).toHaveAttribute('aria-pressed', 'true');
     await pageShot(settings, 'settings-appearance-failed-save');
   }
-  await settings.getByLabel('Answer font size').selectOption('large');
+  await settings.getByRole('button', { name: 'large answer font size', exact: true }).click();
   await expect(settings.getByText('Appearance saved.')).toBeVisible();
-  await settings.getByLabel('Default overlay size').selectOption('large');
-  await expect(settings.getByLabel('Default overlay size')).toHaveValue('large');
+  await settings.getByRole('button', { name: 'large overlay size', exact: true }).click();
+  await expect(
+    settings.getByRole('button', { name: 'large overlay size', exact: true }),
+  ).toHaveAttribute('aria-pressed', 'true');
   await expect(settings.getByText('Appearance saved.')).toBeVisible();
-  await settings.getByRole('button', { name: 'Reset appearance' }).click();
-  await expect(settings.getByLabel('Default overlay size')).toHaveValue('medium');
-  await expect(settings.getByLabel('Answer font size')).toHaveValue('medium');
+  const beforeAppearanceReset = await settings.evaluate(async () => ({
+    voice: localStorage.getItem('shadow-mind.voice-playback'),
+    appearance: (await chrome.storage.local.get('appearance')).appearance,
+  }));
+  await restoreAppearance.click();
+  await appearanceConfirmation.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(
+    settings.getByRole('button', { name: 'large overlay size', exact: true }),
+  ).toHaveAttribute('aria-pressed', 'true');
+  await restoreAppearance.click();
+  await appearanceConfirmation
+    .getByRole('button', { name: 'Restore defaults', exact: true })
+    .click();
+  await expect(
+    settings.getByRole('button', { name: 'medium overlay size', exact: true }),
+  ).toHaveAttribute('aria-pressed', 'true');
+  await expect(
+    settings.getByRole('button', { name: 'medium answer font size', exact: true }),
+  ).toHaveAttribute('aria-pressed', 'true');
   await expect(settings.getByText('Appearance saved.')).toBeVisible();
-  await settings.getByLabel('Answer font size').selectOption('large');
+  const afterAppearanceReset = await settings.evaluate(async () => ({
+    voice: localStorage.getItem('shadow-mind.voice-playback'),
+    appearance: (await chrome.storage.local.get('appearance')).appearance,
+  }));
+  expect(afterAppearanceReset.voice === beforeAppearanceReset.voice).toBe(true);
+  expect(typeof afterAppearanceReset.appearance.overlayReset).toBe('string');
+  expect(afterAppearanceReset.appearance.overlayReset).not.toBe(
+    beforeAppearanceReset.appearance.overlayReset,
+  );
+  await settings.getByRole('button', { name: 'large answer font size', exact: true }).click();
   await expect(settings.getByText('Appearance saved.')).toBeVisible();
   await expect(settings.locator('html')).toHaveAttribute('data-theme', 'dark');
   await settingsNav.getByRole('link', { name: 'Capture' }).click();
   await expect(settings.getByRole('heading', { name: 'Appearance' })).toHaveCount(0);
-  await settings.getByRole('combobox', { name: 'Screenshot quality' }).selectOption('detailed');
-  await expect(settings.getByText('Screenshot quality saved.')).toBeVisible();
-  await settings.getByText('Advanced capture', { exact: true }).click();
-  await settings.getByLabel('Video context sampling').selectOption('3000');
+  const screenshotQuality = settings.getByRole('group', { name: 'Screenshot quality' });
+  const highQuality = screenshotQuality.getByRole('radio', { name: /^High quality/ });
+  await highQuality.check();
+  const captureFeedback = settings.locator('.b08-save');
+  await expect(captureFeedback).toHaveAttribute('data-state', 'saved');
+  await expect(captureFeedback).toContainText('Preferences saved.');
+  await expect(settings.getByText('Capture is always opt-in', { exact: true })).toBeVisible();
+  await expect.poll(indicators).toEqual(stopped);
+  await settings.getByLabel('Sampling interval').selectOption('3000');
   await expect(settings.getByText('Preferences saved.')).toBeVisible();
   await settings.reload();
   await expect(settingsNav.getByRole('link', { name: 'Capture' })).toHaveAttribute(
     'aria-current',
     'page',
   );
-  await expect(settings.getByRole('combobox', { name: 'Screenshot quality' })).toHaveValue(
-    'detailed',
-  );
-  await settings.getByText('Advanced capture', { exact: true }).click();
-  await expect(settings.getByLabel('Video context sampling')).toHaveValue('3000');
+  await expect(highQuality).toBeChecked();
+  await expect(settings.getByLabel('Sampling interval')).toHaveValue('3000');
+  await expect(
+    settings.getByText('A middle ground between update frequency and data usage.'),
+  ).toBeVisible();
+  await settings.getByLabel('Sampling interval').selectOption('5000');
+  await expect(captureFeedback).toHaveAttribute('data-state', 'saved');
+  await expect(
+    settings.getByText('Fewer visual samples, suitable for relatively static content.'),
+  ).toBeVisible();
+  await settingsNav.getByRole('link', { name: 'Appearance' }).click();
+  await settingsNav.getByRole('link', { name: 'Capture' }).click();
+  await expect(settings.getByLabel('Sampling interval')).toHaveValue('5000');
+  await expect(highQuality).toBeChecked();
+  await expect.poll(indicators).toEqual(stopped);
   // Reset the cadence so this editor check leaves the timing of the capture scenarios predictable.
-  await settings.getByLabel('Video context sampling').selectOption('1800');
+  await settings.getByLabel('Sampling interval').selectOption('1800');
   await expect(settings.getByText('Preferences saved.')).toBeVisible();
   if (shots) {
     await settings.setViewportSize(desktopViewport);
     await settings.screenshot({ path: resolve(shots, 'settings-capture.png') });
+  }
+  // A corrupted stored value must not be presented as a saved default.
+  const qualityStorageKey = 'shadow-mind.screenshot-quality';
+  const captureStored = await settings.evaluate(
+    ([qualityKey, answerKey]) => chrome.storage.local.get([qualityKey, answerKey]),
+    [qualityStorageKey, answerPreferencesKey] as const,
+  );
+  try {
+    await settings.evaluate(
+      ([qualityKey, answerKey]) =>
+        chrome.storage.local.set({
+          [qualityKey]: 'invalid-fixture-quality',
+          [answerKey]: 'invalid-fixture-preferences',
+        }),
+      [qualityStorageKey, answerPreferencesKey] as const,
+    );
+    await settings.reload();
+    await expect(captureFeedback).toHaveAttribute('data-state', 'error');
+    await expect(captureFeedback).toContainText('Could not load screenshot quality.');
+    await expect(captureFeedback).toContainText('Could not load preferences.');
+    await expect(screenshotQuality.locator('input:checked')).toHaveCount(0);
+    await expect(highQuality).toBeDisabled();
+    await expect(settings.getByLabel('Sampling interval')).toBeDisabled();
+    await settings.getByRole('button', { name: 'Retry quality' }).click();
+    await expect(captureFeedback).toContainText('Could not load screenshot quality.');
+    await settings.evaluate((stored) => chrome.storage.local.set(stored), captureStored);
+    // A corrected external storage value is now observed without a stale default.
+    await expect(highQuality).toBeChecked();
+    await settings.getByRole('button', { name: 'Retry preferences' }).click();
+    await expect(settings.getByLabel('Sampling interval')).toHaveValue('1800');
+    await expect(captureFeedback).toHaveAttribute('data-state', 'idle');
+    await expect.poll(indicators).toEqual(stopped);
+  } finally {
+    await settings.evaluate((stored) => chrome.storage.local.set(stored), captureStored);
   }
   await settingsNav.getByRole('link', { name: 'Appearance' }).click();
   await expect(settings.locator('html')).toHaveAttribute('data-theme', 'dark');
@@ -787,7 +1047,7 @@ try {
   await settingsNav.getByRole('link', { name: 'AI behavior', exact: true }).click();
   await expect(settingsNav.getByRole('link')).toHaveCount(7);
   await expect(
-    settings.locator('.behavior-voice-card').getByText('Voice playback', { exact: true }),
+    settings.getByRole('link', { name: 'Open voice preferences', exact: true }),
   ).toBeVisible();
   await expect(settings.getByLabel('Transcription language')).toBeVisible();
   await expect(settings.getByLabel('Response tone')).toBeVisible();
@@ -798,11 +1058,15 @@ try {
     );
     const saved = () => settings.getByText('Preferences saved.', { exact: true }).waitFor();
     await settings.getByText('Advanced settings', { exact: true }).click();
+    await settings
+      .getByRole('radiogroup', { name: 'Answer mode' })
+      .getByRole('radio', { name: 'On-demand' })
+      .check();
+    await saved();
     for (const [field, choice] of [
-      ['Answer mode', 'on-demand'],
       ['Response tone', 'technical'],
       ['Transcription language', 'es'],
-      ['Question sensitivity', 'responsive'],
+      ['Detection sensitivity', 'responsive'],
       ['Question detection language', 'fr'],
     ]) {
       await settings.getByLabel(field).selectOption(choice);
@@ -810,7 +1074,7 @@ try {
     }
     for (const [field, value] of [
       ['Answer language', 'Arabic'],
-      ['Programming language', 'TypeScript'],
+      ['Preferred programming language', 'TypeScript'],
     ]) {
       const input = settings.getByLabel(field, { exact: true });
       await input.fill(value);
@@ -820,16 +1084,16 @@ try {
     for (const [field, checked] of [
       ['Use current session context', false],
       ['Prevent duplicate automatic answers', false],
-      ['Adapt the answer structure to the question', false],
-      ['Include my recorded voice questions in this session', true],
-      ['Exclude my recorded voice questions from automatic context', false],
+      ['Adaptive answer formatting', false],
+      ['Include my recorded questions', true],
+      ['Exclude from automatic context', false],
     ] as const) {
-      await settings.getByRole('checkbox', { name: field, exact: true }).setChecked(checked);
+      await settings.getByRole('switch', { name: field, exact: true }).setChecked(checked);
       await saved();
     }
     await settings.reload();
     await settings.getByText('Advanced settings', { exact: true }).click();
-    await expect(settings.getByLabel('Programming language')).toHaveValue('TypeScript');
+    await expect(settings.getByLabel('Preferred programming language')).toHaveValue('TypeScript');
     await expect(settings.getByLabel('Answer language')).toHaveValue('Arabic');
     await expect(settings.getByLabel('Response tone')).toHaveValue('technical');
     const stored = await settings.evaluate(
@@ -853,21 +1117,73 @@ try {
       },
     });
     await pageShot(settings, 'settings-ai-behavior-advanced-saved');
+    await settingsNav.getByRole('link', { name: 'Capture', exact: true }).click();
+    await settings.getByLabel('Sampling interval').selectOption('5000');
+    await expect(settings.locator('.b08-save')).toHaveAttribute('data-state', 'saved');
+    const storedBeforeReset = await settings.evaluate(() => chrome.storage.local.get(null));
+    await settingsNav.getByRole('link', { name: 'AI behavior', exact: true }).click();
+    await settings.getByRole('button', { name: 'Restore defaults', exact: true }).click();
+    const reset = settings.getByRole('group', { name: 'Restore AI Behavior defaults' });
+    await reset.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(settings.getByLabel('Response tone')).toHaveValue('technical');
+    await settings.getByRole('button', { name: 'Restore defaults', exact: true }).click();
+    await reset.getByRole('button', { name: 'Restore defaults', exact: true }).click();
+    await saved();
+    const storedAfterReset = await settings.evaluate(() => chrome.storage.local.get(null));
+    expect(storedAfterReset[answerPreferencesKey]).toMatchObject({
+      mode: 'automatic',
+      length: 'balanced',
+      tone: 'professional',
+      language: '',
+      programmingLanguage: '',
+      intelligence: {
+        visualSampleMs: 5000,
+        sensitivity: 'balanced',
+        suppressDuplicates: true,
+        transcriptionLanguage: '',
+        detectionLanguage: '',
+        useContext: true,
+        formatAnswers: true,
+        includeVoiceContext: false,
+        ignoreOwnSpeech: true,
+      },
+    });
+    // Compare only other existing preference/credential keys, without printing values.
+    for (const key of Object.keys(storedBeforeReset)) {
+      if (
+        key === answerPreferencesKey ||
+        !/appearance|voice|quality|credential|provider|context/i.test(key)
+      )
+        continue;
+      expect(JSON.stringify(storedAfterReset[key]) === JSON.stringify(storedBeforeReset[key])).toBe(
+        true,
+      );
+    }
+    await settings.getByText('Advanced settings', { exact: true }).click();
+    await expect(
+      settings.getByRole('switch', { name: 'Exclude from automatic context' }),
+    ).toBeDisabled();
     await settings.evaluate((value) => chrome.storage.local.set(value), original);
     await settings.reload();
     console.log('Acceptance settings persisted advanced AI behavior changes across reload.');
   }
-  await settings.locator('.behavior-voice-card > summary').click();
-  await settings.getByLabel('Playback speed').selectOption('1.25');
+  await settings.getByRole('link', { name: 'Open voice preferences', exact: true }).click();
+  const speedGroup = settings.getByRole('group', { name: 'Playback speed' });
+  await speedGroup.getByRole('button', { name: '1.25×', exact: true }).click();
   await expect(settings.getByText('Voice preference saved.')).toBeVisible();
+  await settingsNav.getByRole('link', { name: 'AI behavior', exact: true }).click();
   await settings.getByLabel('Response length').selectOption('detailed');
   await expect(settings.getByText('Preferences saved.')).toBeVisible();
   await settings.reload();
   await expect(settings.getByLabel('Response length')).toHaveValue('detailed');
-  await settings.locator('.behavior-voice-card > summary').click();
-  await expect(settings.getByLabel('Playback speed')).toHaveValue('1.25');
-  await settings.getByLabel('Playback speed').selectOption('1');
-  await settings.locator('.behavior-voice-card > summary').click();
+  await settings.getByRole('link', { name: 'Open voice preferences', exact: true }).click();
+  await expect(speedGroup.getByRole('button', { name: '1.25×', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await speedGroup.getByRole('button', { name: '1×', exact: true }).click();
+  await expect(settings.getByText('Voice preference saved.')).toBeVisible();
+  await settingsNav.getByRole('link', { name: 'AI behavior', exact: true }).click();
   await settings.getByLabel('Response length').selectOption('balanced');
   await expect(settings.getByText('Preferences saved.')).toBeVisible();
   for (const width of [320, 390, 768, 1440]) {
@@ -875,7 +1191,7 @@ try {
     await expectNoHorizontalOverflow(settings);
   }
   if (shots) await settings.screenshot({ path: resolve(shots, 'settings-ai-behavior.png') });
-  await settings.setViewportSize(390, 740);
+  await settings.setViewportSize({ width: 390, height: 740 });
   const mobileSettingsNav = settings.locator('.options-nav-mobile');
   await expect(mobileSettingsNav).toBeVisible();
   await mobileSettingsNav.locator('summary').click();
@@ -930,7 +1246,12 @@ try {
   await settingsNav.getByRole('link', { name: 'Server and about' }).click();
   await settings.getByRole('button', { name: 'Test server connection' }).click();
   await expect(settings.getByText('Backend reachable.', { exact: true })).toBeVisible();
-  await settings.getByText('Troubleshooting and about', { exact: true }).click();
+  await expect(settings.getByLabel('Backend address', { exact: true })).toHaveAttribute(
+    'readonly',
+    '',
+  );
+  await expect(settings.getByRole('button', { name: 'Copy backend address' })).toBeEnabled();
+  await settings.getByText('Diagnostics', { exact: true }).click();
   const diagnosticDownload = settings.waitForEvent('download');
   await settings.getByRole('button', { name: 'Download diagnostics' }).click();
   const diagnostic = await diagnosticDownload;
@@ -939,6 +1260,8 @@ try {
   const report = JSON.parse(await readFile(diagnosticPath, 'utf8'));
   assert.equal(report.connection, 'reachable');
   assert.equal(report.protocol, PROTOCOL_VERSION);
+  assert.equal(report.application, 'Shadow Mind');
+  assert(Number.isFinite(Date.parse(report.checkedAt)));
   assert.deepEqual(Object.keys(report).sort(), [
     'application',
     'checkedAt',
@@ -950,21 +1273,47 @@ try {
     await settings.setViewportSize({ width, height: 740 });
     await expectNoHorizontalOverflow(settings);
   }
+  await settings.getByRole('button', { name: 'About & Help', exact: true }).click();
+  const aboutDialog = settings.getByRole('dialog', { name: 'About & Help' });
+  await expect(aboutDialog).toBeVisible();
+  await expect(aboutDialog.getByRole('link', { name: 'Report an issue' })).toHaveAttribute(
+    'href',
+    'https://github.com/jisan-sarkar/shadow-mind/issues',
+  );
+  await aboutDialog.getByRole('button', { name: 'Close About & Help' }).click();
+  await expect(aboutDialog).not.toBeVisible();
+  // Intercept only the exact health endpoint. No provider or session request is mocked.
+  const healthUrl = await settings.getByLabel('Backend address', { exact: true }).inputValue();
+  const healthPattern = new URL(API_PATHS.health, healthUrl).href;
+  await settings.route(healthPattern, (route) =>
+    route.fulfill({ status: 503, contentType: 'application/json', body: '{"status":"error"}' }),
+  );
+  try {
+    await settings.getByRole('button', { name: 'Test again', exact: true }).click();
+    await expect(settings.getByText('Backend unavailable.', { exact: true })).toBeVisible();
+    await expect(settings.getByText('Check the following', { exact: true })).toBeVisible();
+  } finally {
+    await settings.unroute(healthPattern);
+  }
+  await settings.getByRole('button', { name: 'Test again', exact: true }).click();
+  await expect(settings.getByText('Backend reachable.', { exact: true })).toBeVisible();
   if (shots) await settings.screenshot({ path: resolve(shots, 'settings-server.png') });
   await settings.close();
   popup = await openPopup();
   await expect.poll(() => popup('document.documentElement.dataset.theme')).toBe('dark');
   await expect
-    .poll(() =>
-      popup(
-        'document.querySelector(\'select[aria-label="Context profile"]\')?.selectedOptions[0]?.textContent',
-      ),
-    )
+    .poll(() => popup("document.querySelector('#pre-profile-value')?.textContent"))
+    .toBe('Orchid practice');
+  await popup("document.querySelector('.pre-select').click()");
+  await expect.poll(popupText).toContain('Your profiles');
+  await popup("document.querySelector('[role=option][aria-selected=true]').click()");
+  await expect
+    .poll(() => popup("document.querySelector('#pre-profile-value')?.textContent"))
     .toBe('Orchid practice');
   console.log(
     'Native Settings opens from the disconnected popup, authenticates, and persists appearance.',
   );
-  await click('Create Session');
+  await click('Create session');
   const code = await readCode();
   await toolbarShot('pairing');
   await popup("Object.defineProperty(navigator, 'clipboard', { value: undefined })");
@@ -975,7 +1324,14 @@ try {
   assert.equal(await popup('document.querySelector("output") === null'), true);
   await click('Session actions');
   await expectPopupFits();
-  await authorize('Use tab audio');
+  await popup(
+    `[...document.querySelectorAll('.b06-disclosure > summary')].find(summary => summary.querySelector('strong')?.textContent === 'Capture sources').click()`,
+  );
+  await popup(
+    `const sources = [...document.querySelectorAll('input[name="b06-audio"]')]; if (!sources[1].checked) sources[1].click()`,
+  );
+  await expect.poll(popupText).toContain('Tab audio preferred');
+  await authorize('Enable selected source');
   await expect.poll(indicators).toEqual(capturing);
   await startFixtureAudio(meeting);
   await expect
@@ -1030,7 +1386,7 @@ try {
   await expect.poll(indicators).toEqual(stopped);
   await expectFixtureIdle(meeting);
   expect(speechCalls).toBe(callsAfterDisconnect);
-  await expect.poll(popupText).toContain('Create Session');
+  await expect.poll(popupText).toContain('Create session');
   console.log('Native Chrome passed copying, pause, worker restart, and connection loss cleanup.');
 
   pcm = await readFile(resolve(fixtures, 'sample-interview-question.wav'));
@@ -1038,12 +1394,17 @@ try {
     await meeting.goto(meetingUrl);
     await expectFixtureIdle(meeting);
     popup = await openPopup();
-    await click('Create Session');
+    await click('Create session');
     const liveCode = await readCode();
     const website = await context.newPage();
     await website.goto(`${viewerOrigin}/live`);
     await pairWebsite(website, liveCode);
     popup = await openPopup();
+    // Companion pairing can precede the extension's status notification.
+    // Wait for the actual connected surface on every supported meeting origin.
+    await expect
+      .poll(popupText, { timeout: 15000, message: 'Connected popup readiness: ' + hostname })
+      .toContain('Session active');
     if (hostname === 'meet.google.com') {
       await expect.poll(popupText).toContain('Session active');
       await toolbarShot('active-capture-off-automatic');
@@ -1051,7 +1412,7 @@ try {
         await expect
           .poll(() =>
             popup(`(() => {
-              const end = document.querySelector('.popup-footer .danger').getBoundingClientRect();
+              const end = document.querySelector('.b04-footer button').getBoundingClientRect();
               const feed = document.querySelector('.conversation-feed').getBoundingClientRect();
               return end.top >= 0 && end.bottom <= innerHeight && feed.height >= 88;
             })()`),
@@ -1092,7 +1453,18 @@ try {
       }
     });
     const beforeCaptions = speechCalls;
-    await authorize('Audio · Off');
+    try {
+      await authorize('Audio · Off');
+    } catch (error) {
+      console.error('Authorization state on ' + hostname, await popupText());
+      console.error(
+        'Visible authorization controls',
+        await popup(
+          `[...document.querySelectorAll('button')].filter(button => button.getClientRects().length).map(button => ({label: button.getAttribute('aria-label') ?? button.textContent.trim(), disabled: button.disabled}))`,
+        ),
+      );
+      throw error;
+    }
     await expect.poll(indicators).toEqual(capturing);
     await expect.poll(popupText).toContain('Using tab audio and captions');
     await meeting.waitForTimeout(1250);
@@ -1209,16 +1581,31 @@ try {
           await meeting.screenshot({ path: resolve(shots, 'phase5-overlay-transcript.png') });
         const answersButton = await overlayButton(overlay, 'Answers');
         await meeting.mouse.click(answersButton.x, answersButton.y);
+        // The real injected overlay exposes both feed controls and the same capture state.
+        const feedNodes = await overlay.send('DOM.getDocument', { depth: -1, pierce: true });
+        assert(JSON.stringify(feedNodes.root).includes('Answers'));
+        assert(JSON.stringify(feedNodes.root).includes('Transcript'));
+        const endOverlay = await overlayButton(overlay, 'End session');
+        await meeting.mouse.click(endOverlay.x, endOverlay.y);
+        await expect
+          .poll(async () => {
+            const { root } = await overlay.send('DOM.getDocument', { depth: -1, pierce: true });
+            return JSON.stringify(root).includes('Confirm end session');
+          })
+          .toBe(true);
+        const cancelOverlayEnd = await overlayButton(overlay, 'Cancel');
+        await meeting.mouse.click(cancelOverlayEnd.x, cancelOverlayEnd.y);
+        await expect.poll(indicators).toEqual(capturing);
         console.log('Native transcript synchronized between popup, overlay and companion.');
         const initial = await overlayBounds(meeting);
         assert(initial);
         await expect
           .poll(async () => {
             const { root } = await overlay.send('DOM.getDocument', { depth: -1, pierce: true });
-            return JSON.stringify(root).includes('Active · Audio on · Video on');
+            return JSON.stringify(root).includes('Connected · Audio on · Video on');
           })
           .toBe(true);
-        const move = await overlayButton(overlay, 'Move');
+        const move = await overlayButton(overlay, 'Move overlay');
         await overlay.send('DOM.focus', { nodeId: move.nodeId });
         await meeting.keyboard.press('ArrowLeft');
         await expect
@@ -1264,15 +1651,24 @@ try {
             withinViewport: true,
           });
         await pageShot(meeting, 'overlay-resized');
-        const minimize = await overlayButton(overlay, 'Minimize');
+        const minimize = await overlayButton(overlay, 'Minimize overlay');
         await meeting.mouse.click(minimize.x, minimize.y);
         await expect
           .poll(async () => (await overlayBounds(meeting))?.height)
           .toBeLessThan(initial.height);
         await expect.poll(indicators).toEqual(capturing);
         await pageShot(meeting, 'overlay-minimized');
-        const expand = await overlayButton(overlay, 'Expand');
+        const expand = await overlayButton(overlay, 'Restore overlay');
         await meeting.mouse.click(expand.x, expand.y);
+        const restored = await overlayBounds(meeting);
+        assert(restored);
+        const enlarge = await overlayButton(overlay, 'Expand overlay');
+        await meeting.mouse.click(enlarge.x, enlarge.y);
+        await expect.poll(() => overlayBounds(meeting)).toMatchObject({ withinViewport: true });
+        const restoreSize = await overlayButton(overlay, 'Restore previous size');
+        await meeting.mouse.click(restoreSize.x, restoreSize.y);
+        await expect.poll(() => overlayBounds(meeting)).toMatchObject(restored);
+        await expect.poll(indicators).toEqual(capturing);
         for (const size of [
           { width: 360, height: 480 },
           { width: 320, height: 230 },
@@ -1304,11 +1700,25 @@ try {
         await expect.poll(popupText).toContain('Session paused');
         await toolbarShot('paused');
         await expect.poll(indicators).toEqual(stopped);
+        await expect.poll(browserTitle).toContain('Session paused');
         await expect.poll(popupText).toContain('What is pictured in the synthetic tab?');
         await authorize('Resume session');
-        await expect(website.getByRole('button', { name: 'Audio · On' })).toBeVisible();
-        await expect(website.getByRole('button', { name: 'Video · On' })).toBeVisible();
-        await expect.poll(indicators).toEqual(capturing);
+        try {
+          await expect(website.getByRole('button', { name: 'Audio · On' })).toBeVisible();
+          await expect(website.getByRole('button', { name: 'Video · On' })).toBeVisible();
+          await expect.poll(indicators).toEqual(capturing);
+        } catch (error) {
+          console.error(
+            'Resume failure on ' + hostname,
+            await popupText().catch((diagnosticError: unknown) => String(diagnosticError)),
+          );
+          console.error(
+            'Companion session controls',
+            await website.getByRole('region', { name: 'Session controls' }).innerText(),
+          );
+          console.error('Capture indicators', await indicators());
+          throw error;
+        }
         await website.getByRole('button', { name: 'Audio · On' }).click();
         await expect(website.getByRole('button', { name: 'Audio · off' })).toBeVisible();
         await expect(website.getByRole('button', { name: 'Video · On' })).toBeVisible();
@@ -1346,6 +1756,7 @@ try {
           website.getByRole('heading', { name: 'What is pictured in the synthetic tab?' }),
         ).toBeVisible();
         await expect.poll(indicators).toEqual(capturing);
+        await expect.poll(browserTitle).toContain('Overlay closed · Capture active');
         if (shots) await website.screenshot({ path: resolve(shots, 'phase2-companion.png') });
         console.log(
           'Native overlay moved, resized, minimized, and closed with synchronized capture and resume.',
@@ -1390,10 +1801,16 @@ try {
   await meeting.goto(genericFixture);
   await expectFixtureIdle(meeting);
   popup = await openPopup();
-  await click('Create Session');
+  await click('Create session');
   await readCode();
   await click('In-Tab Overlay');
-  await expect.poll(popupText).toContain('Audio · Off');
+  await expect
+    .poll(() =>
+      popup<boolean>(
+        `Boolean(document.querySelector('button[aria-label="Audio · Off"]:not(:disabled)'))`,
+      ),
+    )
+    .toBe(true);
   await authorize('Audio · Off');
   await expect.poll(indicators).toEqual(capturing);
   const speechBeforeOverlay = speechCalls;
@@ -1418,7 +1835,7 @@ try {
 
   await meeting.goto(genericFixture);
   popup = await openPopup();
-  await click('Create Session');
+  await click('Create session');
   const analysisCode = await readCode();
   const analysisViewer = await context.newPage();
   await analysisViewer.goto(viewerOrigin);
@@ -1429,11 +1846,23 @@ try {
       .getByText('Context profile · Orchid practice'),
   ).toBeVisible();
   popup = await openPopup();
+  // Ask consent is not an implicit on-demand analysis grant.
+  await popup(
+    `(() => { const checkbox = document.querySelector('.ask-composer input[type="checkbox"]'); if (!checkbox.checked) checkbox.click(); })()`,
+  );
+  await click('More input tools');
+  await click('Attach screenshot');
+  await expect.poll(popupText).toContain('Authorize on-demand analysis');
+  await expect.poll(popupText).not.toContain('Attachments · 1/3');
+  assert.equal(submitted.length, 0);
+  await click('Cancel');
   await click('Analyze screenshot');
-  await expect.poll(popupText).toContain('Send screenshots and selected text');
+  await expect.poll(popupText).toContain('Authorize on-demand analysis');
   await toolbarShot('consent-analysis');
-  await popup("document.querySelector('input[type=checkbox]').click()");
-  await expect.poll(popupText).not.toContain('Send screenshots and selected text');
+  await popup(
+    `document.querySelector('section[aria-label="On-demand analysis authorization"] input[type="checkbox"]').click()`,
+  );
+  await expect.poll(popupText).not.toContain('Authorize on-demand analysis');
   await expect.poll(indicators).toEqual(stopped);
   visionIssue = 'invalid-key';
   await click('Analyze screenshot');
@@ -1544,23 +1973,27 @@ try {
   await expect(grounded.getByText('S1 · orchid.md · Retry policy')).toBeVisible();
   if (shots) await grounded.screenshot({ path: resolve(shots, 'phase6-grounded-answer.png') });
   console.log('Native knowledge profile, document preview, and grounded source rendering passed.');
-  if (shots) {
-    await popup(`(() => {
-      const select = document.querySelector('.ask-mode select');
-      select.value = 'on-demand';
-      select.dispatchEvent(new Event('change', { bubbles: true }));
-    })()`);
-    await expect(analysisViewer.getByRole('combobox', { name: 'Answer mode' })).toHaveValue(
-      'on-demand',
+  // A reopened toolbar popup initially renders its loading/ready screen.
+  // Require the connected control to mount before reading or changing it.
+  const readAnswerMode = () =>
+    popup<string | null>(
+      `document.querySelector('select[aria-label="Answer mode"]')?.value ?? null`,
     );
-    await toolbarShot('on-demand');
-    await analysisViewer.getByRole('combobox', { name: 'Answer mode' }).selectOption('automatic');
-    popup = await openPopup();
-    await expect
-      .poll(() => popup("document.querySelector('.ask-mode select').value"))
-      .toBe('automatic');
-    await toolbarShot('completed-answer');
-  }
+  await expect.poll(readAnswerMode).toBe('automatic');
+  await popup(`(() => {
+    const select = document.querySelector('select[aria-label="Answer mode"]');
+    select.value = 'on-demand';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  await expect(analysisViewer.getByRole('combobox', { name: 'Answer mode' })).toHaveValue(
+    'on-demand',
+  );
+  await expect.poll(readAnswerMode).toBe('on-demand');
+  await toolbarShot('on-demand');
+  await analysisViewer.getByRole('combobox', { name: 'Answer mode' }).selectOption('automatic');
+  popup = await openPopup();
+  await expect.poll(readAnswerMode).toBe('automatic');
+  await toolbarShot('completed-answer');
   const beforeVoice = speechCalls;
   await popup(`(() => {
     const consent = document.querySelector('.ask-composer input[type="checkbox"]');
@@ -1714,9 +2147,11 @@ try {
   await expect.poll(() => sessions.size).toBe(0);
   await analysisViewer.close();
   popup = await openPopup();
-  const historyTab = context.waitForEvent('page');
-  await click('Session history');
-  const history = await historyTab;
+  // The approved disconnected/ended header places history in More actions.
+  // Wait for the real menu action and page together, so a failed click cannot
+  // leave an unhandled page-event rejection during browser cleanup.
+  await click('More actions');
+  const [history] = await Promise.all([context.waitForEvent('page'), click('Session history')]);
   await history.getByRole('searchbox', { name: 'Search sessions' }).fill(askText);
   const match = history.locator('li').filter({ hasText: askText });
   await match.getByRole('link').click();
@@ -1747,7 +2182,7 @@ try {
 
   await meeting.goto(genericFixture);
   popup = await openPopup();
-  await click('Create Session');
+  await click('Create session');
   await pairWebsite(expiryPage, await readCode());
   popup = await openPopup();
   await authorize('Audio · Off');
@@ -1763,6 +2198,8 @@ try {
   popup = await openPopup();
   await expect.poll(popupText).toContain('Session expired');
   await toolbarShot('expired');
+  await expect.poll(browserTitle).toContain('Session expired');
+  await expect.poll(indicators).toEqual(stopped);
   await expiryPage.close();
   console.log(
     'Native companion rejected expired pairing and cleared the viewer and extension at session expiry.',
@@ -1794,6 +2231,17 @@ try {
     await beforeRestart
       .getByLabel('GroqCloud API key', { exact: true })
       .fill('synthetic-native-key');
+    const keyField = beforeRestart.getByLabel('GroqCloud API key', { exact: true });
+    await expect(keyField).toHaveAttribute('type', 'password');
+    await beforeRestart.getByRole('button', { name: 'Show GroqCloud API key' }).click();
+    await expect(keyField).toHaveAttribute('type', 'text');
+    await beforeRestart.getByRole('button', { name: 'Hide GroqCloud API key' }).click();
+    await expect(keyField).toHaveAttribute('type', 'password');
+    await beforeRestart.getByLabel('AI model ID').fill('invalid model');
+    await expect(beforeRestart.getByRole('button', { name: 'Save Configuration' })).toBeDisabled();
+    await expect(
+      beforeRestart.getByText('Enter a supported model ID without spaces.', { exact: true }),
+    ).toBeVisible();
     await beforeRestart.getByLabel('AI model ID').fill('fixture-model');
     await beforeRestart.getByRole('button', { name: 'Test Connection' }).click();
     await expect(
@@ -1802,11 +2250,11 @@ try {
     await expect(beforeRestart.getByLabel('GroqCloud API key', { exact: true })).toHaveValue(
       'synthetic-native-key',
     );
-    await beforeRestart.getByRole('button', { name: 'Save Settings' }).click();
+    await beforeRestart.getByRole('button', { name: 'Save Configuration' }).click();
     await expect(
       beforeRestart.getByText('Configuration verified and saved for new sessions.'),
     ).toBeVisible();
-    await expect(beforeRestart.getByRole('button', { name: 'Save Settings' })).toBeFocused();
+    await expect(beforeRestart.getByRole('button', { name: 'Save Configuration' })).toBeFocused();
     await context.close();
 
     context = await openBrowser();
@@ -1822,25 +2270,35 @@ try {
     });
     await restartedSettingsNav.getByRole('link', { name: 'Appearance' }).click();
     await expect(afterRestart.locator('html')).toHaveAttribute('data-theme', 'dark');
-    await expect(afterRestart.getByLabel('Answer font size')).toHaveValue('large');
+    await expect(
+      afterRestart.getByRole('button', { name: 'large answer font size', exact: true }),
+    ).toHaveAttribute('aria-pressed', 'true');
     if (shots)
       await afterRestart.screenshot({
         path: resolve(shots, 'phase2-settings.png'),
         fullPage: true,
       });
-    await afterRestart.getByRole('button', { name: 'Reset appearance', exact: true }).click();
+    await afterRestart
+      .getByRole('button', { name: 'Restore appearance defaults', exact: true })
+      .click();
+    await afterRestart
+      .getByRole('dialog', { name: 'Restore appearance defaults' })
+      .getByRole('button', { name: 'Restore defaults', exact: true })
+      .click();
     await expect(afterRestart.locator('html')).toHaveAttribute('data-theme', 'dark');
-    await expect(afterRestart.getByLabel('Answer font size')).toHaveValue('medium');
+    await expect(
+      afterRestart.getByRole('button', { name: 'medium answer font size', exact: true }),
+    ).toHaveAttribute('aria-pressed', 'true');
     await restartedSettingsNav.getByRole('link', { name: 'AI configuration' }).click();
     await afterRestart.getByLabel('Backend admin token').fill(settingsAdmin);
     await afterRestart.getByRole('button', { name: 'Unlock settings' }).click();
     await expect(afterRestart.getByText('Key saved securely on the backend')).toBeVisible();
     await expect(afterRestart.getByLabel('AI model ID')).toHaveValue('fixture-model');
     await expect(afterRestart.getByLabel('GroqCloud API key', { exact: true })).toHaveValue('');
-    await afterRestart.getByText('Advanced options', { exact: true }).click();
+    await afterRestart.getByText('Configuration management', { exact: true }).click();
     afterRestart.once('dialog', (dialog) => void dialog.accept());
     await afterRestart
-      .getByRole('button', { name: 'Remove all saved AI credentials before uninstall' })
+      .getByRole('button', { name: 'Remove all saved credentials', exact: true })
       .click();
     await expect(
       afterRestart.getByText(
@@ -1895,8 +2353,30 @@ try {
   await compactPopup.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
   await compactPopup.setViewportSize({ width: 320, height: 230 });
   await compactPopup.goto(`chrome-extension://${extensionId}/popup.html`);
-  await expect(compactPopup.getByRole('group', { name: 'Answer view' })).toBeVisible();
+  await expect(
+    compactPopup.getByRole('button', { name: 'Answer view', exact: true }),
+  ).toBeVisible();
   await expect(compactPopup.locator('html')).toHaveCSS('color-scheme', 'dark');
+  // The production share surface must not fabricate a usable invitation.
+  await compactPopup.setViewportSize({ width: 420, height: 598 });
+  await compactPopup.getByRole('button', { name: 'Share session', exact: true }).click();
+  const shareDialog = compactPopup.getByRole('dialog', { name: 'Share session' });
+  await expect(shareDialog).toBeVisible();
+  await expect(shareDialog.getByRole('button', { name: 'Copy session link' })).toBeDisabled();
+  await expect(shareDialog.getByLabel('QR code unavailable')).toBeVisible();
+  await pageShot(compactPopup, 'v617-production-share-unavailable');
+  await compactPopup.keyboard.press('Escape');
+  await expect(shareDialog).toBeHidden();
+  await compactPopup.getByRole('button', { name: 'Session options' }).click();
+  await compactPopup.getByRole('button', { name: 'Session link & QR' }).click();
+  await expect(compactPopup.getByRole('heading', { name: 'Session ready' })).toBeVisible();
+  await expect(compactPopup.getByRole('button', { name: 'Copy session link' })).toBeDisabled();
+  await pageShot(compactPopup, 'v617-production-session-ready');
+  await compactPopup.getByRole('button', { name: 'Continue in popup' }).click();
+  await expect(
+    compactPopup.getByRole('button', { name: 'Answer view', exact: true }),
+  ).toBeVisible();
+  await compactPopup.setViewportSize({ width: 320, height: 230 });
   await compactPopup.evaluate(() => {
     const settings = new BroadcastChannel('shadow-mind-settings');
     settings.postMessage({
@@ -1920,55 +2400,65 @@ try {
   await expect(compactPopup.getByRole('region', { name: 'Transcript entries' })).toBeVisible();
   await compactPopup.getByRole('button', { name: 'Answers', exact: true }).click();
   await expect(compactPopup.getByRole('region', { name: 'Live answers' })).toBeVisible();
-  await compactPopup.evaluate((session) => {
-    const feed = new BroadcastChannel('shadow-mind-answers');
-    const live = {
-      revision: 1,
-      armed: true,
-      notice: null,
-      cards: Array.from({ length: 8 }, (_, index) => ({
-        id: 'layout-answer-' + index,
-        question: 'Synthetic question ' + index,
-        text: 'Synthetic answer for responsive scrolling. '.repeat(40),
-        status: 'completed',
-        source: 'ask',
-        createdAt: Date.now() - index * 1000,
-      })),
-    };
-    feed.postMessage({ session, live });
-    feed.postMessage({
-      session: 'previous-session',
-      live: {
-        ...live,
-        cards: [{ ...live.cards[0], question: 'Unrelated session answer' }],
+  const publishLayoutAnswers = (count: number) =>
+    compactPopup.evaluate(
+      ({ session, count }) => {
+        const feed = new BroadcastChannel('shadow-mind-answers');
+        const live = {
+          revision: count,
+          armed: true,
+          notice: null,
+          cards: Array.from({ length: count }, (_, position) => {
+            const index = position - (count - 8);
+            return {
+              id: 'layout-answer-' + index,
+              question: 'Synthetic question ' + index,
+              text: 'Synthetic answer for responsive scrolling. '.repeat(40),
+              status: 'completed',
+              source: 'ask',
+              createdAt: Date.now() - index * 1000,
+            };
+          }),
+        };
+        feed.postMessage({ session, live });
+        feed.postMessage({
+          session: 'previous-session',
+          live: {
+            ...live,
+            cards: [{ ...live.cards[0], question: 'Unrelated session answer' }],
+          },
+        });
+        feed.close();
       },
-    });
-    feed.close();
-  }, pairedStatus.session);
+      { session: pairedStatus.session, count },
+    );
+  await publishLayoutAnswers(8);
   await expect(compactPopup.getByText('Synthetic question 0', { exact: true })).toBeVisible();
   await expect(compactPopup.getByText('Unrelated session answer')).toHaveCount(0);
   const answerViewport = compactPopup.getByRole('region', { name: 'Live answers' });
   await expect
     .poll(() => answerViewport.evaluate((element) => element.scrollHeight > element.clientHeight))
     .toBe(true);
+  // Batch 05 displays newest answers first. Read older content, then return to the top.
   await answerViewport.evaluate((element) => {
-    element.scrollTop = 0;
+    element.scrollTop = element.scrollHeight;
   });
+  await expect
+    .poll(() => answerViewport.evaluate((element) => element.scrollTop))
+    .toBeGreaterThan(32);
+  await expect(compactPopup.getByRole('button', { name: 'Jump to latest' })).toHaveCount(0);
+  await publishLayoutAnswers(9);
+  await expect(compactPopup.getByText('Synthetic question -1', { exact: true })).toBeAttached();
   await expect(compactPopup.getByRole('button', { name: 'Jump to latest' })).toBeVisible();
   await compactPopup.getByRole('button', { name: 'Jump to latest' }).click();
-  await expect
-    .poll(() =>
-      answerViewport.evaluate(
-        (element) => element.scrollHeight - element.clientHeight - element.scrollTop,
-      ),
-    )
-    .toBeLessThan(28);
-  await compactPopup.getByRole('button', { name: 'Keyboard shortcuts' }).click();
-  await expect(compactPopup.getByRole('region', { name: 'Quick commands' })).toBeVisible();
+  await expect.poll(() => answerViewport.evaluate((element) => element.scrollTop)).toBeLessThan(12);
+  await compactPopup.getByRole('button', { name: 'More actions' }).click();
+  await compactPopup.getByRole('button', { name: 'Quick commands' }).click();
+  await expect(compactPopup.getByRole('dialog', { name: 'Quick commands' })).toBeVisible();
   await pageShot(compactPopup, 'fixture-popup-quick-commands');
   await compactPopup.keyboard.press('Escape');
-  await expect(compactPopup.getByRole('region', { name: 'Quick commands' })).toHaveCount(0);
-  await expect(compactPopup.getByRole('button', { name: 'Keyboard shortcuts' })).toBeFocused();
+  await expect(compactPopup.getByRole('dialog', { name: 'Quick commands' })).toHaveCount(0);
+  await expect(compactPopup.getByRole('button', { name: 'More actions' })).toBeFocused();
   for (const width of [320, 360, 380, 420, 440]) {
     await compactPopup.setViewportSize({ width, height: 598 });
     await expectNoHorizontalOverflow(compactPopup);
@@ -1976,12 +2466,12 @@ try {
       element.scrollTop = 0;
     });
     await expect(
-      compactPopup.getByRole('button', { name: 'End Session', exact: true }),
+      compactPopup.getByRole('button', { name: 'End session', exact: true }),
     ).toBeInViewport({ ratio: 1 });
     await expect(compactPopup.getByRole('form', { name: 'Ask AI' })).toBeInViewport();
     await expect(providerSetup).toBeInViewport({ ratio: 1 });
     await expect(answerViewport).toBeInViewport();
-    await expect(compactPopup.getByRole('combobox', { name: 'Context profile' })).toBeInViewport({
+    await expect(compactPopup.getByRole('button', { name: 'Session options' })).toBeInViewport({
       ratio: 1,
     });
     await expect(compactPopup.getByRole('combobox', { name: 'Answer mode' })).toBeInViewport({
@@ -1997,7 +2487,7 @@ try {
     for (const height of [230, 320, 480]) {
       await compactPopup.setViewportSize({ width, height });
       await expectNoHorizontalOverflow(compactPopup);
-      for (const name of ['Send', 'End Session']) {
+      for (const name of ['Send', 'End session']) {
         const action = compactPopup.getByRole('button', { name, exact: true });
         await action.scrollIntoViewIfNeeded();
         await expect(action).toBeInViewport({ ratio: 1 });
@@ -2007,7 +2497,7 @@ try {
   }
   const existingSettings = await context.newPage();
   await existingSettings.goto(`chrome-extension://${extensionId}/options.html#about`);
-  await expect(existingSettings.getByRole('heading', { name: 'Server and about' })).toBeVisible();
+  await expect(existingSettings.getByRole('heading', { name: 'Troubleshooting' })).toBeVisible();
   const aiConfigurationOpening = context.waitForEvent('page');
   await providerSetup.click();
   const aiConfiguration = await aiConfigurationOpening;
@@ -2033,7 +2523,7 @@ try {
       status: { phase: 'ready', viewerMode: undefined, viewerPaired: false },
       text: 'Pairing code expired',
     },
-    { status: { phase: 'connecting' }, text: 'Connecting…' },
+    { status: { phase: 'connecting' }, text: 'Creating session…' },
     { status: { phase: 'ending' }, text: 'Ending session…' },
     {
       status: { capture: 'active', inputSince: now, source: 'captions' },
@@ -2056,10 +2546,21 @@ try {
     await expect(compactPopup.getByText(text, { exact: true }).first()).toBeVisible();
     await expectNoHorizontalOverflow(compactPopup);
   }
-  await compactPopup.getByRole('button', { name: 'Session actions' }).click();
-  await expect(compactPopup.getByLabel('Role and résumé context')).toBeVisible();
+  await compactPopup.getByRole('button', { name: 'Session options' }).click();
+  const options = compactPopup.getByRole('region', { name: 'Session actions' });
+  await expect(options.getByRole('heading', { name: 'Session options' })).toBeVisible();
+  await options.getByText('Additional context', { exact: true }).click();
+  await expect(options.getByLabel('Role and résumé context')).toBeVisible();
+  await expect(options.getByRole('combobox', { name: 'Context profile' })).toBeVisible();
+  await options.getByLabel('Role and résumé context').fill('Temporary synthetic context');
+  await expect(options.getByRole('button', { name: 'Apply context' })).toBeEnabled();
+  await options.getByRole('button', { name: 'Discard changes' }).last().click();
+  await expect(options.getByLabel('Role and résumé context')).toHaveValue('');
+  await options.getByText('Input permissions', { exact: true }).click();
+  await expect(options.getByText('Ask AI input', { exact: true })).toBeVisible();
+  await expect(options.getByText('On-demand analysis', { exact: true })).toBeVisible();
   await expectNoHorizontalOverflow(compactPopup);
-  await compactPopup.getByRole('button', { name: 'Back to session' }).click();
+  await options.getByRole('button', { name: 'Back to session' }).click();
   await compactPopup.getByRole('button', { name: 'Analyze video frame' }).click();
   await expectNoHorizontalOverflow(compactPopup);
   if (shots) {
@@ -2068,8 +2569,26 @@ try {
     await expect(providerSetup).toBeInViewport({ ratio: 1 });
     await compactPopup.screenshot({ path: resolve(shots, 'phase9-popup-420.png') });
   }
-  // A terminal session update must unlock Create Session even if the old reply never arrives.
-  await compactPopup.getByRole('button', { name: 'End Session', exact: true }).click();
+  // Restore configured readiness before exercising terminal lifecycle recovery.
+  // A disabled AI capability must not allow a new session.
+  await compactPopup.evaluate(() => {
+    const settings = new BroadcastChannel('shadow-mind-settings');
+    settings.postMessage({
+      configuration: 'configured',
+      settingsEnabled: true,
+      language: true,
+      captions: true,
+      audio: true,
+      vision: true,
+    });
+    settings.close();
+  });
+  // A terminal session update must unlock Create session even if the old reply never arrives.
+  await compactPopup.getByRole('button', { name: 'End session', exact: true }).click();
+  await compactPopup
+    .getByRole('dialog', { name: 'End session for everyone?' })
+    .getByRole('button', { name: 'End session', exact: true })
+    .click();
   await compactPopup.evaluate(() => {
     const updates = new BroadcastChannel('shadow-mind-session');
     updates.postMessage({
@@ -2088,9 +2607,11 @@ try {
   });
   await expect(compactPopup.getByRole('heading', { name: 'Session ended' })).toBeVisible();
   await pageShot(compactPopup, 'fixture-popup-ended');
-  await expect(compactPopup.getByRole('button', { name: 'Create Session' })).toBeEnabled();
-  await compactPopup.getByRole('button', { name: 'Create Session' }).click();
-  await expect(compactPopup.getByRole('group', { name: 'Answer view' })).toBeVisible();
+  await expect(compactPopup.getByRole('button', { name: 'Create session' })).toBeEnabled();
+  await compactPopup.getByRole('button', { name: 'Create session' }).click();
+  await expect(
+    compactPopup.getByRole('button', { name: 'Answer view', exact: true }),
+  ).toBeVisible();
   await compactPopup.close();
   console.log('Packaged popup recovered from a terminal update with a pending end reply.');
   console.log('Packaged popup reflowed at 320–440 CSS pixels with dark-only styling.');
@@ -2098,21 +2619,20 @@ try {
   app = undefined;
   const unavailablePopup = await context.newPage();
   await unavailablePopup.goto(`chrome-extension://${extensionId}/popup.html`);
-  const create = unavailablePopup.getByRole('button', { name: 'Create Session' });
-  await create.click();
-  await expect(unavailablePopup.getByText('Could not connect.', { exact: false })).toBeVisible();
-  await expect(unavailablePopup.getByRole('heading', { name: 'Connection failed' })).toBeVisible();
+  const retry = unavailablePopup.getByRole('button', { name: 'Retry connection' });
+  await expect(unavailablePopup.getByRole('heading', { name: 'Server unavailable' })).toBeVisible();
+  await expect(unavailablePopup.getByRole('button', { name: 'Create session' })).toHaveCount(0);
+  await expect(retry).toBeEnabled();
+  await retry.click();
+  await expect(unavailablePopup.getByRole('heading', { name: 'Server unavailable' })).toBeVisible();
   await unavailablePopup.reload();
-  await expect(unavailablePopup.getByRole('heading', { name: 'Connection failed' })).toBeVisible();
-  await expect(create).toBeEnabled();
-  await create.click();
-  await expect(unavailablePopup.getByRole('heading', { name: 'Connection failed' })).toBeVisible();
-  await expect(create).toBeEnabled();
+  await expect(unavailablePopup.getByRole('heading', { name: 'Server unavailable' })).toBeVisible();
+  await expect(retry).toBeEnabled();
   await expect(
     unavailablePopup.getByRole('button', { name: 'Settings', exact: true }),
   ).toBeEnabled();
   await expect(
-    unavailablePopup.getByRole('button', { name: 'Connection settings', exact: true }),
+    unavailablePopup.getByRole('button', { name: 'Troubleshooting', exact: true }),
   ).toBeEnabled();
   await pageShot(unavailablePopup, 'popup-tab-connection-failed');
   console.log('Packaged popup recovered from an unavailable backend.');

@@ -1,0 +1,700 @@
+/* V6.17 effective Batch 03 + V6.16/V6.17 session rules, scoped to extension UI. */
+.popup.v617-session {
+  min-height: 0;
+  padding: 0;
+  scrollbar-gutter: auto;
+  max-height: 598px;
+  display: block;
+  overflow: auto;
+  background: var(--bg);
+}
+
+.popup.v617-session * {
+  scrollbar-width: auto;
+}
+
+.popup.v617-session .pre-header {
+  min-height: 56px;
+  flex-wrap: wrap;
+  margin: 0;
+}
+
+.v617-session .pre-header-actions .icon {
+  width: 32px;
+  min-width: 32px;
+}
+
+.v617-session-header {
+  display: block;
+}
+
+.v617-connection-value {
+  color: var(--muted);
+}
+
+.v617-session-content button svg {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.v617-session-content {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.v617-session-content.v617-ready {
+  gap: 10px;
+  padding-top: 14px;
+  padding-bottom: 10px;
+}
+
+.v617-ready h2 {
+  margin: 0;
+  font-size: 18px;
+  line-height: 1.3;
+  font-weight: 700;
+}
+
+.v617-launch-actions {
+  display: grid;
+  gap: 7px;
+}
+
+.v617-launch-actions button {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  min-height: 42px;
+  width: 100%;
+  text-align: left;
+}
+
+.v617-launch-actions button span {
+  flex: 1;
+  min-width: 0;
+}
+
+.v617-launch-actions svg {
+  flex: none;
+}
+
+.v617-launch-actions .v617-continue {
+  justify-content: center;
+  min-height: 30px;
+  padding: 4px 8px;
+  color: var(--accent);
+  font-size: 14px;
+}
+
+.v617-share {
+  display: grid;
+  min-width: 0;
+  gap: 7px;
+}
+
+.v617-ready .v617-share {
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.v617-share-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.v617-share-head h3 {
+  font-size: 15px;
+  margin: 0;
+}
+
+.v617-share-head .icon {
+  min-height: 30px;
+}
+
+.v617-qr-row {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  min-width: 0;
+}
+
+.v617-qr {
+  flex: none;
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+}
+
+.v617-qr[hidden] {
+  display: none;
+}
+
+.v617-qr > svg,
+.v617-qr-unavailable {
+  width: 144px;
+  height: 144px;
+  display: block;
+  border-radius: 5px;
+  image-rendering: pixelated;
+}
+
+.v617-qr-unavailable {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 6px;
+  background: var(--panel);
+  border: 1px dashed var(--control-border);
+  color: var(--muted);
+}
+
+.v617-join-copy {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.v617-join-copy strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.v617-share small {
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--muted);
+}
+
+.v617-copy-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 38px;
+  font-size: 12px;
+  white-space: normal;
+  padding: 7px 8px;
+  width: 100%;
+}
+
+.v617-copy-button svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+
+.v617-full-link summary {
+  cursor: pointer;
+  color: var(--accent);
+  font-size: 12px;
+  min-height: 24px;
+  line-height: 24px;
+}
+
+.v617-url {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin-top: 4px;
+}
+
+.v617-full-link input {
+  min-width: 0;
+  flex: 1;
+  width: 0;
+  font-size: 12px;
+  height: 38px;
+  min-height: 40px;
+}
+
+.v617-copy-status {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.v617-copy-status:empty {
+  display: none;
+}
+
+.v617-share .v617-local-note {
+  font-size: 11px;
+  line-height: 1.3;
+}
+
+.v617-session-footer {
+  border-top: 1px solid var(--border);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  flex-wrap: wrap;
+  font-size: 14px;
+  color: var(--ink);
+}
+
+.v617-ready + .v617-session-footer {
+  font-size: 12px;
+}
+
+.v617-session-footer span {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.v617-session-footer button.quiet {
+  font-size: 13px;
+  min-height: 32px;
+  color: var(--danger);
+}
+
+.v617-session-loading {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: 10px;
+  padding: 20px 0 8px;
+}
+
+.v617-session-loading .pre-spinner {
+  width: 32px;
+  height: 32px;
+}
+
+.v617-session-loading h2 {
+  font-size: 20px;
+  line-height: 1.3;
+  font-weight: 650;
+  margin: 0;
+}
+
+.v617-session-loading p {
+  font-size: 14px;
+  line-height: 1.5;
+  margin: 4px 0 0;
+  color: var(--muted);
+}
+
+.v617-error {
+  font-size: 13px;
+  color: var(--danger);
+}
+
+button.v617-share-action {
+  color: var(--accent);
+}
+
+@media (max-width: 360px) {
+  .connected-popup header .actions:has(.v617-share-action) {
+    gap: 2px;
+  }
+  .connected-popup header .actions:has(.v617-share-action) .icon {
+    width: 29px;
+    min-width: 29px;
+  }
+}
+
+.v617-share-dialog {
+  width: min(380px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  overflow: auto;
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--panel);
+  color: var(--ink);
+  box-sizing: border-box;
+}
+
+.v617-share-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.58);
+}
+
+.v617-dialog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.v617-dialog-head h2 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.v617-share-dialog .v617-share {
+  gap: 10px;
+}
+
+/* Match Batch 02/03 compact chrome at 460px; QR and launcher controls
+   use the separate 360px breakpoint in the final V6.17 overrides. */
+@media (max-width: 460px) {
+  .popup.v617-session .pre-header:not(.v617-lifecycle-header) {
+    padding: 8px;
+    gap: 4px;
+  }
+
+  .popup.v617-session .pre-header:not(.v617-lifecycle-header) .pre-brand {
+    gap: 5px;
+  }
+
+  .popup.v617-session .pre-header:not(.v617-lifecycle-header)
+    :is(.pre-brand img, .pre-brand-mark) {
+    width: 23px;
+    height: 23px;
+  }
+
+  .popup.v617-session .pre-header:not(.v617-lifecycle-header) .pre-brand strong {
+    font-size: 13px;
+  }
+
+  .popup.v617-session .pre-header:not(.v617-lifecycle-header) .pre-status {
+    padding-inline: 3px;
+  }
+
+  .v617-session-content:not(.v617-terminal-content) {
+    padding-inline: 12px;
+  }
+
+  .v617-session-content:not(.v617-terminal-content, .v617-ready) {
+    padding-block: 12px;
+  }
+
+  .v617-session-footer {
+    padding: 8px 12px;
+  }
+}
+
+@media (max-width: 360px) {
+  .v617-session-content.v617-terminal-content {
+    padding: 12px;
+  }
+  .v617-session-content.v617-ready {
+    padding-top: 12px;
+  }
+  .v617-launch-actions button {
+    font-size: 13px;
+    padding: 8px;
+  }
+  .v617-launch-actions .v617-continue {
+    font-size: 13px;
+    padding: 4px 8px;
+  }
+  .v617-qr-row {
+    gap: 9px;
+  }
+  .v617-qr > svg,
+  .v617-qr-unavailable {
+    width: 132px;
+    height: 132px;
+  }
+  .v617-join-copy {
+    gap: 5px;
+  }
+  .v617-join-copy small,
+  .v617-copy-button {
+    font-size: 11px;
+  }
+  .v617-copy-button {
+    padding: 6px 5px;
+  }
+  .v617-share-dialog {
+    padding: 14px;
+  }
+}
+
+.v617-share-dialog .icon svg {
+  width: 16px;
+  height: 16px;
+}
+
+.v617-share-dialog .icon {
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
+  min-height: 36px;
+}
+
+.v617-share-dialog,
+.v617-share-dialog *,
+.v617-end-dialog,
+.v617-end-dialog * {
+  scrollbar-width: auto;
+}
+
+.v617-share-dialog .v617-join-copy {
+  gap: 8px;
+}
+
+.v617-share-dialog .v617-share small {
+  color: var(--ink);
+}
+
+.v617-share-dialog .v617-join-copy small {
+  line-height: 1.5;
+}
+
+.v617-share-dialog .v617-copy-button svg {
+  width: 15px;
+  height: 15px;
+}
+
+.v617-reconnect-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.v617-reconnect-note svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+}
+
+.v617-reconnect-note strong {
+  display: block;
+  margin-bottom: 3px;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.v617-end-dialog {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 18px;
+  background: #0009;
+  color: var(--ink);
+}
+
+.v617-end-panel {
+  width: min(100%, 440px);
+  padding: 24px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--panel);
+  color: var(--ink);
+  box-shadow: 0 20px 60px #0006;
+}
+
+.v617-end-dialog h2 {
+  font-size: 18px;
+  font-weight: 650;
+  line-height: 1.35;
+}
+
+.v617-end-dialog p {
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.v617-end-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.v617-end-actions button {
+  font-size: 13px;
+  min-height: 42px;
+}
+
+button.v617-destructive.primary {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: var(--on-accent);
+}
+
+button.v617-destructive.primary:hover:not(:disabled) {
+  background: #fca5a5;
+  border-color: #fca5a5;
+}
+
+button.v617-destructive.primary:active:not(:disabled) {
+  background: #ef6666;
+  border-color: #ef6666;
+}
+
+@media (max-width: 460px) {
+  .v617-end-panel {
+    padding: 16px;
+  }
+}
+
+@media (max-height: 400px) {
+  .v617-end-panel {
+    max-height: calc(100dvh - 36px);
+    overflow: auto;
+  }
+}
+
+.popup.v617-session .pre-header.v617-lifecycle-header {
+  height: 52px;
+  min-height: 52px;
+  position: relative;
+}
+
+.v617-lifecycle-header .pre-brand {
+  gap: 10px;
+  flex: none;
+}
+
+.v617-lifecycle-header .pre-brand-mark {
+  width: 23px;
+  height: 23px;
+}
+
+.v617-lifecycle-header .pre-brand strong {
+  font-size: 15px;
+}
+
+.v617-lifecycle-status {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-right: 2px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.v617-lifecycle-status i {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.v617-lifecycle-status.pending {
+  color: var(--accent);
+}
+
+.v617-session-header {
+  position: relative;
+}
+
+.v617-lifecycle-menu {
+  position: absolute;
+  z-index: 20;
+  top: 46px;
+  right: 10px;
+  width: 220px;
+  padding: 4px;
+  border: 1px solid var(--control-border);
+  border-radius: 9px;
+  box-shadow: 0 6px 20px #0008;
+}
+
+.v617-lifecycle-menu button {
+  min-height: 35px;
+  font-size: 12px;
+  gap: 9px;
+}
+
+.v617-terminal-content h2 {
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.v617-terminal-content p {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.v617-ended-heading p {
+  margin-top: 5px;
+}
+
+.v617-ended-profile {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+}
+
+.v617-ended-select {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.v617-ended-select > span {
+  position: absolute;
+  left: 11px;
+  display: grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  color: var(--accent);
+  pointer-events: none;
+}
+
+.v617-ended-select svg {
+  width: 17px;
+  height: 17px;
+}
+
+.v617-ended-select select {
+  min-height: 42px;
+  padding: 9px 11px 9px 36px;
+  line-height: normal;
+}
+
+.v617-terminal-content > .primary {
+  min-height: 42px;
+}
+
+.v617-terminal-content .v617-terminal-companion {
+  border-radius: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: var(--accent);
+  font-size: 13px;
+  padding: 12px 12px 8px;
+}
+
+@media (max-width: 360px) {
+  .v617-lifecycle-header .pre-brand {
+    gap: 5px;
+  }
+
+  .v617-lifecycle-header .pre-brand-mark {
+    width: 20px;
+    height: 20px;
+  }
+
+  .v617-lifecycle-header .pre-brand strong {
+    font-size: 13px;
+  }
+
+  .v617-terminal-content {
+    gap: 12px;
+  }
+}
