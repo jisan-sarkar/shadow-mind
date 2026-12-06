@@ -338,30 +338,48 @@ button.v617-share-action {
   gap: 10px;
 }
 
-@media (max-width: 360px) {
-  .popup.v617-session .pre-header {
+/* Match Batch 02/03 compact chrome at 460px; QR and launcher controls
+   use the separate 360px breakpoint in the final V6.17 overrides. */
+@media (max-width: 460px) {
+  .popup.v617-session .pre-header:not(.v617-lifecycle-header) {
     padding: 8px;
     gap: 4px;
   }
-  .popup.v617-session .pre-brand img {
+
+  .popup.v617-session .pre-header:not(.v617-lifecycle-header) .pre-brand {
+    gap: 5px;
+  }
+
+  .popup.v617-session .pre-header:not(.v617-lifecycle-header)
+    :is(.pre-brand img, .pre-brand-mark) {
     width: 23px;
     height: 23px;
   }
-  .popup.v617-session .pre-brand strong {
+
+  .popup.v617-session .pre-header:not(.v617-lifecycle-header) .pre-brand strong {
     font-size: 13px;
   }
-  .popup.v617-session .pre-header .icon {
-    width: 32px;
-    min-width: 32px;
+
+  .popup.v617-session .pre-header:not(.v617-lifecycle-header) .pre-status {
+    padding-inline: 3px;
+  }
+
+  .v617-session-content:not(.v617-terminal-content) {
+    padding-inline: 12px;
+  }
+
+  .v617-session-content:not(.v617-terminal-content, .v617-ready) {
+    padding-block: 12px;
+  }
+
+  .v617-session-footer {
+    padding: 8px 12px;
   }
 }
 
 @media (max-width: 360px) {
-  .v617-session-content {
+  .v617-session-content.v617-terminal-content {
     padding: 12px;
-  }
-  .v617-session-footer {
-    padding: 8px 12px;
   }
   .v617-session-content.v617-ready {
     padding-top: 12px;

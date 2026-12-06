@@ -1006,6 +1006,7 @@ export default function App() {
           onSettings={openSettings}
           onHistory={openSessionHistory}
           onSupport={openSupport}
+          onAbout={openAbout}
         />
         {createPending ? (
           <SessionCreating onCancel={() => act('end')} />
@@ -1077,6 +1078,7 @@ export default function App() {
           onSettings={openSettings}
           onHistory={openSessionHistory}
           onSupport={openSupport}
+          onAbout={openAbout}
         />
         {status.phase === 'ending' ? (
           <SessionEnding />

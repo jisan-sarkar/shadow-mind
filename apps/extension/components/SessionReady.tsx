@@ -48,6 +48,7 @@ export function SessionHeader({
   onSettings,
   onHistory,
   onSupport,
+  onAbout,
   connectionNote = 'Connection status reflects the current extension session.',
   lifecycle,
 }: {
@@ -58,6 +59,7 @@ export function SessionHeader({
   onSettings: () => void;
   onHistory: () => void;
   onSupport: () => void;
+  onAbout: () => void;
 }) {
   const [panel, setPanel] = useState<'details' | 'menu' | null>(null);
   const id = useId();
@@ -192,7 +194,7 @@ export function SessionHeader({
             type="button"
             onClick={() => {
               setPanel(null);
-              onSupport();
+              onAbout();
             }}
           >
             <SessionIcon name="help" /> About &amp; Help

@@ -131,6 +131,7 @@ function Fixture() {
           onSettings={() => note('Settings')}
           onHistory={() => note('Session history')}
           onSupport={() => note('Troubleshooting')}
+          onAbout={() => note('About & Help')}
         />
         {state === 'ending' ? (
           <SessionEnding />
