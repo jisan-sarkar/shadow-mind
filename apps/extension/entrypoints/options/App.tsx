@@ -24,7 +24,7 @@ import {
   defaultAppearance,
   overlaySizes,
 } from '@shadow-mind/shared';
-import type { AnswerPreferences, AiSettings, Appearance } from '@shadow-mind/shared';
+import type { AnswerPreferences, AiSettings, Appearance, IntelligenceSettings } from '@shadow-mind/shared';
 import { aiSettingsClient } from '../../lib/ai-settings';
 import { overlayDimensions, useExtensionTheme } from '../../lib/theme';
 import { SERVER_URL } from '../../lib/api';
@@ -174,7 +174,7 @@ export default function App() {
       status.close();
     };
   }, []);
-  function saveAnswerPreferences(preferences: AnswerPreferences) {
+  function saveAnswerPreferences(preferences: AnswerPreferences, restoreBehavior = false) {
     if (!preferencesReady) return;
     const parsed = answerPreferencesSchema.safeParse(preferences);
     if (!parsed.success) {
@@ -182,6 +182,10 @@ export default function App() {
       setAnswerSettingsNotice('Enter valid answer preferences.');
       return;
     }
+    const previous = latestPreferences.current;
+    const topChanges = Object.fromEntries(Object.entries(parsed.data).filter(([key, value]) => key !== 'intelligence' && (restoreBehavior || !Object.is(value, previous[key as keyof AnswerPreferences]))));
+    const previousIntelligence = previous.intelligence ?? defaultIntelligenceSettings;
+    const intelligenceChanges = Object.fromEntries(Object.entries(parsed.data.intelligence ?? {}).filter(([key, value]) => restoreBehavior ? key !== 'visualSampleMs' : !Object.is(value, previousIntelligence[key as keyof IntelligenceSettings])));
     const current = ++revision.current;
     latestPreferences.current = parsed.data;
     setAnswerPreferences(parsed.data);
@@ -190,9 +194,25 @@ export default function App() {
     setPreferencesSaving(true);
     saves.current = saves.current.then(async () => {
       try {
-        await chrome.storage.local.set({ [answerPreferencesKey]: parsed.data });
-        persisted.current = parsed.data;
-        if (revision.current === current) setAnswerSettingsNotice('Preferences saved.');
+        // Merge only this operation's fields into the latest stored record.
+        // Chrome storage has no compare-and-swap, so concurrent windows are still not atomic.
+        const stored = await chrome.storage.local.get(answerPreferencesKey);
+        const raw: unknown = stored[answerPreferencesKey];
+        const baseline = answerPreferencesSchema.parse(raw === undefined ? defaultAnswerPreferences : raw);
+        const intelligence = { ...(baseline.intelligence ?? defaultIntelligenceSettings), ...intelligenceChanges };
+        if (!Object.hasOwn(intelligenceChanges, 'visualSampleMs') && baseline.intelligence?.visualSampleMs === undefined) delete intelligence.visualSampleMs;
+        const next = answerPreferencesSchema.parse({
+          ...baseline,
+          ...topChanges,
+          ...(Object.keys(intelligenceChanges).length ? { intelligence } : {}),
+        });
+        await chrome.storage.local.set({ [answerPreferencesKey]: next });
+        persisted.current = next;
+        if (revision.current === current) {
+          latestPreferences.current = next;
+          setAnswerPreferences(next);
+          setAnswerSettingsNotice('Preferences saved.');
+        }
       } catch {
         if (revision.current !== current) return;
         latestPreferences.current = persisted.current;
@@ -227,7 +247,7 @@ export default function App() {
         ignoreOwnSpeech: defaultIntelligenceSettings.ignoreOwnSpeech,
         ...(interval === undefined ? {} : { visualSampleMs: interval }),
       },
-    });
+    }, true);
     setBehaviorResetOpen(false);
   }
   const { appearance, appearanceReady, appearanceLoadFailed, selectAppearance, retryAppearance } =
