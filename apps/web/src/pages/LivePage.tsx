@@ -152,6 +152,7 @@ export default function LivePage() {
   const navigate = useNavigate();
   const { live, phase, capture, controls, invited } = session;
   const [preferencesOpen, setPreferencesOpen] = useState(false);
+  const [appliedInstructions, setAppliedInstructions] = useState('');
   const [contextOpen, setContextOpen] = useState(false);
   const [profile, setProfile] = useState('');
   const [profileNotice, setProfileNotice] = useState('');
@@ -182,6 +183,7 @@ export default function LivePage() {
       setConsent(false);
       setConsentOpen(false);
       setPreferencesOpen(false);
+      setAppliedInstructions('');
       setContextOpen(false);
       setProfile('');
       setProfileNotice('');
@@ -260,8 +262,8 @@ export default function LivePage() {
           <button type="button" className="icon" aria-label="Return to workspace" onClick={closePreferences}><WorkspaceIcon name="close" /></button>
         </header>
         <div className="sm-preferences-body">
-          <SessionAnswerPreferences preferences={preferences} instructions={controls?.sessionInstructions ?? ''} disabled={controlsDisabled || paused}
-            savePreferences={session.setPreferences} saveInstructions={(text) => session.setControl({ type: 'session-instructions', text })} onApplied={closePreferences} />
+          <SessionAnswerPreferences preferences={preferences} instructions={controls?.sessionInstructions ? appliedInstructions : ''} instructionsActive={Boolean(controls?.sessionInstructions)} disabled={controlsDisabled || paused}
+            savePreferences={session.setPreferences} saveInstructions={async (text) => { await session.setControl({ type: 'session-instructions', text }); setAppliedInstructions(text); }} onApplied={closePreferences} />
         </div>
         <footer className="sm-web-settings-footer"><span>Session connected</span><button type="button" onClick={closePreferences}>Workspace</button></footer>
       </section>}

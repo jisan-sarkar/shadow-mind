@@ -66,7 +66,7 @@ it('applies session answer length without overwriting other preferences', async 
   const onApplied = vi.fn();
   try {
     act(() => root.render(
-      <SessionAnswerPreferences preferences={defaultAnswerPreferences} instructions="Existing instructions"
+      <SessionAnswerPreferences preferences={defaultAnswerPreferences} instructions="" instructionsActive
         savePreferences={savePreferences} saveInstructions={saveInstructions} onApplied={onApplied} />,
     ));
     const select = container.querySelector('select')!;

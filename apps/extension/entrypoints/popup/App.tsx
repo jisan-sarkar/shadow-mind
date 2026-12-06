@@ -1060,7 +1060,8 @@ export default function App() {
       invitation={invitation}
       onSupport={openSupport}
       onAbout={openAbout}
-      instructions={status.controls?.sessionInstructions ?? instructionsDraft}
+      instructions={status.controls?.sessionInstructions ? (appliedInstructions ?? '') : ''}
+      instructionsActive={Boolean(status.controls?.sessionInstructions)}
       onInstructions={setInstructionsDraft}
       preferences={answerPreferences}
       savePreferences={async (preferences) => Boolean(await run({ type: 'control', action: { type: 'answer-preferences', preferences } }))}

@@ -28,7 +28,7 @@ type Props = {
   permissions: SessionPermission[]; revokeAll: () => Promise<boolean>;
   invitation?: SessionInvitation | undefined; instructions: string;
   onInstructions: (text: string) => void; saveInstructions: (text: string) => Promise<boolean>;
-  preferences?: AnswerPreferences | undefined; savePreferences: (value: AnswerPreferences) => Promise<boolean>;
+  preferences?: AnswerPreferences | undefined; instructionsActive?: boolean | undefined; savePreferences: (value: AnswerPreferences) => Promise<boolean>;
   onSupport: () => void; onAbout: () => void;
 };
 
@@ -273,7 +273,7 @@ export function PopupPages(props: Props) {
       {page==='history'&&<HistoryPage onRecord={id=>{setRecord(id);go('record');}}/>}
       {page==='record'&&<RecordPage id={record} onDeleted={back}/>}
       {page==='shortcuts'&&<ShortcutsPage/>}
-      {page==='instructions'&&<SessionAnswerPreferences preferences={props.preferences} instructions={props.instructions} disabled={!props.active||props.busy||props.paused} savePreferences={props.savePreferences} saveInstructions={props.saveInstructions} onApplied={props.onClose}/>}
+      {page==='instructions'&&<SessionAnswerPreferences preferences={props.preferences} instructions={props.instructions} instructionsActive={props.instructionsActive} disabled={!props.active||props.busy||props.paused} savePreferences={props.savePreferences} saveInstructions={props.saveInstructions} onApplied={props.onClose}/>}
     </div>
     <footer className="nested-footer"><span data-connected={props.active} data-paused={props.paused}>{props.active?props.paused?'Session paused':props.captureActive?'Capture active':'Session connected':'No active session'}</span><button type="button" className="quiet" onClick={props.onClose}>Workspace</button></footer>
   </main>;

@@ -10,6 +10,7 @@ import type { AnswerPreferences } from '@shadow-mind/shared';
 export function SessionAnswerPreferences({
   preferences = defaultAnswerPreferences,
   instructions,
+  instructionsActive = false,
   disabled,
   savePreferences,
   saveInstructions,
@@ -17,6 +18,7 @@ export function SessionAnswerPreferences({
 }: {
   preferences?: AnswerPreferences | undefined;
   instructions: string;
+  instructionsActive?: boolean | undefined;
   disabled?: boolean | undefined;
   savePreferences: (value: AnswerPreferences) => Promise<unknown>;
   saveInstructions: (value: string) => Promise<unknown>;
@@ -26,6 +28,7 @@ export function SessionAnswerPreferences({
   const [language, setLanguage] = useState(preferences.language);
   const [tone, setTone] = useState(preferences.tone);
   const [draft, setDraft] = useState(instructions);
+  const [clearRequested, setClearRequested] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const languages = [...new Set(['', ...Object.values(speechLanguages), language])]
@@ -43,8 +46,8 @@ export function SessionAnswerPreferences({
       if (length !== preferences.length || language !== preferences.language || tone !== preferences.tone) {
         if (await savePreferences(next.data) === false) throw new Error('Could not apply answer preferences.');
       }
-      if (draft !== instructions) {
-        if (await saveInstructions(draft) === false) throw new Error('Could not apply session instructions.');
+      if (clearRequested || (draft.trim() && draft !== instructions)) {
+        if (await saveInstructions(clearRequested ? '' : draft.trim()) === false) throw new Error('Could not apply session instructions.');
       }
       onApplied();
     } catch (error) {
@@ -82,8 +85,12 @@ export function SessionAnswerPreferences({
         <label className="sm-preference-instructions">
           Session instructions
           <textarea rows={4} maxLength={maxKnowledgeInstructions} value={draft}
-            placeholder="Add custom instructions…" onChange={(event) => setDraft(event.currentTarget.value)} />
+            placeholder="Add custom instructions…" onChange={(event) => { setDraft(event.currentTarget.value); setClearRequested(false); }} />
         </label>
+        {instructionsActive && !instructions && !clearRequested && <small role="status">Session instructions are active. Enter new instructions to replace them, or clear them explicitly.</small>}
+        {instructionsActive && <button type="button" onClick={() => { setDraft(''); setClearRequested(true); }}>
+          {clearRequested ? 'Instructions will be cleared on Apply' : 'Clear session instructions'}
+        </button>}
         <button type="submit" className="primary">{busy ? 'Applying…' : 'Apply preferences'}</button>
       </fieldset>
       {notice && <p role="alert">{notice}</p>}
