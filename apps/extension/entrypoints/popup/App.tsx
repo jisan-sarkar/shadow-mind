@@ -529,17 +529,24 @@ export default function App() {
     return () => cancelAnimationFrame(frame);
   }, [status.askFocus]);
 
-  const askAuthorized = Boolean(status.session && popupConsent?.session === status.session && popupConsent?.authorized);
-  const selectedAudio = audioPreference ?? (status.lastInput === 'tab_audio' || status.source === 'tab_audio' ? 'tab_audio' : 'captions');
+  const askAuthorized = Boolean(
+    status.session && popupConsent?.session === status.session && popupConsent?.authorized,
+  );
+  const selectedAudio =
+    audioPreference ??
+    (status.lastInput === 'tab_audio' || status.source === 'tab_audio' ? 'tab_audio' : 'captions');
   const manual = status.viewerMode === 'manual';
-  const manualAudio = manual && active && (status.source === 'tab_audio' || status.source === 'captions');
+  const manualAudio =
+    manual && active && (status.source === 'tab_audio' || status.source === 'captions');
   const askRequest = useCallback<AskRequest>(
     async (action) => {
       if (!status.session) throw new Error('Create or reconnect to a session first.');
       if (action.type !== 'stop' && !askAuthorized) {
         setAskOpen(true);
         // Prompt for real consent; do not replay a provider request automatically.
-        requestAnimationFrame(() => askPanel.current?.querySelector<HTMLInputElement>('.ask-consent input')?.focus());
+        requestAnimationFrame(() =>
+          askPanel.current?.querySelector<HTMLInputElement>('.ask-consent input')?.focus(),
+        );
         throw new Error('Confirm consent in Ask AI, then retry the action.');
       }
       const reply = await popupCommand({ type: 'ask', action, session: status.session });
@@ -552,7 +559,8 @@ export default function App() {
     [status.session, askAuthorized],
   );
   async function attachmentCommand(command: PopupCommand) {
-    if (!askAuthorized || status.phase !== 'ready' || masterPaused) throw new Error('Confirm consent in an active session before attaching input.');
+    if (!askAuthorized || status.phase !== 'ready' || masterPaused)
+      throw new Error('Confirm consent in an active session before attaching input.');
     if (!status.analysisAllowed) {
       setAnalysisAuthorizationRequest((value) => value + 1);
       throw new Error('Authorize on-demand analysis, then retry the attachment.');
@@ -573,7 +581,9 @@ export default function App() {
       }}
       onReviewPermissions={() => setPermissionsDialogOpen(true)}
       retryQuestion={retryQuestion?.session === status.session ? retryQuestion : undefined}
-      analyzeFrame={visionState === 'active' && !busy ? () => run({ type: 'capture-answer' }) : undefined}
+      analyzeFrame={
+        visionState === 'active' && !busy ? () => run({ type: 'capture-answer' }) : undefined
+      }
       disabled={
         (!askOpen && status.viewerMode !== 'live') ||
         Boolean(masterPaused) ||
@@ -655,16 +665,23 @@ export default function App() {
   );
   async function revokeAskPermission() {
     if (status.session) setPopupConsent({ session: status.session, authorized: false });
-    const streaming = live?.cards.find(({ status, source }) => status === 'streaming' && source === 'ask');
+    const streaming = live?.cards.find(
+      ({ status, source }) => status === 'streaming' && source === 'ask',
+    );
     if (streaming) {
-      try { await askRequest({ type: 'stop', answerId: streaming.id }); }
-      catch { return false; }
+      try {
+        await askRequest({ type: 'stop', answerId: streaming.id });
+      } catch {
+        return false;
+      }
     }
     return true;
   }
   async function revokeAnalysisPermission() {
     // The worker revokes the grant and removes all captured attachments/selection together.
-    return Boolean(await run({ type: 'allow-analysis', authorized: false, session: status.session }));
+    return Boolean(
+      await run({ type: 'allow-analysis', authorized: false, session: status.session }),
+    );
   }
   async function revokeContinuousInput(input: 'audio' | 'vision') {
     if (manual && input === 'audio') return Boolean(await run({ type: 'pause', speechOnly: true }));
@@ -685,23 +702,54 @@ export default function App() {
     }
     return removed;
   }
-  const audioGranted = manual ? manualAudio : audioState === 'active' || audioState === 'authorization' || Boolean(masterPaused?.audio);
-  const videoGranted = visionState === 'active' || visionState === 'authorization' || Boolean(masterPaused?.vision);
+  const audioGranted = manual
+    ? manualAudio
+    : audioState === 'active' || audioState === 'authorization' || Boolean(masterPaused?.audio);
+  const videoGranted =
+    visionState === 'active' || visionState === 'authorization' || Boolean(masterPaused?.vision);
   const inputPermissions: SessionPermission[] = [
     {
-      id: 'audio', label: 'Audio / captions',
-      granted: audioGranted, suspended: Boolean(masterPaused?.audio),
-      status: masterPaused?.audio ? 'Suspended' : manualAudio || audioState === 'active' ? 'Capturing' : audioState === 'authorization' ? 'Awaiting authorization' : 'Not authorized',
+      id: 'audio',
+      label: 'Audio / captions',
+      granted: audioGranted,
+      suspended: Boolean(masterPaused?.audio),
+      status: masterPaused?.audio
+        ? 'Suspended'
+        : manualAudio || audioState === 'active'
+          ? 'Capturing'
+          : audioState === 'authorization'
+            ? 'Awaiting authorization'
+            : 'Not authorized',
       revoke: () => revokeContinuousInput('audio'),
     },
     {
-      id: 'video', label: 'Video sampling',
-      granted: videoGranted, suspended: Boolean(masterPaused?.vision),
-      status: masterPaused?.vision ? 'Suspended' : visionState === 'active' ? 'Capturing' : visionState === 'authorization' ? 'Awaiting authorization' : 'Not authorized',
+      id: 'video',
+      label: 'Video sampling',
+      granted: videoGranted,
+      suspended: Boolean(masterPaused?.vision),
+      status: masterPaused?.vision
+        ? 'Suspended'
+        : visionState === 'active'
+          ? 'Capturing'
+          : visionState === 'authorization'
+            ? 'Awaiting authorization'
+            : 'Not authorized',
       revoke: () => revokeContinuousInput('vision'),
     },
-    { id: 'ask', label: 'Ask AI input', granted: askAuthorized, status: askAuthorized ? 'Authorized in this popup' : 'Not authorized in this popup', revoke: revokeAskPermission },
-    { id: 'analysis', label: 'On-demand analysis', granted: Boolean(status.analysisAllowed), status: status.analysisAllowed ? 'Authorized' : 'Not authorized', revoke: revokeAnalysisPermission },
+    {
+      id: 'ask',
+      label: 'Ask AI input',
+      granted: askAuthorized,
+      status: askAuthorized ? 'Authorized in this popup' : 'Not authorized in this popup',
+      revoke: revokeAskPermission,
+    },
+    {
+      id: 'analysis',
+      label: 'On-demand analysis',
+      granted: Boolean(status.analysisAllowed),
+      status: status.analysisAllowed ? 'Authorized' : 'Not authorized',
+      revoke: revokeAnalysisPermission,
+    },
   ];
   async function revokeAllPermissions() {
     let success = true;
@@ -740,7 +788,15 @@ export default function App() {
       {askComposer}
     </div>
   );
-  const inputTools = <AnalysisTools status={status} busy={busy} shortcut={shortcut} run={run} authorizationRequest={analysisAuthorizationRequest} />;
+  const inputTools = (
+    <AnalysisTools
+      status={status}
+      busy={busy}
+      shortcut={shortcut}
+      run={run}
+      authorizationRequest={analysisAuthorizationRequest}
+    />
+  );
   const recentAnswers = (
     <ConversationFeed
       key={status.session ?? 'session-feed'}
@@ -1408,18 +1464,27 @@ export default function App() {
           profile={selectProfile}
           profileControls={
             <>
-              <button type="button" className="quiet" onClick={openSettings}>Manage context profiles</button>
+              <button type="button" className="quiet" onClick={openSettings}>
+                Manage context profiles
+              </button>
               {historyButton}
             </>
           }
           extraActions={
             <div className="b06-actions">
               {status.viewerMode === 'live' && (
-                <button type="button" onClick={() => setScreen('ready')}><SessionIcon name="qr" /> Session link &amp; QR</button>
+                <button type="button" onClick={() => setScreen('ready')}>
+                  <SessionIcon name="qr" /> Session link &amp; QR
+                </button>
               )}
-              {!active && (!status.vision || status.vision === 'off') && status.viewerMode && status.mediaEnabled && (
-                <button type="button" disabled={busy} onClick={() => act('renew')}>Reconnect companion</button>
-              )}
+              {!active &&
+                (!status.vision || status.vision === 'off') &&
+                status.viewerMode &&
+                status.mediaEnabled && (
+                  <button type="button" disabled={busy} onClick={() => act('renew')}>
+                    Reconnect companion
+                  </button>
+                )}
             </div>
           }
           instructionsActive={Boolean(status.controls?.sessionInstructions)}
@@ -1427,7 +1492,8 @@ export default function App() {
           appliedInstructions={appliedInstructions}
           onInstructionsDraft={setInstructionsDraft}
           saveInstructions={async (text) => {
-            if (!(await run({ type: 'control', action: { type: 'session-instructions', text } }))) return false;
+            if (!(await run({ type: 'control', action: { type: 'session-instructions', text } })))
+              return false;
             setAppliedInstructions(text);
             setInstructionsDraft(text);
             return true;
@@ -1469,11 +1535,47 @@ export default function App() {
             <PopupAskIcon name="shield" />
           </div>
           <div className="b06-auth-icon">
-            <ConnectedIcon name={consent.input === 'resume' ? 'play' : consent.input === 'vision' ? 'video' : consent.source === 'captions' || consent.source === 'selection' ? 'text' : consent.source === 'frame' ? 'screenshot' : 'audio'} />
+            <ConnectedIcon
+              name={
+                consent.input === 'resume'
+                  ? 'play'
+                  : consent.input === 'vision'
+                    ? 'video'
+                    : consent.source === 'captions' || consent.source === 'selection'
+                      ? 'text'
+                      : consent.source === 'frame'
+                        ? 'screenshot'
+                        : 'audio'
+              }
+            />
           </div>
           <div>
-            <h2>{consent.input === 'resume' ? 'Resume capture' : consent.input === 'vision' ? 'Enable video sampling' : consent.source === 'tab_audio' ? 'Enable tab audio' : consent.source === 'captions' ? 'Enable visible captions' : consent.source === 'selection' ? 'Authorize selected text' : 'Authorize frame analysis'}</h2>
-            <p className="muted">{consent.input === 'resume' ? 'Resume the previously enabled inputs after obtaining renewed authorization.' : consent.input === 'vision' ? 'Periodically capture visible frames from the approved tab for authorized AI assistance.' : consent.source === 'tab_audio' ? 'Continuously collect sound playing in the approved tab for transcription and authorized AI assistance, including supported meeting captions.' : consent.source === 'captions' ? 'Collect available meeting captions from the approved tab.' : consent.source === 'selection' ? 'Use text explicitly selected in the approved tab.' : 'Analyze one authorized visual frame.'}</p>
+            <h2>
+              {consent.input === 'resume'
+                ? 'Resume capture'
+                : consent.input === 'vision'
+                  ? 'Enable video sampling'
+                  : consent.source === 'tab_audio'
+                    ? 'Enable tab audio'
+                    : consent.source === 'captions'
+                      ? 'Enable visible captions'
+                      : consent.source === 'selection'
+                        ? 'Authorize selected text'
+                        : 'Authorize frame analysis'}
+            </h2>
+            <p className="muted">
+              {consent.input === 'resume'
+                ? 'Resume the previously enabled inputs after obtaining renewed authorization.'
+                : consent.input === 'vision'
+                  ? 'Periodically capture visible frames from the approved tab for authorized AI assistance.'
+                  : consent.source === 'tab_audio'
+                    ? 'Continuously collect sound playing in the approved tab for transcription and authorized AI assistance, including supported meeting captions.'
+                    : consent.source === 'captions'
+                      ? 'Collect available meeting captions from the approved tab.'
+                      : consent.source === 'selection'
+                        ? 'Use text explicitly selected in the approved tab.'
+                        : 'Analyze one authorized visual frame.'}
+            </p>
           </div>
           <div className="stack b06-source-card">
             <small>Approved source</small>
@@ -1486,12 +1588,20 @@ export default function App() {
             </div>
             <div className="b06-source-meta">
               <small>Input type</small>
-              <span>{consent.input || consent.source === 'tab_audio' || consent.source === 'captions' ? 'Continuous input' : 'One-time action'}</span>
+              <span>
+                {consent.input || consent.source === 'tab_audio' || consent.source === 'captions'
+                  ? 'Continuous input'
+                  : 'One-time action'}
+              </span>
             </div>
             {consent.input === 'resume' && (
               <div className="b06-source-meta">
                 <small>Previously enabled</small>
-                <span>{[masterPaused?.audio ? 'Audio' : '', masterPaused?.vision ? 'Video' : ''].filter(Boolean).join(' · ') || 'None'}</span>
+                <span>
+                  {[masterPaused?.audio ? 'Audio' : '', masterPaused?.vision ? 'Video' : '']
+                    .filter(Boolean)
+                    .join(' · ') || 'None'}
+                </span>
               </div>
             )}
           </div>
@@ -1505,13 +1615,19 @@ export default function App() {
             Everyone has consented to this input and the session permits AI assistance.
           </label>
           <div className="actions b06-auth-buttons">
-            <button
-              onClick={cancelConsent}
-            >
-              Cancel
-            </button>
+            <button onClick={cancelConsent}>Cancel</button>
             <button className="primary" disabled={!acknowledged || busy} onClick={confirm}>
-              {consent.input === 'resume' ? 'Resume capture' : consent.input === 'vision' ? 'Enable video' : consent.source === 'tab_audio' ? 'Enable audio' : consent.source === 'captions' ? 'Enable captions' : consent.source === 'selection' ? 'Allow selected text' : 'Allow frame analysis'}
+              {consent.input === 'resume'
+                ? 'Resume capture'
+                : consent.input === 'vision'
+                  ? 'Enable video'
+                  : consent.source === 'tab_audio'
+                    ? 'Enable audio'
+                    : consent.source === 'captions'
+                      ? 'Enable captions'
+                      : consent.source === 'selection'
+                        ? 'Allow selected text'
+                        : 'Allow frame analysis'}
             </button>
           </div>
         </section>

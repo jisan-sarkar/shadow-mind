@@ -53,19 +53,84 @@ function Fixture() {
   const status = { ...initialStatus(true), analysisAllowed: allowed };
   const cardStatus = state === 'interrupted' ? 'cancelled' : state;
   const live: LiveSnapshot | null =
-    cardStatus === 'completed' || cardStatus === 'streaming' || cardStatus === 'cancelled' || cardStatus === 'failed'
-      ? { revision: 1, armed: true, notice: null, cards: [{ id: 'fixture-answer', question, text: cardStatus === 'failed' ? '' : cardStatus === 'completed' ? answer : 'Caching reduces latency.', status: cardStatus, source: 'ask', createdAt: Date.UTC(2026, 0, 1, 10, 42) }] }
+    cardStatus === 'completed' ||
+    cardStatus === 'streaming' ||
+    cardStatus === 'cancelled' ||
+    cardStatus === 'failed'
+      ? {
+          revision: 1,
+          armed: true,
+          notice: null,
+          cards: [
+            {
+              id: 'fixture-answer',
+              question,
+              text:
+                cardStatus === 'failed'
+                  ? ''
+                  : cardStatus === 'completed'
+                    ? answer
+                    : 'Caching reduces latency.',
+              status: cardStatus,
+              source: 'ask',
+              createdAt: Date.UTC(2026, 0, 1, 10, 42),
+            },
+          ],
+        }
       : state === 'mixed-transcript'
-        ? { revision: 1, armed: true, notice: null, cards: [], conversation: { entries: [
-            { id: 'fixture-caption', text: question, source: 'caption', speaker: 'unknown', final: true, timestamp: Date.UTC(2026, 0, 1, 10, 42) },
-            { id: 'fixture-audio', text: 'What are the trade-offs?', source: 'remote_audio', speaker: 'unknown', final: true, timestamp: Date.UTC(2026, 0, 1, 10, 43) },
-            { id: 'fixture-voice', text: 'Can you provide an example?', source: 'voice', speaker: 'you', final: true, timestamp: Date.UTC(2026, 0, 1, 10, 44) },
-          ] } }
+        ? {
+            revision: 1,
+            armed: true,
+            notice: null,
+            cards: [],
+            conversation: {
+              entries: [
+                {
+                  id: 'fixture-caption',
+                  text: question,
+                  source: 'caption',
+                  speaker: 'unknown',
+                  final: true,
+                  timestamp: Date.UTC(2026, 0, 1, 10, 42),
+                },
+                {
+                  id: 'fixture-audio',
+                  text: 'What are the trade-offs?',
+                  source: 'remote_audio',
+                  speaker: 'unknown',
+                  final: true,
+                  timestamp: Date.UTC(2026, 0, 1, 10, 43),
+                },
+                {
+                  id: 'fixture-voice',
+                  text: 'Can you provide an example?',
+                  source: 'voice',
+                  speaker: 'you',
+                  final: true,
+                  timestamp: Date.UTC(2026, 0, 1, 10, 44),
+                },
+              ],
+            },
+          }
         : null;
-  const request = async () => { throw new Error('Isolated fixture: provider requests are unavailable.'); };
+  const request = async () => {
+    throw new Error('Isolated fixture: provider requests are unavailable.');
+  };
   const readingArea = (
-    <ConversationFeed key={state} id="fixture-session" popupStyle answerCount={live?.cards.length ?? 0} paused={paused} conversation={live?.conversation}>
-      <RecentAnswers live={live} request={request} disabled={paused} onRetry={(text) => setRetryQuestion({ text })} />
+    <ConversationFeed
+      key={state}
+      id="fixture-session"
+      popupStyle
+      answerCount={live?.cards.length ?? 0}
+      paused={paused}
+      conversation={live?.conversation}
+    >
+      <RecentAnswers
+        live={live}
+        request={request}
+        disabled={paused}
+        onRetry={(text) => setRetryQuestion({ text })}
+      />
     </ConversationFeed>
   );
   const toolbarTail = (

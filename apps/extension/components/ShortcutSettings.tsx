@@ -90,8 +90,7 @@ function ShortcutIcon({ name }: { name: string }) {
 const managerAddress = 'chrome://extensions/shortcuts';
 
 type AssignmentState =
-  | { status: 'loading' | 'unavailable' }
-  | { status: 'ready'; bindings: Record<string, string> };
+  { status: 'loading' | 'unavailable' } | { status: 'ready'; bindings: Record<string, string> };
 
 export function ShortcutSettings() {
   const [state, setState] = useState<AssignmentState>({ status: 'loading' });
@@ -168,29 +167,55 @@ export function ShortcutSettings() {
     }
   }
 
-  const assignedCount = state.status === 'ready'
-    ? Object.keys(commands).filter((id) => Boolean(state.bindings[id])).length
-    : null;
-  const missingCount = state.status === 'ready' ? Object.keys(commands).filter((id) => !Object.hasOwn(state.bindings, id)).length : 0;
+  const assignedCount =
+    state.status === 'ready'
+      ? Object.keys(commands).filter((id) => Boolean(state.bindings[id])).length
+      : null;
+  const missingCount =
+    state.status === 'ready'
+      ? Object.keys(commands).filter((id) => !Object.hasOwn(state.bindings, id)).length
+      : 0;
   const renderRows = (items: readonly ShortcutItem[]) => (
     <dl className="shortcut-list">
       {items.map(({ id, icon }) => {
         const assigned = state.status === 'ready' ? state.bindings[id] : undefined;
         // A missing command entry is unknown, not evidence that Chrome left it unassigned.
-        const bindingState = state.status !== 'ready' ? state.status : assigned === undefined ? 'unavailable' : assigned ? 'assigned' : 'unassigned';
+        const bindingState =
+          state.status !== 'ready'
+            ? state.status
+            : assigned === undefined
+              ? 'unavailable'
+              : assigned
+                ? 'assigned'
+                : 'unassigned';
         const keys = assigned ? assigned.split(/\s*\+\s*/) : [];
-        const label = bindingState === 'assigned' ? 'Shortcut: ' + assigned : bindingState === 'unassigned' ? 'Unassigned' : 'Assignment unknown';
+        const label =
+          bindingState === 'assigned'
+            ? 'Shortcut: ' + assigned
+            : bindingState === 'unassigned'
+              ? 'Unassigned'
+              : 'Assignment unknown';
         return (
           <div className="shortcut-row b10-row" data-command-id={id} key={id}>
-            <span className="shortcut-row-icon"><ShortcutIcon name={icon} /></span>
+            <span className="shortcut-row-icon">
+              <ShortcutIcon name={icon} />
+            </span>
             <div className="shortcut-row-copy">
               <dt>{commands[id].name}</dt>
               <dd>{commands[id].description}</dd>
             </div>
-            <dd className="shortcut-row-binding b10-keys" data-state={bindingState} aria-label={label}>
-              {bindingState === 'assigned'
-                ? keys.map((key, index) => <kbd key={index}>{key || '+'}</kbd>)
-                : <span className="b10-unassigned">{bindingState === 'unassigned' ? 'Unassigned' : '—'}</span>}
+            <dd
+              className="shortcut-row-binding b10-keys"
+              data-state={bindingState}
+              aria-label={label}
+            >
+              {bindingState === 'assigned' ? (
+                keys.map((key, index) => <kbd key={index}>{key || '+'}</kbd>)
+              ) : (
+                <span className="b10-unassigned">
+                  {bindingState === 'unassigned' ? 'Unassigned' : '—'}
+                </span>
+              )}
             </dd>
           </div>
         );
@@ -210,51 +235,150 @@ export function ShortcutSettings() {
         <div className="b10-assignment-top">
           <div className="b10-assignment-copy">
             <strong>Browser assignments</strong>
-            <small role="status">{assignedCount === null ? state.status === 'loading' ? 'Reading browser shortcuts…' : 'Could not read assignments' : assignedCount + ' of ' + Object.keys(commands).length + ' commands assigned' + (missingCount ? ' · ' + missingCount + ' unknown' : '')}</small>
+            <small role="status">
+              {assignedCount === null
+                ? state.status === 'loading'
+                  ? 'Reading browser shortcuts…'
+                  : 'Could not read assignments'
+                : assignedCount +
+                  ' of ' +
+                  Object.keys(commands).length +
+                  ' commands assigned' +
+                  (missingCount ? ' · ' + missingCount + ' unknown' : '')}
+            </small>
           </div>
-          <button ref={manage} className="primary shortcut-manage-button" type="button" disabled={opening} onClick={() => void openShortcutManager()}>
+          <button
+            ref={manage}
+            className="primary shortcut-manage-button"
+            type="button"
+            disabled={opening}
+            onClick={() => void openShortcutManager()}
+          >
             {opening ? 'Opening…' : 'Manage Shortcuts'} <ShortcutIcon name="external" />
           </button>
         </div>
         <small>Change key assignments in your browser.</small>
-        {state.status === 'ready' && missingCount > 0 && <div className="b10-status" data-state="unavailable" role="alert"><span>Some registered commands were not returned by Chrome.</span><button type="button" className="quiet" onClick={() => { retryFocus.current = true; setState({ status: 'loading' }); setAttempt((value) => value + 1); }}>Retry</button></div>}
+        {state.status === 'ready' && missingCount > 0 && (
+          <div className="b10-status" data-state="unavailable" role="alert">
+            <span>Some registered commands were not returned by Chrome.</span>
+            <button
+              type="button"
+              className="quiet"
+              onClick={() => {
+                retryFocus.current = true;
+                setState({ status: 'loading' });
+                setAttempt((value) => value + 1);
+              }}
+            >
+              Retry
+            </button>
+          </div>
+        )}
         {state.status !== 'ready' && (
-          <div className="b10-status" data-state={state.status} role={state.status === 'unavailable' ? 'alert' : 'status'}>
+          <div
+            className="b10-status"
+            data-state={state.status}
+            role={state.status === 'unavailable' ? 'alert' : 'status'}
+          >
             <ShortcutIcon name={state.status === 'loading' ? 'regenerate' : 'info'} />
-            <span>{state.status === 'loading' ? 'Loading assignments…' : 'Browser assignments are unavailable.'}</span>
-            {state.status === 'unavailable' && <button type="button" className="quiet" onClick={() => { retryFocus.current = true; setState({ status: 'loading' }); setAttempt((value) => value + 1); }}>Retry</button>}
+            <span>
+              {state.status === 'loading'
+                ? 'Loading assignments…'
+                : 'Browser assignments are unavailable.'}
+            </span>
+            {state.status === 'unavailable' && (
+              <button
+                type="button"
+                className="quiet"
+                onClick={() => {
+                  retryFocus.current = true;
+                  setState({ status: 'loading' });
+                  setAttempt((value) => value + 1);
+                }}
+              >
+                Retry
+              </button>
+            )}
           </div>
         )}
         {openError && (
           <div className="b10-address">
             <p role="alert">Could not open Chrome shortcuts. Open this address manually.</p>
             <label htmlFor="shortcut-manager-address">Browser settings address</label>
-            <input ref={address} id="shortcut-manager-address" readOnly value={managerAddress} onClick={(event) => event.currentTarget.select()} />
-            <button type="button" onClick={() => void copyAddress()}><ShortcutIcon name="copy" /> Copy address</button>
+            <input
+              ref={address}
+              id="shortcut-manager-address"
+              readOnly
+              value={managerAddress}
+              onClick={(event) => event.currentTarget.select()}
+            />
+            <button type="button" onClick={() => void copyAddress()}>
+              <ShortcutIcon name="copy" /> Copy address
+            </button>
             {copyNotice && <small role="status">{copyNotice}</small>}
           </div>
         )}
       </section>
       <section className="shortcut-essential-card" aria-labelledby="shortcut-essential-heading">
         <h3 id="shortcut-essential-heading">Essential shortcuts</h3>
-        <section className="b10-group" aria-label="Session"><h4>Session</h4>{renderRows(essentialShortcuts.slice(0, 5))}</section>
-        <section className="b10-group" aria-label="Capture"><h4>Capture</h4>{renderRows(essentialShortcuts.slice(5))}</section>
+        <section className="b10-group" aria-label="Session">
+          <h4>Session</h4>
+          {renderRows(essentialShortcuts.slice(0, 5))}
+        </section>
+        <section className="b10-group" aria-label="Capture">
+          <h4>Capture</h4>
+          {renderRows(essentialShortcuts.slice(5))}
+        </section>
       </section>
       <details className="shortcut-more-card b10-more">
         <summary>
           <ShortcutIcon name="keyboard" />
-          <span className="shortcut-more-copy"><strong>More shortcuts</strong><small>5 additional commands</small></span>
-          <span className="b10-chevron"><ShortcutIcon name="chevron" /></span>
+          <span className="shortcut-more-copy">
+            <strong>More shortcuts</strong>
+            <small>5 additional commands</small>
+          </span>
+          <span className="b10-chevron">
+            <ShortcutIcon name="chevron" />
+          </span>
         </summary>
         <div className="shortcut-more-content">
-          <section className="b10-group" aria-label="Capture"><h4>Capture</h4>{renderRows(moreShortcuts.slice(0, 2))}</section>
-          <section className="b10-group" aria-label="Interface"><h4>Interface</h4>{renderRows(moreShortcuts.slice(2))}</section>
+          <section className="b10-group" aria-label="Capture">
+            <h4>Capture</h4>
+            {renderRows(moreShortcuts.slice(0, 2))}
+          </section>
+          <section className="b10-group" aria-label="Interface">
+            <h4>Interface</h4>
+            {renderRows(moreShortcuts.slice(2))}
+          </section>
         </div>
       </details>
-      <p className="b10-permission"><ShortcutIcon name="shield" /><span>Shortcuts follow the same session permissions and capture authorization requirements as on-screen controls.</span></p>
+      <p className="b10-permission">
+        <ShortcutIcon name="shield" />
+        <span>
+          Shortcuts follow the same session permissions and capture authorization requirements as
+          on-screen controls.
+        </span>
+      </p>
       <details className="b10-help">
-        <summary><ShortcutIcon name="info" /> Having trouble with shortcuts? <span className="b10-chevron"><ShortcutIcon name="chevron" /></span></summary>
-        <p>Check that the command is assigned, is not conflicting with another shortcut, and that the current session supports the requested action. Check assignments in <button type="button" className="shortcut-inline-link" disabled={opening} onClick={() => void openShortcutManager()}>browser settings</button>.</p>
+        <summary>
+          <ShortcutIcon name="info" /> Having trouble with shortcuts?{' '}
+          <span className="b10-chevron">
+            <ShortcutIcon name="chevron" />
+          </span>
+        </summary>
+        <p>
+          Check that the command is assigned, is not conflicting with another shortcut, and that the
+          current session supports the requested action. Check assignments in{' '}
+          <button
+            type="button"
+            className="shortcut-inline-link"
+            disabled={opening}
+            onClick={() => void openShortcutManager()}
+          >
+            browser settings
+          </button>
+          .
+        </p>
       </details>
     </section>
   );

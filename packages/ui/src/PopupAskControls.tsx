@@ -77,15 +77,33 @@ export function PopupAskMenu({
       const width = Math.min(210, Math.max(80, viewport.clientWidth - 16));
       const above = rect.top - 12;
       const below = viewport.clientHeight - rect.bottom - 12;
-      if (rect.bottom < 0 || rect.top > viewport.clientHeight) { setOpen(false); return; }
+      if (rect.bottom < 0 || rect.top > viewport.clientHeight) {
+        setOpen(false);
+        return;
+      }
       const naturalHeight = menu.scrollHeight + 2;
-      const up = kind === 'input' ? above >= Math.min(naturalHeight, 120) || above > below : below < naturalHeight && above > below;
-      const left = Math.max(8, Math.min(viewport.clientWidth - width - 8, kind === 'input' ? rect.left : rect.right - width));
+      const up =
+        kind === 'input'
+          ? above >= Math.min(naturalHeight, 120) || above > below
+          : below < naturalHeight && above > below;
+      const left = Math.max(
+        8,
+        Math.min(
+          viewport.clientWidth - width - 8,
+          kind === 'input' ? rect.left : rect.right - width,
+        ),
+      );
       const maxHeight = Math.max(40, up ? above : below);
       Object.assign(menu.style, {
-        position: 'fixed', left: left + 'px', right: 'auto', width: width + 'px', maxWidth: width + 'px',
-        top: up ? 'auto' : rect.bottom + 5 + 'px', bottom: up ? viewport.clientHeight - rect.top + 5 + 'px' : 'auto',
-        maxHeight: maxHeight + 'px', overflowY: 'auto',
+        position: 'fixed',
+        left: left + 'px',
+        right: 'auto',
+        width: width + 'px',
+        maxWidth: width + 'px',
+        top: up ? 'auto' : rect.bottom + 5 + 'px',
+        bottom: up ? viewport.clientHeight - rect.top + 5 + 'px' : 'auto',
+        maxHeight: maxHeight + 'px',
+        overflowY: 'auto',
       });
     }
     place();
@@ -99,7 +117,9 @@ export function PopupAskMenu({
   }, [open, kind]);
   useEffect(() => {
     if (!open) return;
-    panel.current?.querySelector<HTMLElement>('button:not(:disabled), summary')?.focus({ preventScroll: true });
+    panel.current
+      ?.querySelector<HTMLElement>('button:not(:disabled), summary')
+      ?.focus({ preventScroll: true });
     function outside(event: Event) {
       if (event.target instanceof Node && !anchor.current?.contains(event.target)) setOpen(false);
     }
@@ -111,7 +131,9 @@ export function PopupAskMenu({
         event.stopPropagation();
       } else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
         const items = Array.from(
-          panel.current?.querySelectorAll<HTMLElement>(':scope > button:not(:disabled), :scope > details > summary') ?? [],
+          panel.current?.querySelectorAll<HTMLElement>(
+            ':scope > button:not(:disabled), :scope > details > summary',
+          ) ?? [],
         );
         const index = items.indexOf(document.activeElement as HTMLElement);
         if (index < 0 || !items.length) return;

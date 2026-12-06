@@ -136,7 +136,12 @@ export function AskComposer({
 }) {
   const [draft, setDraft] = useState(initialDraft);
   const [files, setFiles] = useState<File[]>([]);
-  const [preview, setPreview] = useState<{ name: string; url?: string; text?: string; capturedId?: string }>();
+  const [preview, setPreview] = useState<{
+    name: string;
+    url?: string;
+    text?: string;
+    capturedId?: string;
+  }>();
   const [localConsent, setLocalConsent] = useState(false);
   const consent = consentValue ?? localConsent;
   const setConsent = (value: boolean) => {
@@ -185,7 +190,9 @@ export function AskComposer({
       saveDraft?.(retryQuestion.text);
       setNotice('Review the question and reattach any original material before sending.');
     } else {
-      setNotice('Your existing draft is preserved. Clear it before restoring a different question.');
+      setNotice(
+        'Your existing draft is preserved. Clear it before restoring a different question.',
+      );
     }
     textarea.current?.focus();
   }, [retryQuestion, blocked, saveDraft]);
@@ -199,10 +206,13 @@ export function AskComposer({
   useEffect(() => {
     if (!consent) voice.current?.abort();
   }, [consent]);
-  useEffect(() => () => {
-    permission.current = false;
-    voice.current?.abort();
-  }, []);
+  useEffect(
+    () => () => {
+      permission.current = false;
+      voice.current?.abort();
+    },
+    [],
+  );
   useEffect(() => {
     if (disabled) voice.current?.abort();
   }, [disabled]);
@@ -261,11 +271,17 @@ export function AskComposer({
       if (
         popupStyle &&
         combined.some((file, index) =>
-          combined.slice(0, index).some((other) =>
-            other.name === file.name && other.size === file.size && other.lastModified === file.lastModified,
-          ),
+          combined
+            .slice(0, index)
+            .some(
+              (other) =>
+                other.name === file.name &&
+                other.size === file.size &&
+                other.lastModified === file.lastModified,
+            ),
         )
-      ) throw new Error('Already attached.');
+      )
+        throw new Error('Already attached.');
       const images = combined.filter(isImage).length + externalImages;
       if (
         images > maxAttachments ||
@@ -282,7 +298,9 @@ export function AskComposer({
     if (blocked || !hasInput || !consent || (popupStyle && active)) return;
     void run(async () => {
       if (imageCount > maxAttachments)
-        throw new Error('Attach up to three images or screenshots. Remove an attachment and retry.');
+        throw new Error(
+          'Attach up to three images or screenshots. Remove an attachment and retry.',
+        );
       const images = [];
       const documents = [];
       if (files.length) setNotice('Preparing attachments…');
@@ -305,7 +323,8 @@ export function AskComposer({
       setNotice('Submitting to the configured AI provider…');
       const reply = await request({ type: 'submit', input, authorizedUse: true });
       if (reply.analysisId) setSubmitted(reply.analysisId);
-      else if (popupStyle) throw new Error('Submission was not confirmed. Your draft is preserved.');
+      else if (popupStyle)
+        throw new Error('Submission was not confirmed. Your draft is preserved.');
       setNotice('');
     });
   }
@@ -353,7 +372,13 @@ export function AskComposer({
 
   return (
     <form
-      className={popupStyle ? 'ask-composer ask-compact b05-composer' : compact ? 'ask-composer ask-compact' : 'ask-composer'}
+      className={
+        popupStyle
+          ? 'ask-composer ask-compact b05-composer'
+          : compact
+            ? 'ask-composer ask-compact'
+            : 'ask-composer'
+      }
       aria-labelledby={heading + '-label'}
       onSubmit={(event) => {
         event.preventDefault();
@@ -366,25 +391,51 @@ export function AskComposer({
         }
       }}
     >
-      <label htmlFor={heading} id={heading + '-label'} className={popupStyle ? 'ask-heading sr-only' : 'ask-heading'}>
+      <label
+        htmlFor={heading}
+        id={heading + '-label'}
+        className={popupStyle ? 'ask-heading sr-only' : 'ask-heading'}
+      >
         Ask AI
       </label>
       {popupStyle && voiceReview !== undefined && (
         <div className="b05-review" role="status">
-          <span><PopupAskIcon name="check" /> Transcription ready</span>
-          <button type="button" disabled={blocked} onClick={() => { edit(voiceReview); setVoiceReview(undefined); textarea.current?.focus(); }}>Discard</button>
+          <span>
+            <PopupAskIcon name="check" /> Transcription ready
+          </span>
+          <button
+            type="button"
+            disabled={blocked}
+            onClick={() => {
+              edit(voiceReview);
+              setVoiceReview(undefined);
+              textarea.current?.focus();
+            }}
+          >
+            Discard
+          </button>
           <small>Review and edit your question before sending.</small>
         </div>
       )}
       {files.length > 0 && (
-        <ul className={popupStyle ? 'ask-files b05-chips' : 'ask-files'} aria-label="Attached files">
+        <ul
+          className={popupStyle ? 'ask-files b05-chips' : 'ask-files'}
+          aria-label="Attached files"
+        >
           {files.map((file, index) => (
-            <li className={popupStyle ? 'b05-chip' : undefined} key={`${file.name}:${file.lastModified}:${index}`}>
+            <li
+              className={popupStyle ? 'b05-chip' : undefined}
+              key={`${file.name}:${file.lastModified}:${index}`}
+            >
               <button
                 type="button"
                 className={popupStyle ? 'b05-chip-preview' : undefined}
                 title={popupStyle ? 'Preview ' + file.name : undefined}
-                aria-label={popupStyle ? file.name + ' · ' + Math.max(1, Math.ceil(file.size / 1024)) + ' KiB' : undefined}
+                aria-label={
+                  popupStyle
+                    ? file.name + ' · ' + Math.max(1, Math.ceil(file.size / 1024)) + ' KiB'
+                    : undefined
+                }
                 disabled={blocked}
                 onClick={async (event) => {
                   previewTrigger.current = event.currentTarget;
@@ -407,8 +458,21 @@ export function AskComposer({
                 }}
               >
                 {popupStyle ? (
-                  <><PopupAskIcon name={isImage(file) ? 'image' : 'file'} /><span><strong>{file.name}</strong><small>{isImage(file) ? 'Image' : 'Document'} · {Math.max(1, Math.ceil(file.size / 1024))} KiB</small></span></>
-                ) : <>{file.name} · {Math.max(1, Math.ceil(file.size / 1024))} KiB</>}
+                  <>
+                    <PopupAskIcon name={isImage(file) ? 'image' : 'file'} />
+                    <span>
+                      <strong>{file.name}</strong>
+                      <small>
+                        {isImage(file) ? 'Image' : 'Document'} ·{' '}
+                        {Math.max(1, Math.ceil(file.size / 1024))} KiB
+                      </small>
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    {file.name} · {Math.max(1, Math.ceil(file.size / 1024))} KiB
+                  </>
+                )}
               </button>
               <button
                 type="button"
@@ -442,17 +506,40 @@ export function AskComposer({
         <div className="b05-chips" aria-label="Captured screenshot attachments">
           {capturedImages.map(({ id }, index) => (
             <div key={id} className="b05-chip">
-              <button type="button" className="b05-chip-preview" disabled={blocked || !previewCapturedImage} aria-label={'Inspect attached screenshot ' + (index + 1)} onClick={(event) => { previewTrigger.current = event.currentTarget; void run(async () => {
-                if (!previewCapturedImage) return;
-                const url = await previewCapturedImage(id);
-                setPreview({ name: 'Screenshot ' + (index + 1), url, capturedId: id });
-              }); }}>
-                <PopupAskIcon name="image" /><span><strong>Screenshot {index + 1}</strong><small>Image</small></span>
+              <button
+                type="button"
+                className="b05-chip-preview"
+                disabled={blocked || !previewCapturedImage}
+                aria-label={'Inspect attached screenshot ' + (index + 1)}
+                onClick={(event) => {
+                  previewTrigger.current = event.currentTarget;
+                  void run(async () => {
+                    if (!previewCapturedImage) return;
+                    const url = await previewCapturedImage(id);
+                    setPreview({ name: 'Screenshot ' + (index + 1), url, capturedId: id });
+                  });
+                }}
+              >
+                <PopupAskIcon name="image" />
+                <span>
+                  <strong>Screenshot {index + 1}</strong>
+                  <small>Image</small>
+                </span>
               </button>
-              <button type="button" className="b05-chip-remove" aria-label={'Remove attached screenshot ' + (index + 1)} disabled={blocked || !removeCapturedImage} onClick={() => void run(async () => {
-                await removeCapturedImage?.(id);
-                if (preview?.capturedId === id) setPreview(undefined);
-              })}><PopupAskIcon name="close" /></button>
+              <button
+                type="button"
+                className="b05-chip-remove"
+                aria-label={'Remove attached screenshot ' + (index + 1)}
+                disabled={blocked || !removeCapturedImage}
+                onClick={() =>
+                  void run(async () => {
+                    await removeCapturedImage?.(id);
+                    if (preview?.capturedId === id) setPreview(undefined);
+                  })
+                }
+              >
+                <PopupAskIcon name="close" />
+              </button>
             </div>
           ))}
         </div>
@@ -460,19 +547,35 @@ export function AskComposer({
       {selection && (
         <div className={popupStyle ? 'ask-selection b05-chip' : 'ask-selection'}>
           {popupStyle ? (
-            <button type="button" className="b05-chip-preview" disabled={blocked} onClick={(event) => { previewTrigger.current = event.currentTarget; setPreview({ name: 'Selected text', text: selection }); }}>
-              <PopupAskIcon name="text" /><span><strong>Selected text</strong><small>{selection.length} characters</small></span>
+            <button
+              type="button"
+              className="b05-chip-preview"
+              disabled={blocked}
+              onClick={(event) => {
+                previewTrigger.current = event.currentTarget;
+                setPreview({ name: 'Selected text', text: selection });
+              }}
+            >
+              <PopupAskIcon name="text" />
+              <span>
+                <strong>Selected text</strong>
+                <small>{selection.length} characters</small>
+              </span>
             </button>
-          ) : <span>Selected text · {selection.length} characters</span>}{' '}
+          ) : (
+            <span>Selected text · {selection.length} characters</span>
+          )}{' '}
           <button
             type="button"
             disabled={blocked}
             aria-label="Remove selection"
             className={popupStyle ? 'b05-chip-remove' : undefined}
-            onClick={() => void run(async () => {
-              await clearSelection?.();
-              if (preview?.name === 'Selected text') setPreview(undefined);
-            })}
+            onClick={() =>
+              void run(async () => {
+                await clearSelection?.();
+                if (preview?.name === 'Selected text') setPreview(undefined);
+              })
+            }
           >
             {popupStyle ? <PopupAskIcon name="close" /> : 'Remove selection'}
           </button>
@@ -495,7 +598,13 @@ export function AskComposer({
         id={heading}
         ref={textarea}
         rows={Math.min(4, Math.max(compact ? 1 : 2, draft.split('\n').length))}
-        placeholder={popupStyle ? disabled ? 'Resume your session to ask AI' : 'Ask about your session…' : 'Ask anything about your current session…'}
+        placeholder={
+          popupStyle
+            ? disabled
+              ? 'Resume your session to ask AI'
+              : 'Ask about your session…'
+            : 'Ask anything about your current session…'
+        }
         maxLength={maxAskText}
         value={draft}
         disabled={popupStyle ? blocked || Boolean(active) : pending || Boolean(submitted)}
@@ -528,7 +637,11 @@ export function AskComposer({
           ? 'Text, files and voice go to your AI provider.'
           : 'Submitted content and voice are sent to the configured provider.'}
       </label>
-      <div className={popupStyle ? recording ? 'ask-bar b05-record-actions' : 'ask-bar b05-tools' : 'ask-bar'}>
+      <div
+        className={
+          popupStyle ? (recording ? 'ask-bar b05-record-actions' : 'ask-bar b05-tools') : 'ask-bar'
+        }
+      >
         <input
           hidden
           type="file"
@@ -582,14 +695,56 @@ export function AskComposer({
         )}
         {popupStyle && !recording && (
           <>
-            <PopupAskMenu label="More input tools" kind="input" disabled={blocked || Boolean(active)}>
-              {(close) => <>
-                <button type="button" disabled={!screenshot || !consent || imageCount >= maxAttachments} onClick={() => { close(); if (screenshot) void run(screenshot); }}><PopupAskIcon name="shot" /> Attach screenshot</button>
-                <button type="button" disabled={!selectText || !consent} onClick={() => { close(); if (selectText) void run(selectText); }}><PopupAskIcon name="text" /> Attach selected text</button>
-                <button type="button" disabled={!analyzeFrame || !consent} onClick={() => { close(); if (analyzeFrame) void run(analyzeFrame); }}><PopupAskIcon name="video" /> Analyze video frame</button>
-                <button type="button" onClick={() => { close(); if (onReviewPermissions) onReviewPermissions(); else consentControl.current?.focus(); }}><PopupAskIcon name="shield" /> Review permissions</button>
-                <small>Images: 3 · Documents: 2, 96 KiB each</small>
-              </>}
+            <PopupAskMenu
+              label="More input tools"
+              kind="input"
+              disabled={blocked || Boolean(active)}
+            >
+              {(close) => (
+                <>
+                  <button
+                    type="button"
+                    disabled={!screenshot || !consent || imageCount >= maxAttachments}
+                    onClick={() => {
+                      close();
+                      if (screenshot) void run(screenshot);
+                    }}
+                  >
+                    <PopupAskIcon name="shot" /> Attach screenshot
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!selectText || !consent}
+                    onClick={() => {
+                      close();
+                      if (selectText) void run(selectText);
+                    }}
+                  >
+                    <PopupAskIcon name="text" /> Attach selected text
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!analyzeFrame || !consent}
+                    onClick={() => {
+                      close();
+                      if (analyzeFrame) void run(analyzeFrame);
+                    }}
+                  >
+                    <PopupAskIcon name="video" /> Analyze video frame
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      close();
+                      if (onReviewPermissions) onReviewPermissions();
+                      else consentControl.current?.focus();
+                    }}
+                  >
+                    <PopupAskIcon name="shield" /> Review permissions
+                  </button>
+                  <small>Images: 3 · Documents: 2, 96 KiB each</small>
+                </>
+              )}
             </PopupAskMenu>
             <span className="b05-spacer" />
           </>
@@ -620,32 +775,48 @@ export function AskComposer({
             disabled={pending}
             onClick={() => void run(() => request({ type: 'stop', answerId: active.id }))}
           >
-            {popupStyle ? <><PopupAskIcon name="stop" /><span className="sr-only">Stop Generation</span></> : 'Stop Generation'}
+            {popupStyle ? (
+              <>
+                <PopupAskIcon name="stop" />
+                <span className="sr-only">Stop Generation</span>
+              </>
+            ) : (
+              'Stop Generation'
+            )}
           </button>
         )}
-        {(!popupStyle || (!active && !recording)) && <button
-          type="submit"
-          className={popupStyle ? 'primary ask-send' : 'primary'}
-          aria-label="Send"
-          title="Send question"
-          disabled={
-            blocked ||
-            !hasInput ||
-            !consent ||
-            Boolean(
-              live?.cards.some(
-                ({ status, source }) =>
-                  status === 'streaming' && (source === 'ask' || source === 'on-demand'),
-              ),
-            )
-          }
-        >
-          {popupStyle ? <PopupAskIcon name="arrow" /> : 'Send'}
-        </button>}
+        {(!popupStyle || (!active && !recording)) && (
+          <button
+            type="submit"
+            className={popupStyle ? 'primary ask-send' : 'primary'}
+            aria-label="Send"
+            title="Send question"
+            disabled={
+              blocked ||
+              !hasInput ||
+              !consent ||
+              Boolean(
+                live?.cards.some(
+                  ({ status, source }) =>
+                    status === 'streaming' && (source === 'ask' || source === 'on-demand'),
+                ),
+              )
+            }
+          >
+            {popupStyle ? <PopupAskIcon name="arrow" /> : 'Send'}
+          </button>
+        )}
       </div>
       {popupStyle && recording === 'recording' && (
         <div className="b05-record" aria-label="Microphone recording">
-          <div className="b05-record-top"><span><i /> Recording</span><span>{elapsed}s / {maxVoiceSeconds}s</span></div>
+          <div className="b05-record-top">
+            <span>
+              <i /> Recording
+            </span>
+            <span>
+              {elapsed}s / {maxVoiceSeconds}s
+            </span>
+          </div>
           <progress value={elapsed} max={maxVoiceSeconds} aria-label="Recording duration" />
           <small>Microphone recording · Stop to review before sending.</small>
         </div>

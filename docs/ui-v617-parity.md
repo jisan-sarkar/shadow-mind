@@ -243,7 +243,6 @@ CI run 47568825134, tested revision `eee426e6074893747ce249cd1eb8d82314f917e6`, 
 - Effective B14 reference audited against background badge/tooltip, context menu registration, shortcut handling, native capture authorization and actual offscreen status publication. Initial implementation publishes real lifecycle, paused and source metadata alongside existing capture indicators and derives toolbar titles from those states. IMG takes precedence over ON, and the underlying badge/title are restored when image activity ends. No simulated native UI or browser permission prompts. Actual media indicators remain browser-managed and separate from overlay visibility. Title-update failure does not invalidate successful badge acknowledgement.
 - Remaining: review context-menu eligibility and action feedback, tooltip lifecycle and recovery, restricted/changed-document and permission-denial handling, actual image badge restoration and close/end transitions; update source assertions for browser-level states and ensure all 13 shortcuts remain intact. Preserve native browser permission ownership and capture privacy. No automatic CI monitoring or merge/deployment; final verified release parity remains deferred.
 
-
 ## Batch 14 — implementation pass completion (verification deferred)
 
 - Browser toolbar presentation is derived from actual offscreen session phase/outcome, paused state, audio/captions, vision authorization, image work and observed overlay-close transitions. The real Chrome badge remains empty when capture is off, ON for active audio/captions or authorized vision, and IMG while an image operation is in progress; IMG takes priority. Underlying state is restored after the image operation's finally path. Titles are serialized with badge updates and action feedback is transient; a title failure does not negate successful badge acknowledgement. On worker startup the current session is read without starting capture; a revision guard protects newer publications. Failed offscreen indicator acknowledgements permit another publish. After background-worker restart a historical overlay-close transition may no longer be known; report the actual current capture state instead of inventing closure history.
@@ -255,23 +254,23 @@ CI run 47568825134, tested revision `eee426e6074893747ce249cd1eb8d82314f917e6`, 
 
 Review basis: the current integration files, frozen reference, historical parity ledger and dev-to-integration changed-file inventory. The frozen HTML Git blob `9c5b9830b75a2ea06039d29a789ab15a36e8da27` and returned content exactly match revision `1504f082c550e7d0facb847653404254745763b6`. This is an identity check against the previously recorded checksum, not a new Chromium rendering or SHA-256 computation. The audit inspected principal component/contract wiring and scope, not an exhaustive line-by-line security review or runtime proof.
 
-| Batch | Primary source reviewed | Review status / limitation |
-| --- | --- | --- |
-| 00 | Frozen HTML fixture and preflight ledger | Historical preflight approved; reference identity retained. |
-| 01 | foundation.css, shared tokens and settings style scope | Historical scoped acceptance; current visual regression not rerun. |
-| 02 | BeforeConnection.tsx | Historical scoped acceptance; real profiles and connect routes retained. |
-| 03 | SessionReady.tsx, existing session lifecycle | Historical scoped acceptance; unsupported reusable invitations and live restoration remain gated/fixture-only. |
-| 04 | ConnectedPopup.tsx, AnalysisTools and connected shell | Historical 201/201 matched regions; not whole popup/direct-live parity and not rerun. |
-| 05 | AskComposer.tsx, feed/answer components and native fixture | Source pass; consent visible and real request paths retained. Exact 45-region gate and expanded interaction assertions require execution. |
-| 06 | SessionOptions.tsx and existing popup permission operations | Source pass; local Ask AI grant and capture revocation semantics retained, live captions-only switching unavailable, applied context text not fabricated on reconnect. |
-| 07 | AiConfiguration.tsx and extension settings layout | Source pass; authenticated operations and revisions retained. Credential cleanup locator and recovery need execution. |
-| 08 | CaptureSettings.tsx and storage reader | Source pass; original quality and interval values, rollback and retry. Not atomic across browser windows. |
-| 09 | AnswerBehavior.tsx and scoped restore | Source pass; reset enumerates behavior fields, retains sampling. Persistence and validation need execution. |
-| 10 | ShortcutSettings.tsx, commands.ts, manifest | Source pass; all 13 unchanged real commands and actual assignment reads. Browser owns assignment editor. |
-| 11 | theme.ts, AnswerVoice.tsx, Settings and overlay geometry | Source pass; local speech only and scoped appearance reset. Actual speech and geometry reset need execution. |
-| 12 | SupportInterfaces.tsx and authorized Settings routes | Source pass; real health test and five-field diagnostic whitelist. Actual download, timeout and clipboard behavior need execution. |
-| 13 | meeting-overlay.ts, background and session manager | Source pass; closed shadow root, permission handoff and screenshot masking retained. Files/mic/full preview remain popup-only; loss/expiry removes overlay. |
-| 14 | background.ts, offscreen/main.ts, selected-caption.ts, native assertions | Source pass; actual badge/title lifecycle, native context menu, selection safety and recovery. Native API behavior remains untested. |
+| Batch | Primary source reviewed                                                  | Review status / limitation                                                                                                                                             |
+| ----- | ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 00    | Frozen HTML fixture and preflight ledger                                 | Historical preflight approved; reference identity retained.                                                                                                            |
+| 01    | foundation.css, shared tokens and settings style scope                   | Historical scoped acceptance; current visual regression not rerun.                                                                                                     |
+| 02    | BeforeConnection.tsx                                                     | Historical scoped acceptance; real profiles and connect routes retained.                                                                                               |
+| 03    | SessionReady.tsx, existing session lifecycle                             | Historical scoped acceptance; unsupported reusable invitations and live restoration remain gated/fixture-only.                                                         |
+| 04    | ConnectedPopup.tsx, AnalysisTools and connected shell                    | Historical 201/201 matched regions; not whole popup/direct-live parity and not rerun.                                                                                  |
+| 05    | AskComposer.tsx, feed/answer components and native fixture               | Source pass; consent visible and real request paths retained. Exact 45-region gate and expanded interaction assertions require execution.                              |
+| 06    | SessionOptions.tsx and existing popup permission operations              | Source pass; local Ask AI grant and capture revocation semantics retained, live captions-only switching unavailable, applied context text not fabricated on reconnect. |
+| 07    | AiConfiguration.tsx and extension settings layout                        | Source pass; authenticated operations and revisions retained. Credential cleanup locator and recovery need execution.                                                  |
+| 08    | CaptureSettings.tsx and storage reader                                   | Source pass; original quality and interval values, rollback and retry. Not atomic across browser windows.                                                              |
+| 09    | AnswerBehavior.tsx and scoped restore                                    | Source pass; reset enumerates behavior fields, retains sampling. Persistence and validation need execution.                                                            |
+| 10    | ShortcutSettings.tsx, commands.ts, manifest                              | Source pass; all 13 unchanged real commands and actual assignment reads. Browser owns assignment editor.                                                               |
+| 11    | theme.ts, AnswerVoice.tsx, Settings and overlay geometry                 | Source pass; local speech only and scoped appearance reset. Actual speech and geometry reset need execution.                                                           |
+| 12    | SupportInterfaces.tsx and authorized Settings routes                     | Source pass; real health test and five-field diagnostic whitelist. Actual download, timeout and clipboard behavior need execution.                                     |
+| 13    | meeting-overlay.ts, background and session manager                       | Source pass; closed shadow root, permission handoff and screenshot masking retained. Files/mic/full preview remain popup-only; loss/expiry removes overlay.            |
+| 14    | background.ts, offscreen/main.ts, selected-caption.ts, native assertions | Source pass; actual badge/title lifecycle, native context menu, selection safety and recovery. Native API behavior remains untested.                                   |
 
 ### Review boundaries and remaining release gates
 
@@ -280,25 +279,24 @@ Review basis: the current integration files, frozen reference, historical parity
 - Open verification work: compile/typecheck, lint/format, unit/component, native integration, package/smoke and same-environment visual comparisons, including reruns of the earlier scoped approvals. Known historical native credential-removal failure is not considered resolved merely because the locator was changed. No fresh image results or interaction pass counts exist for Batches 05–14. The latest head may contain further regressions or formatting/type errors; source inspection does not certify absence of such errors.
 - Review PR #3 as draft, with these limitations visible at the top. Do not mark verified, merge, deploy, start monitoring, or widen scope without explicit owner direction.
 
-
 ## Final source quality and security audit — follow-up pass
 
 Scope: source inspection of principal extension production components and interaction paths across batches 00–14, shared UI components used by the extension, all extension stylesheets, and relevant regression assertions. No CI status inspection, monitoring, compilation, test execution, or visual capture was performed. Findings below describe implemented source changes, not demonstrated runtime results.
 
-| Batch | Review and disposition |
-|---|---|
-| 00 | Rechecked scope and immutable reference; keep integration branch isolated. |
-| 01 | Reviewed token and stylesheet references across shared and extension styles; no undefined custom-property names found in the lexical scan. Computed styles and cascade still need browser review. |
-| 02–04 | Corrected outside-focus dismissal, stale share-dialog close handling, and initial focus on an enabled connected-menu item. |
+| Batch | Review and disposition                                                                                                                                                                                                                                                                                          |
+| ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 00    | Rechecked scope and immutable reference; keep integration branch isolated.                                                                                                                                                                                                                                      |
+| 01    | Reviewed token and stylesheet references across shared and extension styles; no undefined custom-property names found in the lexical scan. Computed styles and cascade still need browser review.                                                                                                               |
+| 02–04 | Corrected outside-focus dismissal, stale share-dialog close handling, and initial focus on an enabled connected-menu item.                                                                                                                                                                                      |
 | 05–06 | Enforced popup consent for generation/refinement and separate on-demand analysis grants for captured attachments. Revalidate captured input before submission, clear selection and queued images on revocation, cancel pending capture, preserve unconfirmed drafts, and position menus within viewport bounds. |
-| 07 | Apply provider validation consistently on submit; ignore aborted capability results and hide cleared token. Existing authenticated provider API unchanged. |
-| 08 | Parse stored screenshot quality strictly; observe external preference updates and retain retry behavior. |
-| 09 | Merge changed preference fields against the latest stored record, preserve sample cadence during behavior reset, and correct feedback text wrapping. |
-| 10 | Reviewed shortcut assignment component and existing command registry; no command or manifest changes. |
-| 11 | Reject malformed appearance and voice preferences while preserving valid legacy theme values; surface storage-read failures. |
-| 12 | Clear stale health-check timestamp when a new request begins. |
-| 13 | Bind overlay requests to session identity and visible approved document, discard stale responses, sanitize hidden state, correct mode control busy/restore behavior, and handle speech engine failures during teardown. |
-| 14 | Require document identity for selected captions and use editable-safe selection extraction. Existing browser permissions and shortcut definitions preserved. |
+| 07    | Apply provider validation consistently on submit; ignore aborted capability results and hide cleared token. Existing authenticated provider API unchanged.                                                                                                                                                      |
+| 08    | Parse stored screenshot quality strictly; observe external preference updates and retain retry behavior.                                                                                                                                                                                                        |
+| 09    | Merge changed preference fields against the latest stored record, preserve sample cadence during behavior reset, and correct feedback text wrapping.                                                                                                                                                            |
+| 10    | Reviewed shortcut assignment component and existing command registry; no command or manifest changes.                                                                                                                                                                                                           |
+| 11    | Reject malformed appearance and voice preferences while preserving valid legacy theme values; surface storage-read failures.                                                                                                                                                                                    |
+| 12    | Clear stale health-check timestamp when a new request begins.                                                                                                                                                                                                                                                   |
+| 13    | Bind overlay requests to session identity and visible approved document, discard stale responses, sanitize hidden state, correct mode control busy/restore behavior, and handle speech engine failures during teardown.                                                                                         |
+| 14    | Require document identity for selected captions and use editable-safe selection extraction. Existing browser permissions and shortcut definitions preserved.                                                                                                                                                    |
 
 Native regression source updated to exercise explicit attachment authorization separately from Ask AI consent, verify no attachment/provider submission before authorization, scope consent locators, and reflect recovery after corrected quality storage. Assertions are unexecuted.
 

@@ -88,12 +88,14 @@ export function AnswerActions({
               <PopupAskMenu label="More answer actions" kind="answer">
                 {(close) => (
                   <>
-                    {([
-                      ['shorten', 'short'],
-                      ['expand', 'long'],
-                      ['simplify', 'text'],
-                      ['explain', 'bulb'],
-                    ] as const).map(([operation, icon]) => (
+                    {(
+                      [
+                        ['shorten', 'short'],
+                        ['expand', 'long'],
+                        ['simplify', 'text'],
+                        ['explain', 'bulb'],
+                      ] as const
+                    ).map(([operation, icon]) => (
                       <button
                         key={operation}
                         type="button"

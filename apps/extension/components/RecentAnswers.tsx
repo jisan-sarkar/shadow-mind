@@ -17,10 +17,21 @@ function CodeBlock({ node }: { node: Exclude<AnswerNode, string> }) {
     <div className="b05-code">
       <div>
         <span>Code</span>
-        <button type="button" aria-label="Copy code block" title="Copy code" onClick={async () => {
-          try { await navigator.clipboard.writeText(nodeText(node)); setNotice('Copied.'); }
-          catch { setNotice('Could not copy code.'); }
-        }}><PopupAskIcon name="copy" /></button>
+        <button
+          type="button"
+          aria-label="Copy code block"
+          title="Copy code"
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(nodeText(node));
+              setNotice('Copied.');
+            } catch {
+              setNotice('Could not copy code.');
+            }
+          }}
+        >
+          <PopupAskIcon name="copy" />
+        </button>
       </div>
       <pre tabIndex={0}>{elements(node.children)}</pre>
       {notice && <small role="status">{notice}</small>}
@@ -33,7 +44,12 @@ function elements(nodes: AnswerNode[]) {
     if (typeof node === 'string') return node;
     if (node.tag === 'hr' || node.tag === 'br') return createElement(node.tag, { key });
     if (node.tag === 'pre') return <CodeBlock key={key} node={node} />;
-    if (node.tag === 'table') return <div key={key} className="b05-table" tabIndex={0} role="region" aria-label="Answer table"><table>{elements(node.children)}</table></div>;
+    if (node.tag === 'table')
+      return (
+        <div key={key} className="b05-table" tabIndex={0} role="region" aria-label="Answer table">
+          <table>{elements(node.children)}</table>
+        </div>
+      );
     return createElement(
       node.tag,
       {
@@ -75,18 +91,18 @@ const Answer = memo(function Answer({
     <li className="recent-answer b05-answer" data-answer-id={id}>
       <div className="b05-answer-top">
         <p className={'answer-meta ' + (status === 'cancelled' ? 'interrupted' : status)}>
-        {!Number.isNaN(date.getTime()) && (
-          <time dateTime={date.toISOString()}>
-            {date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
-          </time>
-        )}
-        {source && <> · {liveSourceLabels[source]}</>}
-        {attachmentCount && attachmentCount > 1 ? ` · ${attachmentCount} attachments` : ''}
-        {documentCount ? ` · ${documentCount} document${documentCount === 1 ? '' : 's'}` : ''}
-        {parentId && ' · Answer variant'}
-        {status === 'streaming' && ' · Generating…'}
-        {status === 'failed' && ' · Failed'}
-        {status === 'cancelled' && ' · Interrupted'}
+          {!Number.isNaN(date.getTime()) && (
+            <time dateTime={date.toISOString()}>
+              {date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+            </time>
+          )}
+          {source && <> · {liveSourceLabels[source]}</>}
+          {attachmentCount && attachmentCount > 1 ? ` · ${attachmentCount} attachments` : ''}
+          {documentCount ? ` · ${documentCount} document${documentCount === 1 ? '' : 's'}` : ''}
+          {parentId && ' · Answer variant'}
+          {status === 'streaming' && ' · Generating…'}
+          {status === 'failed' && ' · Failed'}
+          {status === 'cancelled' && ' · Interrupted'}
         </p>
         {request && (
           <AnswerActions
@@ -94,7 +110,15 @@ const Answer = memo(function Answer({
             card={{ id, question, text, status, createdAt }}
             request={request}
             disabled={disabled}
-            voice={status === 'completed' && <AnswerVoice text={text} audioBlocked={Boolean(audioBlocked)} summaryLabel="Play answer" />}
+            voice={
+              status === 'completed' && (
+                <AnswerVoice
+                  text={text}
+                  audioBlocked={Boolean(audioBlocked)}
+                  summaryLabel="Play answer"
+                />
+              )
+            }
           />
         )}
       </div>
@@ -102,16 +126,34 @@ const Answer = memo(function Answer({
       {(text || status === 'streaming') && (
         <div className="markdown b05-markdown" dir="auto">
           {elements(answerMarkdown(text))}
-          {status === 'streaming' && <span className="b05-stream-cursor" aria-hidden="true">▍</span>}
+          {status === 'streaming' && (
+            <span className="b05-stream-cursor" aria-hidden="true">
+              ▍
+            </span>
+          )}
         </div>
       )}
       {status === 'failed' && (
         <>
-          <div className="b05-answer-error" role="status"><PopupAskIcon name="info" /><span>Generation failed. Your question is preserved.</span></div>
-          {onRetry && <button className="b05-retry" type="button" disabled={disabled} onClick={() => onRetry(question)}><PopupAskIcon name="refresh" /> Retry answer</button>}
+          <div className="b05-answer-error" role="status">
+            <PopupAskIcon name="info" />
+            <span>Generation failed. Your question is preserved.</span>
+          </div>
+          {onRetry && (
+            <button
+              className="b05-retry"
+              type="button"
+              disabled={disabled}
+              onClick={() => onRetry(question)}
+            >
+              <PopupAskIcon name="refresh" /> Retry answer
+            </button>
+          )}
         </>
       )}
-      {status === 'cancelled' && <div className="b05-interrupted">Generation stopped · Partial answer preserved.</div>}
+      {status === 'cancelled' && (
+        <div className="b05-interrupted">Generation stopped · Partial answer preserved.</div>
+      )}
       <AnswerSources
         profile={knowledgeProfile}
         sources={knowledgeSources}
@@ -125,7 +167,9 @@ const Answer = memo(function Answer({
             .catch(() => {})
         }
       />
-      {!request && status === 'completed' && <AnswerVoice text={text} audioBlocked={Boolean(audioBlocked)} />}
+      {!request && status === 'completed' && (
+        <AnswerVoice text={text} audioBlocked={Boolean(audioBlocked)} />
+      )}
     </li>
   );
 });
@@ -154,8 +198,14 @@ export default function RecentAnswers({
       return;
     }
     const saved = anchor.current;
-    const card = saved && Array.from(element.querySelectorAll<HTMLElement>('[data-answer-id]')).find((item) => item.dataset.answerId === saved.id);
-    if (saved && card) element.scrollTop += card.getBoundingClientRect().top - element.getBoundingClientRect().top - saved.offset;
+    const card =
+      saved &&
+      Array.from(element.querySelectorAll<HTMLElement>('[data-answer-id]')).find(
+        (item) => item.dataset.answerId === saved.id,
+      );
+    if (saved && card)
+      element.scrollTop +=
+        card.getBoundingClientRect().top - element.getBoundingClientRect().top - saved.offset;
   }, [live, atLatest]);
 
   return (
@@ -186,22 +236,31 @@ export default function RecentAnswers({
           const latest = currentTarget.scrollTop < 12;
           setAtLatest(latest);
           const top = currentTarget.getBoundingClientRect().top;
-          const card = Array.from(currentTarget.querySelectorAll<HTMLElement>('[data-answer-id]')).find((item) => item.getBoundingClientRect().bottom > top);
-          anchor.current = !latest && card?.dataset.answerId ? { id: card.dataset.answerId, offset: card.getBoundingClientRect().top - top } : undefined;
+          const card = Array.from(
+            currentTarget.querySelectorAll<HTMLElement>('[data-answer-id]'),
+          ).find((item) => item.getBoundingClientRect().bottom > top);
+          anchor.current =
+            !latest && card?.dataset.answerId
+              ? { id: card.dataset.answerId, offset: card.getBoundingClientRect().top - top }
+              : undefined;
         }}
       >
         {live?.cards.length ? (
           <ol>
-            {[...live.cards].sort((a, b) => b.createdAt - a.createdAt).map((card) => (
-              <Answer
-                key={card.id}
-                {...card}
-                request={request}
-                disabled={Boolean(disabled || live.cards.some((item) => item.status === 'streaming'))}
-                audioBlocked={audioBlocked}
-                onRetry={onRetry}
-              />
-            ))}
+            {[...live.cards]
+              .sort((a, b) => b.createdAt - a.createdAt)
+              .map((card) => (
+                <Answer
+                  key={card.id}
+                  {...card}
+                  request={request}
+                  disabled={Boolean(
+                    disabled || live.cards.some((item) => item.status === 'streaming'),
+                  )}
+                  audioBlocked={audioBlocked}
+                  onRetry={onRetry}
+                />
+              ))}
           </ol>
         ) : (
           <ConnectedEmptyFeed paused={Boolean(disabled)} />

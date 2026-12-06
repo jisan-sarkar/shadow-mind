@@ -24,7 +24,12 @@ import {
   defaultAppearance,
   overlaySizes,
 } from '@shadow-mind/shared';
-import type { AnswerPreferences, AiSettings, Appearance, IntelligenceSettings } from '@shadow-mind/shared';
+import type {
+  AnswerPreferences,
+  AiSettings,
+  Appearance,
+  IntelligenceSettings,
+} from '@shadow-mind/shared';
 import { aiSettingsClient } from '../../lib/ai-settings';
 import { overlayDimensions, useExtensionTheme } from '../../lib/theme';
 import { SERVER_URL } from '../../lib/api';
@@ -118,7 +123,10 @@ export default function App() {
   const persisted = useRef(defaultAnswerPreferences);
   const latestPreferences = useRef(defaultAnswerPreferences);
   useEffect(() => {
-    if (answerSettingsNotice !== 'Preferences saved.') { setBehaviorSavedVisible(false); return; }
+    if (answerSettingsNotice !== 'Preferences saved.') {
+      setBehaviorSavedVisible(false);
+      return;
+    }
     setBehaviorSavedVisible(true);
     const timeout = window.setTimeout(() => setBehaviorSavedVisible(false), 3000);
     return () => window.clearTimeout(timeout);
@@ -133,7 +141,9 @@ export default function App() {
       .then((stored) => {
         if (!active) return;
         const value: unknown = stored[answerPreferencesKey];
-        const parsed = answerPreferencesSchema.safeParse(value === undefined ? defaultAnswerPreferences : value);
+        const parsed = answerPreferencesSchema.safeParse(
+          value === undefined ? defaultAnswerPreferences : value,
+        );
         if (!parsed.success) throw new Error('Saved answer preferences are invalid.');
         persisted.current = parsed.data;
         latestPreferences.current = parsed.data;
@@ -183,9 +193,21 @@ export default function App() {
       return;
     }
     const previous = latestPreferences.current;
-    const topChanges = Object.fromEntries(Object.entries(parsed.data).filter(([key, value]) => key !== 'intelligence' && (restoreBehavior || !Object.is(value, previous[key as keyof AnswerPreferences]))));
+    const topChanges = Object.fromEntries(
+      Object.entries(parsed.data).filter(
+        ([key, value]) =>
+          key !== 'intelligence' &&
+          (restoreBehavior || !Object.is(value, previous[key as keyof AnswerPreferences])),
+      ),
+    );
     const previousIntelligence = previous.intelligence ?? defaultIntelligenceSettings;
-    const intelligenceChanges = Object.fromEntries(Object.entries(parsed.data.intelligence ?? {}).filter(([key, value]) => restoreBehavior ? key !== 'visualSampleMs' : !Object.is(value, previousIntelligence[key as keyof IntelligenceSettings])));
+    const intelligenceChanges = Object.fromEntries(
+      Object.entries(parsed.data.intelligence ?? {}).filter(([key, value]) =>
+        restoreBehavior
+          ? key !== 'visualSampleMs'
+          : !Object.is(value, previousIntelligence[key as keyof IntelligenceSettings]),
+      ),
+    );
     const current = ++revision.current;
     latestPreferences.current = parsed.data;
     setAnswerPreferences(parsed.data);
@@ -198,9 +220,18 @@ export default function App() {
         // Chrome storage has no compare-and-swap, so concurrent windows are still not atomic.
         const stored = await chrome.storage.local.get(answerPreferencesKey);
         const raw: unknown = stored[answerPreferencesKey];
-        const baseline = answerPreferencesSchema.parse(raw === undefined ? defaultAnswerPreferences : raw);
-        const intelligence = { ...(baseline.intelligence ?? defaultIntelligenceSettings), ...intelligenceChanges };
-        if (!Object.hasOwn(intelligenceChanges, 'visualSampleMs') && baseline.intelligence?.visualSampleMs === undefined) delete intelligence.visualSampleMs;
+        const baseline = answerPreferencesSchema.parse(
+          raw === undefined ? defaultAnswerPreferences : raw,
+        );
+        const intelligence = {
+          ...(baseline.intelligence ?? defaultIntelligenceSettings),
+          ...intelligenceChanges,
+        };
+        if (
+          !Object.hasOwn(intelligenceChanges, 'visualSampleMs') &&
+          baseline.intelligence?.visualSampleMs === undefined
+        )
+          delete intelligence.visualSampleMs;
         const next = answerPreferencesSchema.parse({
           ...baseline,
           ...topChanges,
@@ -228,26 +259,29 @@ export default function App() {
     if (!preferencesReady || preferencesSaving) return;
     const current = latestPreferences.current;
     const interval = current.intelligence?.visualSampleMs;
-    saveAnswerPreferences({
-      ...current,
-      mode: defaultAnswerPreferences.mode,
-      length: defaultAnswerPreferences.length,
-      tone: defaultAnswerPreferences.tone,
-      language: defaultAnswerPreferences.language,
-      programmingLanguage: defaultAnswerPreferences.programmingLanguage,
-      intelligence: {
-        ...current.intelligence,
-        sensitivity: defaultIntelligenceSettings.sensitivity,
-        suppressDuplicates: defaultIntelligenceSettings.suppressDuplicates,
-        transcriptionLanguage: defaultIntelligenceSettings.transcriptionLanguage,
-        detectionLanguage: defaultIntelligenceSettings.detectionLanguage,
-        useContext: defaultIntelligenceSettings.useContext,
-        formatAnswers: defaultIntelligenceSettings.formatAnswers,
-        includeVoiceContext: defaultIntelligenceSettings.includeVoiceContext,
-        ignoreOwnSpeech: defaultIntelligenceSettings.ignoreOwnSpeech,
-        ...(interval === undefined ? {} : { visualSampleMs: interval }),
+    saveAnswerPreferences(
+      {
+        ...current,
+        mode: defaultAnswerPreferences.mode,
+        length: defaultAnswerPreferences.length,
+        tone: defaultAnswerPreferences.tone,
+        language: defaultAnswerPreferences.language,
+        programmingLanguage: defaultAnswerPreferences.programmingLanguage,
+        intelligence: {
+          ...current.intelligence,
+          sensitivity: defaultIntelligenceSettings.sensitivity,
+          suppressDuplicates: defaultIntelligenceSettings.suppressDuplicates,
+          transcriptionLanguage: defaultIntelligenceSettings.transcriptionLanguage,
+          detectionLanguage: defaultIntelligenceSettings.detectionLanguage,
+          useContext: defaultIntelligenceSettings.useContext,
+          formatAnswers: defaultIntelligenceSettings.formatAnswers,
+          includeVoiceContext: defaultIntelligenceSettings.includeVoiceContext,
+          ignoreOwnSpeech: defaultIntelligenceSettings.ignoreOwnSpeech,
+          ...(interval === undefined ? {} : { visualSampleMs: interval }),
+        },
       },
-    }, true);
+      true,
+    );
     setBehaviorResetOpen(false);
   }
   const { appearance, appearanceReady, appearanceLoadFailed, selectAppearance, retryAppearance } =
@@ -261,7 +295,10 @@ export default function App() {
     const timer = window.setTimeout(() => setAppearanceNotice(''), 3000);
     return () => window.clearTimeout(timer);
   }, [appearanceNotice]);
-  async function saveAppearance(patch: Partial<Pick<Appearance, 'answerSize' | 'overlaySize'>>, resetGeometry = false) {
+  async function saveAppearance(
+    patch: Partial<Pick<Appearance, 'answerSize' | 'overlaySize'>>,
+    resetGeometry = false,
+  ) {
     if (!appearanceReady || appearanceSaving) return;
     setAppearanceSaving(true);
     setAppearanceError(false);
@@ -329,7 +366,11 @@ export default function App() {
                 client={aiSettingsClient}
                 onChange={providerChanged}
                 extensionLayout
-                troubleshooting={<a className="quiet" href="#about">Troubleshooting</a>}
+                troubleshooting={
+                  <a className="quiet" href="#about">
+                    Troubleshooting
+                  </a>
+                }
                 advanced={
                   <CompanionLink
                     page="settings"
@@ -377,9 +418,19 @@ export default function App() {
                   <legend id="b11-font-label">Answer font size</legend>
                   <div className="b11-options" role="group" aria-labelledby="b11-font-label">
                     {answerSizes.map((size, index) => (
-                      <button type="button" key={size} aria-label={size + ' answer font size'} aria-pressed={appearanceReady && appearance.answerSize === size} onClick={() => void saveAppearance({ answerSize: size })}>
-                        <span className="b11-aa" style={{ fontSize: [21, 23, 25][index] }}>Aa</span>
-                        <strong>{size === 'small' ? 'Small' : size === 'medium' ? 'Medium' : 'Large'}</strong>
+                      <button
+                        type="button"
+                        key={size}
+                        aria-label={size + ' answer font size'}
+                        aria-pressed={appearanceReady && appearance.answerSize === size}
+                        onClick={() => void saveAppearance({ answerSize: size })}
+                      >
+                        <span className="b11-aa" style={{ fontSize: [21, 23, 25][index] }}>
+                          Aa
+                        </span>
+                        <strong>
+                          {size === 'small' ? 'Small' : size === 'medium' ? 'Medium' : 'Large'}
+                        </strong>
                         <small>{[14, 16, 18][index]}px</small>
                       </button>
                     ))}
@@ -387,7 +438,17 @@ export default function App() {
                 </fieldset>
                 <div className="b11-sample">
                   <small>Answer preview</small>
-                  <div className="b11-answer" style={{ fontSize: appearance.answerSize === 'small' ? 14 : appearance.answerSize === 'large' ? 18 : 16 }}>
+                  <div
+                    className="b11-answer"
+                    style={{
+                      fontSize:
+                        appearance.answerSize === 'small'
+                          ? 14
+                          : appearance.answerSize === 'large'
+                            ? 18
+                            : 16,
+                    }}
+                  >
                     <strong>What is a cache?</strong>
                     <p>A cache stores frequently accessed data in a faster storage layer.</p>
                   </div>
@@ -395,24 +456,87 @@ export default function App() {
                 <div className="b11-divider" />
                 <fieldset disabled={!appearanceReady || appearanceSaving || appearanceResetOpen}>
                   <legend id="b11-overlay-label">Default overlay size</legend>
-                  <div className="b11-options b11-overlays" role="group" aria-labelledby="b11-overlay-label">
+                  <div
+                    className="b11-options b11-overlays"
+                    role="group"
+                    aria-labelledby="b11-overlay-label"
+                  >
                     {overlaySizes.map((size) => {
                       const [width, height] = overlayDimensions[size];
-                      const w = width * .09, h = height * .09, x = 92 - w, y = 68 - h;
+                      const w = width * 0.09,
+                        h = height * 0.09,
+                        x = 92 - w,
+                        y = 68 - h;
                       const selected = appearanceReady && appearance.overlaySize === size;
                       return (
-                        <button type="button" key={size} aria-label={size + ' overlay size'} aria-pressed={selected} onClick={() => void saveAppearance({ overlaySize: size })}>
+                        <button
+                          type="button"
+                          key={size}
+                          aria-label={size + ' overlay size'}
+                          aria-pressed={selected}
+                          onClick={() => void saveAppearance({ overlaySize: size })}
+                        >
                           <svg viewBox="0 0 100 76" aria-hidden="true">
-                            <rect x="2" y="2" width="96" height="72" rx="5" fill="var(--panel)" stroke="var(--control-border)" />
+                            <rect
+                              x="2"
+                              y="2"
+                              width="96"
+                              height="72"
+                              rx="5"
+                              fill="var(--panel)"
+                              stroke="var(--control-border)"
+                            />
                             <path d="M2 12H98" stroke="var(--border)" />
-                            {[7, 12, 17].map((n) => <circle key={n} cx={n} cy="7" r="1.2" fill="var(--muted)" />)}
-                            {[23, 30, 37, 44, 51, 58].map((n) => <rect key={n} x="9" y={n} width="38" height="2" rx="1" fill="var(--border)" />)}
-                            <rect x={x} y={y} width={w} height={h} rx="3" fill="var(--soft)" stroke={selected ? 'var(--accent)' : 'var(--control-border)'} strokeWidth="1.2" />
-                            <path d={'M' + (x + 4) + ' ' + (y + 8) + 'H88'} stroke={selected ? 'var(--accent)' : 'var(--control-border)'} />
-                            {[15, 21, 27].map((n) => <rect key={n} x={x + 4} y={y + n} width={w - 8} height="2" rx="1" fill="var(--control-border)" />)}
+                            {[7, 12, 17].map((n) => (
+                              <circle key={n} cx={n} cy="7" r="1.2" fill="var(--muted)" />
+                            ))}
+                            {[23, 30, 37, 44, 51, 58].map((n) => (
+                              <rect
+                                key={n}
+                                x="9"
+                                y={n}
+                                width="38"
+                                height="2"
+                                rx="1"
+                                fill="var(--border)"
+                              />
+                            ))}
+                            <rect
+                              x={x}
+                              y={y}
+                              width={w}
+                              height={h}
+                              rx="3"
+                              fill="var(--soft)"
+                              stroke={selected ? 'var(--accent)' : 'var(--control-border)'}
+                              strokeWidth="1.2"
+                            />
+                            <path
+                              d={'M' + (x + 4) + ' ' + (y + 8) + 'H88'}
+                              stroke={selected ? 'var(--accent)' : 'var(--control-border)'}
+                            />
+                            {[15, 21, 27].map((n) => (
+                              <rect
+                                key={n}
+                                x={x + 4}
+                                y={y + n}
+                                width={w - 8}
+                                height="2"
+                                rx="1"
+                                fill="var(--control-border)"
+                              />
+                            ))}
                           </svg>
-                          <strong>{size === 'compact' ? 'Compact' : size === 'medium' ? 'Medium' : 'Large'}</strong>
-                          <small>{width} × {height} px</small>
+                          <strong>
+                            {size === 'compact'
+                              ? 'Compact'
+                              : size === 'medium'
+                                ? 'Medium'
+                                : 'Large'}
+                          </strong>
+                          <small>
+                            {width} × {height} px
+                          </small>
                         </button>
                       );
                     })}
@@ -420,36 +544,100 @@ export default function App() {
                   <small>You can still move and resize the overlay during a session.</small>
                 </fieldset>
               </section>
-              <AnswerVoice id="voice" extensionLayout remember initiallyOpen={location.hash === '#voice'}
+              <AnswerVoice
+                id="voice"
+                extensionLayout
+                remember
+                initiallyOpen={location.hash === '#voice'}
                 text="This is how Shadow Mind answers sound with the selected voice and speed."
-                audioBlocked={previewBlocked} />
+                audioBlocked={previewBlocked}
+              />
               <div className="b11-footer">
-                <p className="b11-feedback" data-state={appearanceLoadFailed || appearanceError ? 'error' : !appearanceReady ? 'loading' : appearanceSaving ? 'saving' : appearanceNotice ? 'saved' : 'idle'}
-                  role={appearanceLoadFailed || appearanceError ? 'alert' : 'status'}>
-                  <span aria-hidden="true">{appearanceSaving || (!appearanceReady && !appearanceLoadFailed) ? '↻' : appearanceNotice === 'Appearance saved.' ? '✓' : 'ⓘ'}</span>
-                  <span>{!appearanceReady ? appearanceLoadFailed ? 'Could not load appearance. Retry preferences.' : 'Loading appearance…' : appearanceNotice || 'Changes save automatically.'}</span>
+                <p
+                  className="b11-feedback"
+                  data-state={
+                    appearanceLoadFailed || appearanceError
+                      ? 'error'
+                      : !appearanceReady
+                        ? 'loading'
+                        : appearanceSaving
+                          ? 'saving'
+                          : appearanceNotice
+                            ? 'saved'
+                            : 'idle'
+                  }
+                  role={appearanceLoadFailed || appearanceError ? 'alert' : 'status'}
+                >
+                  <span aria-hidden="true">
+                    {appearanceSaving || (!appearanceReady && !appearanceLoadFailed)
+                      ? '↻'
+                      : appearanceNotice === 'Appearance saved.'
+                        ? '✓'
+                        : 'ⓘ'}
+                  </span>
+                  <span>
+                    {!appearanceReady
+                      ? appearanceLoadFailed
+                        ? 'Could not load appearance. Retry preferences.'
+                        : 'Loading appearance…'
+                      : appearanceNotice || 'Changes save automatically.'}
+                  </span>
                 </p>
-                {appearanceLoadFailed && <button type="button" onClick={retryAppearance}>Retry preferences</button>}
-                <button type="button" className="quiet" disabled={!appearanceReady || appearanceSaving || appearanceResetOpen}
-                  onClick={() => setAppearanceResetOpen(true)}>Restore appearance defaults</button>
+                {appearanceLoadFailed && (
+                  <button type="button" onClick={retryAppearance}>
+                    Retry preferences
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="quiet"
+                  disabled={!appearanceReady || appearanceSaving || appearanceResetOpen}
+                  onClick={() => setAppearanceResetOpen(true)}
+                >
+                  Restore appearance defaults
+                </button>
               </div>
               {appearanceResetOpen && (
-                <section className="b11-reset-confirm" role="group" aria-label="Restore appearance defaults">
+                <section
+                  className="b11-reset-confirm"
+                  role="group"
+                  aria-label="Restore appearance defaults"
+                >
                   <strong>Restore appearance defaults?</strong>
-                  <p>Reset answer size, overlay size and saved overlay positioning. Voice and other preferences will remain unchanged.</p>
+                  <p>
+                    Reset answer size, overlay size and saved overlay positioning. Voice and other
+                    preferences will remain unchanged.
+                  </p>
                   <div className="actions">
-                    <button type="button" onClick={() => setAppearanceResetOpen(false)}>Cancel</button>
-                    <button type="button" className="primary" onClick={() => {
-                      setAppearanceResetOpen(false);
-                      void saveAppearance({ answerSize: defaultAppearance.answerSize, overlaySize: defaultAppearance.overlaySize }, true);
-                    }}>Restore defaults</button>
+                    <button type="button" onClick={() => setAppearanceResetOpen(false)}>
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      className="primary"
+                      onClick={() => {
+                        setAppearanceResetOpen(false);
+                        void saveAppearance(
+                          {
+                            answerSize: defaultAppearance.answerSize,
+                            overlaySize: defaultAppearance.overlaySize,
+                          },
+                          true,
+                        );
+                      }}
+                    >
+                      Restore defaults
+                    </button>
                   </div>
                 </section>
               )}
             </section>
           )}
           {category === 'behavior' && (
-            <section className="behavior-page b09-behavior" aria-labelledby="answer-behavior-heading">
+            <section
+              className="behavior-page b09-behavior"
+              aria-labelledby="answer-behavior-heading"
+            >
               <header className="behavior-page-heading">
                 <span className="behavior-page-icon">
                   <SettingsNavIcon section="behavior" />
@@ -475,28 +663,84 @@ export default function App() {
                   <CompanionLink page="context" label="Open in Web Companion" />
                 </div>
                 <div className="behavior-context-card">
-                  <div><h3>Voice playback</h3><p>Customize local voice, speaking speed and preview in Preferences.</p></div>
+                  <div>
+                    <h3>Voice playback</h3>
+                    <p>Customize local voice, speaking speed and preview in Preferences.</p>
+                  </div>
                   <a href="#voice">Open voice preferences</a>
                 </div>
               </div>
               <div className="b09-footer">
-                <p className="behavior-save-status b09-feedback"
+                <p
+                  className="behavior-save-status b09-feedback"
                   role={preferencesError ? 'alert' : 'status'}
-                  data-state={preferencesSaving ? 'saving' : preferencesError ? 'error' : !preferencesReady ? 'loading' : behaviorSavedVisible ? 'saved' : 'idle'}
-                  aria-live="polite">
-                  <span aria-hidden="true">{preferencesSaving || (!preferencesReady && !preferencesError) ? '↻' : behaviorSavedVisible ? '✓' : 'ⓘ'}</span>
-                  <span>{preferencesError || preferencesSaving ? answerSettingsNotice : !preferencesReady ? 'Loading preferences…' : behaviorSavedVisible ? 'Preferences saved.' : 'Changes save automatically.'}</span>
+                  data-state={
+                    preferencesSaving
+                      ? 'saving'
+                      : preferencesError
+                        ? 'error'
+                        : !preferencesReady
+                          ? 'loading'
+                          : behaviorSavedVisible
+                            ? 'saved'
+                            : 'idle'
+                  }
+                  aria-live="polite"
+                >
+                  <span aria-hidden="true">
+                    {preferencesSaving || (!preferencesReady && !preferencesError)
+                      ? '↻'
+                      : behaviorSavedVisible
+                        ? '✓'
+                        : 'ⓘ'}
+                  </span>
+                  <span>
+                    {preferencesError || preferencesSaving
+                      ? answerSettingsNotice
+                      : !preferencesReady
+                        ? 'Loading preferences…'
+                        : behaviorSavedVisible
+                          ? 'Preferences saved.'
+                          : 'Changes save automatically.'}
+                  </span>
                 </p>
-                {!preferencesReady && preferencesError && <button type="button" onClick={() => setPreferenceReadAttempt((n) => n + 1)}>Retry preferences</button>}
-                <button className="quiet" type="button" disabled={!preferencesReady || preferencesSaving} onClick={() => setBehaviorResetOpen(true)}>Restore defaults</button>
+                {!preferencesReady && preferencesError && (
+                  <button type="button" onClick={() => setPreferenceReadAttempt((n) => n + 1)}>
+                    Retry preferences
+                  </button>
+                )}
+                <button
+                  className="quiet"
+                  type="button"
+                  disabled={!preferencesReady || preferencesSaving}
+                  onClick={() => setBehaviorResetOpen(true)}
+                >
+                  Restore defaults
+                </button>
               </div>
               {behaviorResetOpen && (
-                <div className="b09-reset-confirm" role="group" aria-label="Restore AI Behavior defaults">
+                <div
+                  className="b09-reset-confirm"
+                  role="group"
+                  aria-label="Restore AI Behavior defaults"
+                >
                   <strong>Restore AI Behavior defaults?</strong>
-                  <p>Only AI Behavior preferences will be reset. Capture settings, appearance, voice playback, saved AI credentials and context profiles will not be affected.</p>
+                  <p>
+                    Only AI Behavior preferences will be reset. Capture settings, appearance, voice
+                    playback, saved AI credentials and context profiles will not be affected.
+                  </p>
                   <div className="actions">
-                    <button type="button" onClick={() => setBehaviorResetOpen(false)}>Cancel</button>
-                    <button type="button" className="primary" disabled={preferencesSaving} onClick={restoreBehaviorDefaults}>Restore defaults</button>
+                    <button type="button" onClick={() => setBehaviorResetOpen(false)}>
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      className="primary"
+                      disabled={preferencesSaving}
+                      onClick={restoreBehaviorDefaults}
+                    >
+                      Restore defaults
+                    </button>
                   </div>
                 </div>
               )}
@@ -505,20 +749,53 @@ export default function App() {
           {category === 'data' && (
             <section className="b12-support" aria-labelledby="history-heading">
               <header className="b12-heading">
-                <span className="b12-mark"><SettingsNavIcon section="data" /></span>
-                <div><h2 id="history-heading">Privacy</h2><p>Understand and manage your information.</p></div>
+                <span className="b12-mark">
+                  <SettingsNavIcon section="data" />
+                </span>
+                <div>
+                  <h2 id="history-heading">Privacy</h2>
+                  <p>Understand and manage your information.</p>
+                </div>
               </header>
               <section className="b12-panel" aria-labelledby="b12-your-data">
-                <div><h3 id="b12-your-data">Your data</h3><p className="b12-hint">Manage retained information through your authorized Web Companion account.</p></div>
+                <div>
+                  <h3 id="b12-your-data">Your data</h3>
+                  <p className="b12-hint">
+                    Manage retained information through your authorized Web Companion account.
+                  </p>
+                </div>
                 <div className="b12-list">
-                  {([
-                    ['Retention and deletion', 'Review retention policies and deletion controls.', 'data', 'Manage data and privacy', 'database'],
-                    ['Session history and exports', 'Review, export or delete retained sessions without starting capture.', 'history', 'Open session history', 'history'],
-                    ['Context documents', 'Manage documents and reusable profiles.', 'context', 'Manage context documents', 'folder'],
-                  ] as const).map(([title, description, page, label, icon]) => (
+                  {(
+                    [
+                      [
+                        'Retention and deletion',
+                        'Review retention policies and deletion controls.',
+                        'data',
+                        'Manage data and privacy',
+                        'database',
+                      ],
+                      [
+                        'Session history and exports',
+                        'Review, export or delete retained sessions without starting capture.',
+                        'history',
+                        'Open session history',
+                        'history',
+                      ],
+                      [
+                        'Context documents',
+                        'Manage documents and reusable profiles.',
+                        'context',
+                        'Manage context documents',
+                        'folder',
+                      ],
+                    ] as const
+                  ).map(([title, description, page, label, icon]) => (
                     <div className="b12-row" key={page}>
                       <SupportIcon name={icon} />
-                      <div className="b12-row-copy"><strong>{title}</strong><small>{description}</small></div>
+                      <div className="b12-row-copy">
+                        <strong>{title}</strong>
+                        <small>{description}</small>
+                      </div>
                       <CompanionLink page={page} label={label} />
                     </div>
                   ))}
@@ -527,28 +804,74 @@ export default function App() {
               <section className="b12-panel" aria-labelledby="b12-processing">
                 <h3 id="b12-processing">Privacy and processing</h3>
                 <div className="b12-facts">
-                  {([
-                    ['Authorized capture', 'Media collection requires explicit authorization and appropriate participant consent.', 'shield'],
-                    ['Shared sessions', 'People with an active invitation may see shared answers and session context. Share invitation links and QR codes only with intended participants; guests do not receive provider credentials or capture control.', 'shield'],
-                    ['AI provider processing', 'Authorized inputs and relevant context may be sent to your configured provider.', 'cpu'],
-                    ['Local preferences', 'Appearance, screenshot quality, answer behavior and voice playback preferences stay in your browser profile.', 'drive'],
-                    ['Provider credentials', 'Managed API credentials are encrypted in the backend store.', 'key'],
-                  ] as const).map(([title, description, icon]) => (
+                  {(
+                    [
+                      [
+                        'Authorized capture',
+                        'Media collection requires explicit authorization and appropriate participant consent.',
+                        'shield',
+                      ],
+                      [
+                        'Shared sessions',
+                        'People with an active invitation may see shared answers and session context. Share invitation links and QR codes only with intended participants; guests do not receive provider credentials or capture control.',
+                        'shield',
+                      ],
+                      [
+                        'AI provider processing',
+                        'Authorized inputs and relevant context may be sent to your configured provider.',
+                        'cpu',
+                      ],
+                      [
+                        'Local preferences',
+                        'Appearance, screenshot quality, answer behavior and voice playback preferences stay in your browser profile.',
+                        'drive',
+                      ],
+                      [
+                        'Provider credentials',
+                        'Managed API credentials are encrypted in the backend store.',
+                        'key',
+                      ],
+                    ] as const
+                  ).map(([title, description, icon]) => (
                     <div className="b12-row" key={title}>
                       <SupportIcon name={icon} />
-                      <div className="b12-row-copy"><strong>{title}</strong><small>{description}</small></div>
+                      <div className="b12-row-copy">
+                        <strong>{title}</strong>
+                        <small>{description}</small>
+                      </div>
                     </div>
                   ))}
                 </div>
-                <a className="b12-link" href="https://github.com/jisan-sarkar/shadow-mind/blob/dev/docs/privacy.md" target="_blank" rel="noreferrer noopener"><SupportIcon name="book" /> <span className="b12-row-copy">Read privacy documentation</span><SupportIcon name="external" /></a>
+                <a
+                  className="b12-link"
+                  href="https://github.com/jisan-sarkar/shadow-mind/blob/dev/docs/privacy.md"
+                  target="_blank"
+                  rel="noreferrer noopener"
+                >
+                  <SupportIcon name="book" />{' '}
+                  <span className="b12-row-copy">Read privacy documentation</span>
+                  <SupportIcon name="external" />
+                </a>
               </section>
-              <p className="b12-note"><span aria-hidden="true">ⓘ</span> Review your AI provider’s data policies before sharing sensitive information. Ending a session cannot recall information already sent to a provider.</p>
+              <p className="b12-note">
+                <span aria-hidden="true">ⓘ</span> Review your AI provider’s data policies before
+                sharing sensitive information. Ending a session cannot recall information already
+                sent to a provider.
+              </p>
             </section>
           )}
           {category === 'shortcuts' && <ShortcutSettings />}
           {category === 'server' && (
-            <Troubleshooting endpoint={SERVER_URL} version={chrome.runtime.getManifest().version}
-              about={<AboutHelp version={chrome.runtime.getManifest().version} initiallyOpen={aboutRequested} />} />
+            <Troubleshooting
+              endpoint={SERVER_URL}
+              version={chrome.runtime.getManifest().version}
+              about={
+                <AboutHelp
+                  version={chrome.runtime.getManifest().version}
+                  initiallyOpen={aboutRequested}
+                />
+              }
+            />
           )}
         </div>
       </div>

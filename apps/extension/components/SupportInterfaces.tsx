@@ -28,11 +28,41 @@ const icons = {
 } as const;
 
 export function SupportIcon({ name }: { name: keyof typeof icons }) {
-  return <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={icons[name]} /></svg>;
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="18"
+      height="18"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d={icons[name]} />
+    </svg>
+  );
 }
 
-function SupportLink({ path, label, icon = 'book' }: { path: string; label: string; icon?: keyof typeof icons }) {
-  return <a className="b12-row b12-link" href={root + path} target="_blank" rel="noopener noreferrer"><SupportIcon name={icon} /><span className="b12-row-copy"><strong>{label}</strong></span><SupportIcon name="external" /></a>;
+function SupportLink({
+  path,
+  label,
+  icon = 'book',
+}: {
+  path: string;
+  label: string;
+  icon?: keyof typeof icons;
+}) {
+  return (
+    <a className="b12-row b12-link" href={root + path} target="_blank" rel="noopener noreferrer">
+      <SupportIcon name={icon} />
+      <span className="b12-row-copy">
+        <strong>{label}</strong>
+      </span>
+      <SupportIcon name="external" />
+    </a>
+  );
 }
 
 type Connection = 'unchecked' | 'testing' | 'reachable' | 'timeout' | 'unavailable';
@@ -41,10 +71,22 @@ const statuses: Record<Connection, [keyof typeof icons, string, string]> = {
   testing: ['loader', 'Checking backend…', 'Waiting for the health-check response.'],
   reachable: ['check', 'Backend reachable.', 'The server health check succeeded.'],
   timeout: ['clock', 'Connection timed out.', 'The request exceeded its five-second timeout.'],
-  unavailable: ['alert', 'Backend unavailable.', 'The configured server did not return a successful health response.'],
+  unavailable: [
+    'alert',
+    'Backend unavailable.',
+    'The configured server did not return a successful health response.',
+  ],
 };
 
-export function Troubleshooting({ endpoint, version, about }: { endpoint: string; version: string; about: ReactNode }) {
+export function Troubleshooting({
+  endpoint,
+  version,
+  about,
+}: {
+  endpoint: string;
+  version: string;
+  about: ReactNode;
+}) {
   const [status, setStatus] = useState<Connection>('unchecked');
   const [checkedAt, setCheckedAt] = useState<string>();
   const [copyNotice, setCopyNotice] = useState('');
@@ -53,7 +95,13 @@ export function Troubleshooting({ endpoint, version, about }: { endpoint: string
   const address = useRef<HTMLInputElement>(null);
   // Display the origin only. Never reveal userinfo, query parameters or tokens.
   const origin = new URL(endpoint).origin;
-  useEffect(() => () => { current.current?.abort(); current.current = null; }, []);
+  useEffect(
+    () => () => {
+      current.current?.abort();
+      current.current = null;
+    },
+    [],
+  );
   async function test() {
     if (current.current) return;
     const request = new AbortController();
@@ -64,12 +112,23 @@ export function Troubleshooting({ endpoint, version, about }: { endpoint: string
     setDownloadNotice('');
     try {
       const response = await fetch(new URL(API_PATHS.health, endpoint), {
-        method: 'GET', credentials: 'omit', cache: 'no-store', redirect: 'error',
+        method: 'GET',
+        credentials: 'omit',
+        cache: 'no-store',
+        redirect: 'error',
         signal: AbortSignal.any([request.signal, timeout]),
       });
       const value: unknown = response.ok ? await response.json() : null;
       if (current.current !== request) return;
-      setStatus(response.ok && value !== null && typeof value === 'object' && 'status' in value && value.status === 'ok' ? 'reachable' : 'unavailable');
+      setStatus(
+        response.ok &&
+          value !== null &&
+          typeof value === 'object' &&
+          'status' in value &&
+          value.status === 'ok'
+          ? 'reachable'
+          : 'unavailable',
+      );
     } catch {
       if (current.current !== request) return;
       setStatus(timeout.aborted ? 'timeout' : 'unavailable');
@@ -93,10 +152,18 @@ export function Troubleshooting({ endpoint, version, about }: { endpoint: string
   function download() {
     if (current.current) return;
     // Strict allowlist: no endpoint, credentials, user identifiers or session content.
-    const payload = { application: 'Shadow Mind', version, protocol: PROTOCOL_VERSION, connection: status, checkedAt: checkedAt ?? null };
+    const payload = {
+      application: 'Shadow Mind',
+      version,
+      protocol: PROTOCOL_VERSION,
+      connection: status,
+      checkedAt: checkedAt ?? null,
+    };
     let url: string | undefined;
     try {
-      url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }));
+      url = URL.createObjectURL(
+        new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }),
+      );
       const link = document.createElement('a');
       link.href = url;
       link.download = 'shadow-mind-diagnostics.json';
@@ -105,47 +172,177 @@ export function Troubleshooting({ endpoint, version, about }: { endpoint: string
     } catch {
       setDownloadNotice('Could not download diagnostics. Try again.');
     } finally {
-      if (url) { const objectUrl = url; window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000); }
+      if (url) {
+        const objectUrl = url;
+        window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+      }
     }
   }
   const [icon, title, description] = statuses[status];
-  return <section className="b12-support" aria-labelledby="about">
-    <header className="b12-heading"><span className="b12-mark"><SupportIcon name="wrench" /></span><div><h2 id="about">Troubleshooting</h2><p>Check connectivity and resolve common issues.</p></div></header>
-    <section className="b12-panel" aria-labelledby="b12-server">
-      <h3 id="b12-server">Server connection</h3>
-      <div className="b12-field"><label htmlFor="b12-address">Backend address</label><div className="b12-address"><input ref={address} id="b12-address" readOnly value={origin} onClick={(event) => event.currentTarget.select()} /><button type="button" aria-label="Copy backend address" onClick={() => void copy()}><SupportIcon name="copy" /> Copy</button></div><small>Configured at build time · read-only</small>{copyNotice && <small role="status">{copyNotice}</small>}</div>
-      <div className="b12-status" data-state={status} data-connection={status} role="status"><SupportIcon name={icon} /><div className="b12-row-copy"><strong>{title}</strong><small>{description}</small>{checkedAt && <small>Last checked: {new Date(checkedAt).toLocaleString()}</small>}</div></div>
-      {(status === 'timeout' || status === 'unavailable') && <div className="b12-recovery"><strong>Check the following</strong><ul><li>The backend service is running.</li><li>The configured server address is correct.</li><li>Your network permits the connection.</li></ul></div>}
-      <button type="button" className="primary b12-test" disabled={status === 'testing'} onClick={() => void test()}><SupportIcon name={status === 'testing' ? 'loader' : 'refresh'} />{status === 'testing' ? 'Testing…' : status === 'unchecked' ? 'Test server connection' : 'Test again'}</button>
-      <small>Connection testing does not start a session or activate capture. Server health does not verify your AI provider.</small>
+  return (
+    <section className="b12-support" aria-labelledby="about">
+      <header className="b12-heading">
+        <span className="b12-mark">
+          <SupportIcon name="wrench" />
+        </span>
+        <div>
+          <h2 id="about">Troubleshooting</h2>
+          <p>Check connectivity and resolve common issues.</p>
+        </div>
+      </header>
+      <section className="b12-panel" aria-labelledby="b12-server">
+        <h3 id="b12-server">Server connection</h3>
+        <div className="b12-field">
+          <label htmlFor="b12-address">Backend address</label>
+          <div className="b12-address">
+            <input
+              ref={address}
+              id="b12-address"
+              readOnly
+              value={origin}
+              onClick={(event) => event.currentTarget.select()}
+            />
+            <button type="button" aria-label="Copy backend address" onClick={() => void copy()}>
+              <SupportIcon name="copy" /> Copy
+            </button>
+          </div>
+          <small>Configured at build time · read-only</small>
+          {copyNotice && <small role="status">{copyNotice}</small>}
+        </div>
+        <div className="b12-status" data-state={status} data-connection={status} role="status">
+          <SupportIcon name={icon} />
+          <div className="b12-row-copy">
+            <strong>{title}</strong>
+            <small>{description}</small>
+            {checkedAt && <small>Last checked: {new Date(checkedAt).toLocaleString()}</small>}
+          </div>
+        </div>
+        {(status === 'timeout' || status === 'unavailable') && (
+          <div className="b12-recovery">
+            <strong>Check the following</strong>
+            <ul>
+              <li>The backend service is running.</li>
+              <li>The configured server address is correct.</li>
+              <li>Your network permits the connection.</li>
+            </ul>
+          </div>
+        )}
+        <button
+          type="button"
+          className="primary b12-test"
+          disabled={status === 'testing'}
+          onClick={() => void test()}
+        >
+          <SupportIcon name={status === 'testing' ? 'loader' : 'refresh'} />
+          {status === 'testing'
+            ? 'Testing…'
+            : status === 'unchecked'
+              ? 'Test server connection'
+              : 'Test again'}
+        </button>
+        <small>
+          Connection testing does not start a session or activate capture. Server health does not
+          verify your AI provider.
+        </small>
+      </section>
+      <details className="b12-panel b12-diagnostics">
+        <summary>
+          <SupportIcon name="file" />
+          <span className="b12-row-copy">
+            <strong>Diagnostics</strong>
+            <small>Export connection diagnostics</small>
+          </span>
+          <SupportIcon name="chevron" />
+        </summary>
+        <div className="b12-diagnostic-body">
+          <strong>Included in the export</strong>
+          <dl className="b12-diagnostic-fields">
+            {[
+              ['Application', 'Shadow Mind'],
+              ['Extension version', version],
+              ['Protocol version', String(PROTOCOL_VERSION)],
+              ['Connection status', status],
+              ['Test time', checkedAt ? new Date(checkedAt).toLocaleString() : 'Not tested'],
+            ].map(([label, value]) => (
+              <div key={label}>
+                <dt>{label}</dt>
+                <dd>{value}</dd>
+              </div>
+            ))}
+          </dl>
+          <p className="b12-hint">
+            No API keys, admin tokens, backend address, transcripts, screenshots, audio, documents
+            or conversation content. This file is generated locally and is not uploaded.
+          </p>
+          <button type="button" disabled={status === 'testing'} onClick={download}>
+            <SupportIcon name="download" /> Download diagnostics
+          </button>
+          {downloadNotice && <small role="status">{downloadNotice}</small>}
+        </div>
+      </details>
+      <SupportLink path="/blob/dev/docs/integration.md" label="Server setup guide" />
+      {about}
     </section>
-    <details className="b12-panel b12-diagnostics">
-      <summary><SupportIcon name="file" /><span className="b12-row-copy"><strong>Diagnostics</strong><small>Export connection diagnostics</small></span><SupportIcon name="chevron" /></summary>
-      <div className="b12-diagnostic-body">
-        <strong>Included in the export</strong>
-        <dl className="b12-diagnostic-fields">{[['Application','Shadow Mind'], ['Extension version',version], ['Protocol version',String(PROTOCOL_VERSION)], ['Connection status',status], ['Test time',checkedAt ? new Date(checkedAt).toLocaleString() : 'Not tested']].map(([label,value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
-        <p className="b12-hint">No API keys, admin tokens, backend address, transcripts, screenshots, audio, documents or conversation content. This file is generated locally and is not uploaded.</p>
-        <button type="button" disabled={status === 'testing'} onClick={download}><SupportIcon name="download" /> Download diagnostics</button>
-        {downloadNotice && <small role="status">{downloadNotice}</small>}
-      </div>
-    </details>
-    <SupportLink path="/blob/dev/docs/integration.md" label="Server setup guide" />
-    {about}
-  </section>;
+  );
 }
 
-export function AboutHelp({ version, initiallyOpen = false }: { version: string; initiallyOpen?: boolean }) {
+export function AboutHelp({
+  version,
+  initiallyOpen = false,
+}: {
+  version: string;
+  initiallyOpen?: boolean;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (initiallyOpen && !dialog.current?.open) dialog.current?.showModal();
   }, [initiallyOpen]);
-  return <>
-    <button ref={trigger} type="button" className="b12-about-trigger" onClick={() => dialog.current?.showModal()}>About &amp; Help</button>
-    <dialog ref={dialog} className="b12-about-dialog" aria-labelledby="b12-about-title" onClose={() => trigger.current?.focus()}>
-      <div className="b12-about-head"><h2 id="b12-about-title">About &amp; Help</h2><button type="button" className="icon" aria-label="Close About & Help" onClick={() => dialog.current?.close()}><SupportIcon name="x" /></button></div>
-      <div className="b12-about-brand"><img src="/logo.svg" width="60" height="60" alt="" /><strong>Shadow Mind</strong><small>Extension version {version}</small><p>AI assistance for authorized sessions.</p></div>
-      <div className="b12-about-links"><SupportLink path="/blob/dev/docs/extension.md" label="User documentation" /><SupportLink path="" label="Project repository" icon="folder" /><SupportLink path="/releases" label="Release notes" icon="file" /><SupportLink path="/blob/dev/docs/privacy.md" label="Privacy documentation" icon="shield" /><SupportLink path="/issues" label="Report an issue" icon="alert" /></div>
-    </dialog>
-  </>;
+  return (
+    <>
+      <button
+        ref={trigger}
+        type="button"
+        className="b12-about-trigger"
+        onClick={() => dialog.current?.showModal()}
+      >
+        About &amp; Help
+      </button>
+      <dialog
+        ref={dialog}
+        className="b12-about-dialog"
+        aria-labelledby="b12-about-title"
+        onClose={() => trigger.current?.focus()}
+      >
+        <div className="b12-about-head">
+          <h2 id="b12-about-title">About &amp; Help</h2>
+          <button
+            type="button"
+            className="icon"
+            aria-label="Close About & Help"
+            onClick={() => dialog.current?.close()}
+          >
+            <SupportIcon name="x" />
+          </button>
+        </div>
+        <div className="b12-about-brand">
+          <img src="/logo.svg" width="60" height="60" alt="" />
+          <strong>Shadow Mind</strong>
+          <small>Extension version {version}</small>
+          <p>AI assistance for authorized sessions.</p>
+        </div>
+        <div className="b12-about-links">
+          <SupportLink path="/blob/dev/docs/extension.md" label="User documentation" />
+          <SupportLink path="" label="Project repository" icon="folder" />
+          <SupportLink path="/releases" label="Release notes" icon="file" />
+          <SupportLink
+            path="/blob/dev/docs/privacy.md"
+            label="Privacy documentation"
+            icon="shield"
+          />
+          <SupportLink path="/issues" label="Report an issue" icon="alert" />
+        </div>
+      </dialog>
+    </>
+  );
 }

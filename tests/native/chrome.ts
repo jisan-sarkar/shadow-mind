@@ -485,9 +485,15 @@ try {
     });
   }
   async function browserTitle() {
-    const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker', { timeout: 5000 }));
+    const worker =
+      context.serviceWorkers()[0] ??
+      (await context.waitForEvent('serviceworker', { timeout: 5000 }));
     return worker.evaluate(async () => {
-      const api = (globalThis as unknown as { chrome: { action: { getTitle: (details: object) => Promise<string> } } }).chrome;
+      const api = (
+        globalThis as unknown as {
+          chrome: { action: { getTitle: (details: object) => Promise<string> } };
+        }
+      ).chrome;
       return api.action.getTitle({});
     });
   }
@@ -521,7 +527,10 @@ try {
     const confirmation = await popup<string>(
       `document.querySelector('section[aria-label="Capture authorization"] button.primary').textContent.trim()`,
     );
-    assert.match(confirmation, /^(Enable audio|Enable captions|Enable video|Allow selected text|Allow frame analysis|Resume capture)$/);
+    assert.match(
+      confirmation,
+      /^(Enable audio|Enable captions|Enable video|Allow selected text|Allow frame analysis|Resume capture)$/,
+    );
     await click(confirmation);
   }
   async function pairManual(code: string) {
@@ -705,15 +714,23 @@ try {
   const assignments = new Map(actualCommands.map(({ name, shortcut }) => [name, shortcut ?? '']));
   const commandRows = shortcutSettings.locator('[data-command-id]');
   await expect(commandRows).toHaveCount(13);
-  for (const id of await commandRows.evaluateAll((rows) => rows.map((row) => row.getAttribute('data-command-id')!))) {
+  for (const id of await commandRows.evaluateAll((rows) =>
+    rows.map((row) => row.getAttribute('data-command-id')!),
+  )) {
     const row = shortcutSettings.locator('[data-command-id="' + id + '"]');
     const binding = row.locator('.b10-keys');
     const value = assignments.get(id);
-    await expect(binding).toHaveAttribute('data-state', value === undefined ? 'unavailable' : value ? 'assigned' : 'unassigned');
+    await expect(binding).toHaveAttribute(
+      'data-state',
+      value === undefined ? 'unavailable' : value ? 'assigned' : 'unassigned',
+    );
     if (value) await expect(binding.locator('kbd')).toHaveText(value.split(/\s*\+\s*/));
     else await expect(binding).toHaveText(value === undefined ? '—' : 'Unassigned');
   }
-  await expect(screenshotShortcut.locator('.b10-keys')).toHaveAttribute('aria-label', command.shortcut ? 'Shortcut: ' + command.shortcut : 'Unassigned');
+  await expect(screenshotShortcut.locator('.b10-keys')).toHaveAttribute(
+    'aria-label',
+    command.shortcut ? 'Shortcut: ' + command.shortcut : 'Unassigned',
+  );
   await expect(shortcutSettings.getByText('Unassigned').first()).toBeVisible();
   await expect(
     shortcutSettings.getByRole('heading', { name: 'Essential shortcuts' }),
@@ -750,20 +767,36 @@ try {
   const shortcutPage = await shortcutPageOpening;
   await shortcutPage.waitForURL('chrome://extensions/shortcuts');
   await shortcutPage.close();
-  await expect(shortcutSettings.locator('.b10-assignment small[role="status"]')).toContainText('commands assigned');
+  await expect(shortcutSettings.locator('.b10-assignment small[role="status"]')).toContainText(
+    'commands assigned',
+  );
   await shortcutSettings.getByText('Having trouble with shortcuts?', { exact: true }).click();
-  await expect(shortcutSettings.getByText('Check that the command is assigned', { exact: false })).toBeVisible();
-  await expect(shortcutSettings.getByText('Shortcuts follow the same session permissions and capture authorization requirements as on-screen controls.')).toBeVisible();
+  await expect(
+    shortcutSettings.getByText('Check that the command is assigned', { exact: false }),
+  ).toBeVisible();
+  await expect(
+    shortcutSettings.getByText(
+      'Shortcuts follow the same session permissions and capture authorization requirements as on-screen controls.',
+    ),
+  ).toBeVisible();
   await shortcutSettings.getByText('Having trouble with shortcuts?', { exact: true }).click();
   // Exercise the actual UI's failed-read/retry branch without altering any real command assignment.
   await settings.evaluate(() => {
     const original = chrome.commands.getAll;
-    chrome.commands.getAll = (() => Promise.reject(new Error('Synthetic read failure'))) as typeof original;
+    chrome.commands.getAll = (() =>
+      Promise.reject(new Error('Synthetic read failure'))) as typeof original;
     window.dispatchEvent(new Event('focus'));
-    Object.defineProperty(window, '__restoreCommandRead', { configurable: true, value: () => { chrome.commands.getAll = original; } });
+    Object.defineProperty(window, '__restoreCommandRead', {
+      configurable: true,
+      value: () => {
+        chrome.commands.getAll = original;
+      },
+    });
   });
   try {
-    await expect(shortcutSettings.getByText('Browser assignments are unavailable.', { exact: true })).toBeVisible();
+    await expect(
+      shortcutSettings.getByText('Browser assignments are unavailable.', { exact: true }),
+    ).toBeVisible();
     await expect(shortcutSettings.locator('.b10-keys[data-state="unavailable"]')).toHaveCount(13);
   } finally {
     await settings.evaluate(() => {
@@ -773,7 +806,9 @@ try {
     });
   }
   await shortcutSettings.getByRole('button', { name: 'Retry', exact: true }).click();
-  await expect(shortcutSettings.locator('.b10-assignment small[role="status"]')).toContainText('commands assigned');
+  await expect(shortcutSettings.locator('.b10-assignment small[role="status"]')).toContainText(
+    'commands assigned',
+  );
   await expect(shortcutSettings.getByRole('button', { name: 'Manage Shortcuts' })).toBeFocused();
   if (shots) await shortcutSettings.screenshot({ path: resolve(shots, 'phase3-shortcuts.png') });
 
@@ -792,7 +827,9 @@ try {
   const groqCard = providerGroup.getByRole('button', { name: /GroqCloud/ });
   await expect(groqCard).toHaveAttribute('aria-pressed', 'true');
   await expect(providerGroup).toBeFocused();
-  await expect(settings.getByText('Based on saved provider configuration.', { exact: true })).toBeVisible();
+  await expect(
+    settings.getByText('Based on saved provider configuration.', { exact: true }),
+  ).toBeVisible();
   await pageShot(settings, 'settings-ai-configuration-unlocked');
   const openAiCard = providerGroup.getByRole('button', { name: /OpenAI/ });
   await openAiCard.click();
@@ -845,8 +882,13 @@ try {
   const restoreAppearance = settings.getByRole('button', { name: 'Restore appearance defaults' });
   await expect(restoreAppearance).toBeEnabled();
   await restoreAppearance.click();
-  const appearanceConfirmation = settings.getByRole('group', { name: 'Restore appearance defaults' });
-  const resetAppearance = appearanceConfirmation.getByRole('button', { name: 'Cancel', exact: true });
+  const appearanceConfirmation = settings.getByRole('group', {
+    name: 'Restore appearance defaults',
+  });
+  const resetAppearance = appearanceConfirmation.getByRole('button', {
+    name: 'Cancel',
+    exact: true,
+  });
   await expect(resetAppearance).toBeEnabled();
   await expect(settings.locator('body')).toHaveCSS('font-size', '14px');
   await expect(resetAppearance).toHaveCSS('font-weight', '550');
@@ -875,13 +917,17 @@ try {
     });
     await settings.getByRole('button', { name: 'large answer font size', exact: true }).click();
     await expect(settings.getByRole('alert')).toContainText('Could not save');
-    await expect(settings.getByRole('button', { name: 'medium answer font size', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(
+      settings.getByRole('button', { name: 'medium answer font size', exact: true }),
+    ).toHaveAttribute('aria-pressed', 'true');
     await pageShot(settings, 'settings-appearance-failed-save');
   }
   await settings.getByRole('button', { name: 'large answer font size', exact: true }).click();
   await expect(settings.getByText('Appearance saved.')).toBeVisible();
   await settings.getByRole('button', { name: 'large overlay size', exact: true }).click();
-  await expect(settings.getByRole('button', { name: 'large overlay size', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(
+    settings.getByRole('button', { name: 'large overlay size', exact: true }),
+  ).toHaveAttribute('aria-pressed', 'true');
   await expect(settings.getByText('Appearance saved.')).toBeVisible();
   const beforeAppearanceReset = await settings.evaluate(async () => ({
     voice: localStorage.getItem('shadow-mind.voice-playback'),
@@ -889,16 +935,29 @@ try {
   }));
   await restoreAppearance.click();
   await appearanceConfirmation.getByRole('button', { name: 'Cancel', exact: true }).click();
-  await expect(settings.getByRole('button', { name: 'large overlay size', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(
+    settings.getByRole('button', { name: 'large overlay size', exact: true }),
+  ).toHaveAttribute('aria-pressed', 'true');
   await restoreAppearance.click();
-  await appearanceConfirmation.getByRole('button', { name: 'Restore defaults', exact: true }).click();
-  await expect(settings.getByRole('button', { name: 'medium overlay size', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await expect(settings.getByRole('button', { name: 'medium answer font size', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await appearanceConfirmation
+    .getByRole('button', { name: 'Restore defaults', exact: true })
+    .click();
+  await expect(
+    settings.getByRole('button', { name: 'medium overlay size', exact: true }),
+  ).toHaveAttribute('aria-pressed', 'true');
+  await expect(
+    settings.getByRole('button', { name: 'medium answer font size', exact: true }),
+  ).toHaveAttribute('aria-pressed', 'true');
   await expect(settings.getByText('Appearance saved.')).toBeVisible();
-  const afterAppearanceReset = await settings.evaluate(async () => ({ voice: localStorage.getItem('shadow-mind.voice-playback'), appearance: (await chrome.storage.local.get('appearance')).appearance }));
+  const afterAppearanceReset = await settings.evaluate(async () => ({
+    voice: localStorage.getItem('shadow-mind.voice-playback'),
+    appearance: (await chrome.storage.local.get('appearance')).appearance,
+  }));
   expect(afterAppearanceReset.voice === beforeAppearanceReset.voice).toBe(true);
   expect(typeof afterAppearanceReset.appearance.overlayReset).toBe('string');
-  expect(afterAppearanceReset.appearance.overlayReset).not.toBe(beforeAppearanceReset.appearance.overlayReset);
+  expect(afterAppearanceReset.appearance.overlayReset).not.toBe(
+    beforeAppearanceReset.appearance.overlayReset,
+  );
   await settings.getByRole('button', { name: 'large answer font size', exact: true }).click();
   await expect(settings.getByText('Appearance saved.')).toBeVisible();
   await expect(settings.locator('html')).toHaveAttribute('data-theme', 'dark');
@@ -921,10 +980,14 @@ try {
   );
   await expect(highQuality).toBeChecked();
   await expect(settings.getByLabel('Sampling interval')).toHaveValue('3000');
-  await expect(settings.getByText('A middle ground between update frequency and data usage.')).toBeVisible();
+  await expect(
+    settings.getByText('A middle ground between update frequency and data usage.'),
+  ).toBeVisible();
   await settings.getByLabel('Sampling interval').selectOption('5000');
   await expect(captureFeedback).toHaveAttribute('data-state', 'saved');
-  await expect(settings.getByText('Fewer visual samples, suitable for relatively static content.')).toBeVisible();
+  await expect(
+    settings.getByText('Fewer visual samples, suitable for relatively static content.'),
+  ).toBeVisible();
   await settingsNav.getByRole('link', { name: 'Appearance' }).click();
   await settingsNav.getByRole('link', { name: 'Capture' }).click();
   await expect(settings.getByLabel('Sampling interval')).toHaveValue('5000');
@@ -945,10 +1008,11 @@ try {
   );
   try {
     await settings.evaluate(
-      ([qualityKey, answerKey]) => chrome.storage.local.set({
-        [qualityKey]: 'invalid-fixture-quality',
-        [answerKey]: 'invalid-fixture-preferences',
-      }),
+      ([qualityKey, answerKey]) =>
+        chrome.storage.local.set({
+          [qualityKey]: 'invalid-fixture-quality',
+          [answerKey]: 'invalid-fixture-preferences',
+        }),
       [qualityStorageKey, answerPreferencesKey] as const,
     );
     await settings.reload();
@@ -989,7 +1053,10 @@ try {
     );
     const saved = () => settings.getByText('Preferences saved.', { exact: true }).waitFor();
     await settings.getByText('Advanced settings', { exact: true }).click();
-    await settings.getByRole('radiogroup', { name: 'Answer mode' }).getByRole('radio', { name: 'On-demand' }).check();
+    await settings
+      .getByRole('radiogroup', { name: 'Answer mode' })
+      .getByRole('radio', { name: 'On-demand' })
+      .check();
     await saved();
     for (const [field, choice] of [
       ['Response tone', 'technical'],
@@ -1059,16 +1126,38 @@ try {
     await saved();
     const storedAfterReset = await settings.evaluate(() => chrome.storage.local.get(null));
     expect(storedAfterReset[answerPreferencesKey]).toMatchObject({
-      mode: 'automatic', length: 'balanced', tone: 'professional', language: '', programmingLanguage: '',
-      intelligence: { visualSampleMs: 5000, sensitivity: 'balanced', suppressDuplicates: true, transcriptionLanguage: '', detectionLanguage: '', useContext: true, formatAnswers: true, includeVoiceContext: false, ignoreOwnSpeech: true },
+      mode: 'automatic',
+      length: 'balanced',
+      tone: 'professional',
+      language: '',
+      programmingLanguage: '',
+      intelligence: {
+        visualSampleMs: 5000,
+        sensitivity: 'balanced',
+        suppressDuplicates: true,
+        transcriptionLanguage: '',
+        detectionLanguage: '',
+        useContext: true,
+        formatAnswers: true,
+        includeVoiceContext: false,
+        ignoreOwnSpeech: true,
+      },
     });
     // Compare only other existing preference/credential keys, without printing values.
     for (const key of Object.keys(storedBeforeReset)) {
-      if (key === answerPreferencesKey || !/appearance|voice|quality|credential|provider|context/i.test(key)) continue;
-      expect(JSON.stringify(storedAfterReset[key]) === JSON.stringify(storedBeforeReset[key])).toBe(true);
+      if (
+        key === answerPreferencesKey ||
+        !/appearance|voice|quality|credential|provider|context/i.test(key)
+      )
+        continue;
+      expect(JSON.stringify(storedAfterReset[key]) === JSON.stringify(storedBeforeReset[key])).toBe(
+        true,
+      );
     }
     await settings.getByText('Advanced settings', { exact: true }).click();
-    await expect(settings.getByRole('switch', { name: 'Exclude from automatic context' })).toBeDisabled();
+    await expect(
+      settings.getByRole('switch', { name: 'Exclude from automatic context' }),
+    ).toBeDisabled();
     await settings.evaluate((value) => chrome.storage.local.set(value), original);
     await settings.reload();
     console.log('Acceptance settings persisted advanced AI behavior changes across reload.');
@@ -1083,7 +1172,10 @@ try {
   await settings.reload();
   await expect(settings.getByLabel('Response length')).toHaveValue('detailed');
   await settings.getByRole('link', { name: 'Open voice preferences', exact: true }).click();
-  await expect(speedGroup.getByRole('button', { name: '1.25×', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(speedGroup.getByRole('button', { name: '1.25×', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
   await speedGroup.getByRole('button', { name: '1×', exact: true }).click();
   await expect(settings.getByText('Voice preference saved.')).toBeVisible();
   await settingsNav.getByRole('link', { name: 'AI behavior', exact: true }).click();
@@ -1149,7 +1241,10 @@ try {
   await settingsNav.getByRole('link', { name: 'Server and about' }).click();
   await settings.getByRole('button', { name: 'Test server connection' }).click();
   await expect(settings.getByText('Backend reachable.', { exact: true })).toBeVisible();
-  await expect(settings.getByLabel('Backend address', { exact: true })).toHaveAttribute('readonly', '');
+  await expect(settings.getByLabel('Backend address', { exact: true })).toHaveAttribute(
+    'readonly',
+    '',
+  );
   await expect(settings.getByRole('button', { name: 'Copy backend address' })).toBeEnabled();
   await settings.getByText('Diagnostics', { exact: true }).click();
   const diagnosticDownload = settings.waitForEvent('download');
@@ -1176,13 +1271,18 @@ try {
   await settings.getByRole('button', { name: 'About & Help', exact: true }).click();
   const aboutDialog = settings.getByRole('dialog', { name: 'About & Help' });
   await expect(aboutDialog).toBeVisible();
-  await expect(aboutDialog.getByRole('link', { name: 'Report an issue' })).toHaveAttribute('href', 'https://github.com/jisan-sarkar/shadow-mind/issues');
+  await expect(aboutDialog.getByRole('link', { name: 'Report an issue' })).toHaveAttribute(
+    'href',
+    'https://github.com/jisan-sarkar/shadow-mind/issues',
+  );
   await aboutDialog.getByRole('button', { name: 'Close About & Help' }).click();
   await expect(aboutDialog).not.toBeVisible();
   // Intercept only the exact health endpoint. No provider or session request is mocked.
   const healthUrl = await settings.getByLabel('Backend address', { exact: true }).inputValue();
   const healthPattern = new URL(API_PATHS.health, healthUrl).href;
-  await settings.route(healthPattern, (route) => route.fulfill({ status: 503, contentType: 'application/json', body: '{"status":"error"}' }));
+  await settings.route(healthPattern, (route) =>
+    route.fulfill({ status: 503, contentType: 'application/json', body: '{"status":"error"}' }),
+  );
   try {
     await settings.getByRole('button', { name: 'Test again', exact: true }).click();
     await expect(settings.getByText('Backend unavailable.', { exact: true })).toBeVisible();
@@ -1219,8 +1319,12 @@ try {
   assert.equal(await popup('document.querySelector("output") === null'), true);
   await click('Session actions');
   await expectPopupFits();
-  await popup(`[...document.querySelectorAll('.b06-disclosure > summary')].find(summary => summary.querySelector('strong')?.textContent === 'Capture sources').click()`);
-  await popup(`const sources = [...document.querySelectorAll('input[name="b06-audio"]')]; if (!sources[1].checked) sources[1].click()`);
+  await popup(
+    `[...document.querySelectorAll('.b06-disclosure > summary')].find(summary => summary.querySelector('strong')?.textContent === 'Capture sources').click()`,
+  );
+  await popup(
+    `const sources = [...document.querySelectorAll('input[name="b06-audio"]')]; if (!sources[1].checked) sources[1].click()`,
+  );
   await expect.poll(popupText).toContain('Tab audio preferred');
   await authorize('Enable selected source');
   await expect.poll(indicators).toEqual(capturing);
@@ -1478,10 +1582,12 @@ try {
         assert(JSON.stringify(feedNodes.root).includes('Transcript'));
         const endOverlay = await overlayButton(overlay, 'End session');
         await meeting.mouse.click(endOverlay.x, endOverlay.y);
-        await expect.poll(async () => {
-          const { root } = await overlay.send('DOM.getDocument', { depth: -1, pierce: true });
-          return JSON.stringify(root).includes('Confirm end session');
-        }).toBe(true);
+        await expect
+          .poll(async () => {
+            const { root } = await overlay.send('DOM.getDocument', { depth: -1, pierce: true });
+            return JSON.stringify(root).includes('Confirm end session');
+          })
+          .toBe(true);
         const cancelOverlayEnd = await overlayButton(overlay, 'Cancel');
         await meeting.mouse.click(cancelOverlayEnd.x, cancelOverlayEnd.y);
         await expect.poll(indicators).toEqual(capturing);
@@ -1736,7 +1842,9 @@ try {
   ).toBeVisible();
   popup = await openPopup();
   // Ask consent is not an implicit on-demand analysis grant.
-  await popup(`(() => { const checkbox = document.querySelector('.ask-composer input[type="checkbox"]'); if (!checkbox.checked) checkbox.click(); })()`);
+  await popup(
+    `(() => { const checkbox = document.querySelector('.ask-composer input[type="checkbox"]'); if (!checkbox.checked) checkbox.click(); })()`,
+  );
   await click('More input tools');
   await click('Attach screenshot');
   await expect.poll(popupText).toContain('Authorize on-demand analysis');
@@ -1746,7 +1854,9 @@ try {
   await click('Analyze screenshot');
   await expect.poll(popupText).toContain('Authorize on-demand analysis');
   await toolbarShot('consent-analysis');
-  await popup(`document.querySelector('section[aria-label="On-demand analysis authorization"] input[type="checkbox"]').click()`);
+  await popup(
+    `document.querySelector('section[aria-label="On-demand analysis authorization"] input[type="checkbox"]').click()`,
+  );
   await expect.poll(popupText).not.toContain('Authorize on-demand analysis');
   await expect.poll(indicators).toEqual(stopped);
   visionIssue = 'invalid-key';
@@ -2124,7 +2234,9 @@ try {
     await expect(keyField).toHaveAttribute('type', 'password');
     await beforeRestart.getByLabel('AI model ID').fill('invalid model');
     await expect(beforeRestart.getByRole('button', { name: 'Save Configuration' })).toBeDisabled();
-    await expect(beforeRestart.getByText('Enter a supported model ID without spaces.', { exact: true })).toBeVisible();
+    await expect(
+      beforeRestart.getByText('Enter a supported model ID without spaces.', { exact: true }),
+    ).toBeVisible();
     await beforeRestart.getByLabel('AI model ID').fill('fixture-model');
     await beforeRestart.getByRole('button', { name: 'Test Connection' }).click();
     await expect(
@@ -2153,16 +2265,25 @@ try {
     });
     await restartedSettingsNav.getByRole('link', { name: 'Appearance' }).click();
     await expect(afterRestart.locator('html')).toHaveAttribute('data-theme', 'dark');
-    await expect(afterRestart.getByRole('button', { name: 'large answer font size', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(
+      afterRestart.getByRole('button', { name: 'large answer font size', exact: true }),
+    ).toHaveAttribute('aria-pressed', 'true');
     if (shots)
       await afterRestart.screenshot({
         path: resolve(shots, 'phase2-settings.png'),
         fullPage: true,
       });
-    await afterRestart.getByRole('button', { name: 'Restore appearance defaults', exact: true }).click();
-    await afterRestart.getByRole('group', { name: 'Restore appearance defaults' }).getByRole('button', { name: 'Restore defaults', exact: true }).click();
+    await afterRestart
+      .getByRole('button', { name: 'Restore appearance defaults', exact: true })
+      .click();
+    await afterRestart
+      .getByRole('group', { name: 'Restore appearance defaults' })
+      .getByRole('button', { name: 'Restore defaults', exact: true })
+      .click();
     await expect(afterRestart.locator('html')).toHaveAttribute('data-theme', 'dark');
-    await expect(afterRestart.getByRole('button', { name: 'medium answer font size', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(
+      afterRestart.getByRole('button', { name: 'medium answer font size', exact: true }),
+    ).toHaveAttribute('aria-pressed', 'true');
     await restartedSettingsNav.getByRole('link', { name: 'AI configuration' }).click();
     await afterRestart.getByLabel('Backend admin token').fill(settingsAdmin);
     await afterRestart.getByRole('button', { name: 'Unlock settings' }).click();

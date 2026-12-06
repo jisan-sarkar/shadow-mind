@@ -32,10 +32,18 @@ function Disclosure({
 }) {
   const [open, setOpen] = useState(initiallyOpen);
   return (
-    <details id={id} className="b06-disclosure" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
+    <details
+      id={id}
+      className="b06-disclosure"
+      open={open}
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
       <summary>
         {icon}
-        <span><strong>{title}</strong><small>{status}</small></span>
+        <span>
+          <strong>{title}</strong>
+          <small>{status}</small>
+        </span>
         <ConnectedIcon name="chevron" />
       </summary>
       <div className="b06-detail-body">{children}</div>
@@ -102,7 +110,9 @@ export function SessionOptions({
 }) {
   const [pending, setPending] = useState(false);
   const [notice, setNotice] = useState('');
-  const [confirmation, setConfirmation] = useState<'clear-context' | 'revoke-all' | AudioPreference>();
+  const [confirmation, setConfirmation] = useState<
+    'clear-context' | 'revoke-all' | AudioPreference
+  >();
   const blocked = busy || pending;
   const instructionChanged = instructionsDraft !== (appliedInstructions ?? '');
   const contextChanged = contextDraft !== (appliedContext ?? '');
@@ -112,7 +122,11 @@ export function SessionOptions({
     setPending(true);
     setNotice('');
     try {
-      setNotice(await action() ? success : 'The action could not be confirmed. Check the session status and try again.');
+      setNotice(
+        (await action())
+          ? success
+          : 'The action could not be confirmed. Check the session status and try again.',
+      );
     } catch {
       setNotice('Could not complete the action. Check the connection and try again.');
     } finally {
@@ -122,66 +136,214 @@ export function SessionOptions({
   const chooseSource = (source: AudioPreference) => {
     if (audioPreference === source) return;
     if (audioActive) setConfirmation(source);
-    else void perform(() => onAudioPreference(source), 'Source preference updated. Authorization is required to start capture.');
+    else
+      void perform(
+        () => onAudioPreference(source),
+        'Source preference updated. Authorization is required to start capture.',
+      );
   };
   return (
     <section className="stack b06-options" aria-label="Session actions">
-      <button className="quiet back-button" type="button" disabled={pending} onClick={onBack}><SessionIcon name="back" /> Back to session</button>
-      <div><h2>Session options</h2><p className="muted">Changes apply only to the current session.</p></div>
+      <button className="quiet back-button" type="button" disabled={pending} onClick={onBack}>
+        <SessionIcon name="back" /> Back to session
+      </button>
+      <div>
+        <h2>Session options</h2>
+        <p className="muted">Changes apply only to the current session.</p>
+      </div>
       <section className="b06-section" aria-label="Context">
-        <h3><ConnectedIcon name="folder" /> Context</h3>
+        <h3>
+          <ConnectedIcon name="folder" /> Context
+        </h3>
         {profile}
         <div className="b06-profile-actions">{profileControls}</div>
         <div className="b06-group">
-          <Disclosure title="Session instructions" status={instructionChanged ? 'Unsaved changes' : instructionsActive ? 'Active' : 'Not set'} icon={<PopupAskIcon name="file" />}>
-            {instructionsActive && appliedInstructions === undefined && <small>Instructions are active. Their saved text is not available in this popup. Enter replacement instructions or clear them.</small>}
-            <label className="sr-only" htmlFor="b06-instructions">Directions for this session</label>
-            <textarea id="b06-instructions" rows={3} dir="auto" placeholder="How should AI respond during this session?" maxLength={maxKnowledgeInstructions} value={instructionsDraft} disabled={blocked} onChange={(event) => onInstructionsDraft(event.currentTarget.value)} />
-            <div className="b06-count"><small>Temporary session instructions</small><small>{instructionsDraft.length.toLocaleString()}/{maxKnowledgeInstructions.toLocaleString()}</small></div>
+          <Disclosure
+            title="Session instructions"
+            status={
+              instructionChanged ? 'Unsaved changes' : instructionsActive ? 'Active' : 'Not set'
+            }
+            icon={<PopupAskIcon name="file" />}
+          >
+            {instructionsActive && appliedInstructions === undefined && (
+              <small>
+                Instructions are active. Their saved text is not available in this popup. Enter
+                replacement instructions or clear them.
+              </small>
+            )}
+            <label className="sr-only" htmlFor="b06-instructions">
+              Directions for this session
+            </label>
+            <textarea
+              id="b06-instructions"
+              rows={3}
+              dir="auto"
+              placeholder="How should AI respond during this session?"
+              maxLength={maxKnowledgeInstructions}
+              value={instructionsDraft}
+              disabled={blocked}
+              onChange={(event) => onInstructionsDraft(event.currentTarget.value)}
+            />
+            <div className="b06-count">
+              <small>Temporary session instructions</small>
+              <small>
+                {instructionsDraft.length.toLocaleString()}/
+                {maxKnowledgeInstructions.toLocaleString()}
+              </small>
+            </div>
             <div className="b06-actions">
-              <button type="button" className="quiet" disabled={blocked || !instructionChanged} onClick={() => onInstructionsDraft(appliedInstructions ?? '')}>Discard changes</button>
-              <button type="button" className="primary" disabled={blocked || !instructionChanged || !instructionsDraft.trim()} onClick={() => void perform(() => saveInstructions(instructionsDraft.trim()), 'Session instructions saved.')}>Apply instructions</button>
-              {instructionsActive && <button type="button" className="quiet" disabled={blocked} onClick={() => void perform(() => saveInstructions(''), 'Session instructions cleared.')}>Clear instructions</button>}
+              <button
+                type="button"
+                className="quiet"
+                disabled={blocked || !instructionChanged}
+                onClick={() => onInstructionsDraft(appliedInstructions ?? '')}
+              >
+                Discard changes
+              </button>
+              <button
+                type="button"
+                className="primary"
+                disabled={blocked || !instructionChanged || !instructionsDraft.trim()}
+                onClick={() =>
+                  void perform(
+                    () => saveInstructions(instructionsDraft.trim()),
+                    'Session instructions saved.',
+                  )
+                }
+              >
+                Apply instructions
+              </button>
+              {instructionsActive && (
+                <button
+                  type="button"
+                  className="quiet"
+                  disabled={blocked}
+                  onClick={() =>
+                    void perform(() => saveInstructions(''), 'Session instructions cleared.')
+                  }
+                >
+                  Clear instructions
+                </button>
+              )}
             </div>
           </Disclosure>
           {canContext && (
-            <Disclosure title="Additional context" status={contextChanged ? 'Unsaved changes' : contextActive ? 'Attached' : 'Not set'} icon={<PopupAskIcon name="file" />}>
-              {contextActive && appliedContext === undefined && <small>Context is attached. The saved text is not available in this popup. Enter a replacement or clear it.</small>}
-              <label className="sr-only" htmlFor="session-profile">Role and résumé context</label>
-              <textarea id="session-profile" aria-describedby="profile-use" rows={4} dir="auto" maxLength={4000} placeholder="Add relevant background for this session…" value={contextDraft} disabled={blocked} onChange={(event) => onContextDraft(event.currentTarget.value)} />
-              <div className="b06-count"><small>Temporary session context</small><small>{contextDraft.length.toLocaleString()}/4,000</small></div>
-              <p className="muted" id="profile-use">Relevant information may be sent to your configured AI provider.</p>
-              <div className="b06-actions">
-                <button type="button" className="quiet" disabled={blocked || (!contextActive && !contextDraft)} onClick={() => setConfirmation('clear-context')}>Clear context</button>
-                <button type="button" className="primary" disabled={blocked || !contextChanged || !contextDraft.trim()} onClick={() => void perform(() => saveContext(contextDraft.trim()), 'Context applied.')}>Apply context</button>
+            <Disclosure
+              title="Additional context"
+              status={contextChanged ? 'Unsaved changes' : contextActive ? 'Attached' : 'Not set'}
+              icon={<PopupAskIcon name="file" />}
+            >
+              {contextActive && appliedContext === undefined && (
+                <small>
+                  Context is attached. The saved text is not available in this popup. Enter a
+                  replacement or clear it.
+                </small>
+              )}
+              <label className="sr-only" htmlFor="session-profile">
+                Role and résumé context
+              </label>
+              <textarea
+                id="session-profile"
+                aria-describedby="profile-use"
+                rows={4}
+                dir="auto"
+                maxLength={4000}
+                placeholder="Add relevant background for this session…"
+                value={contextDraft}
+                disabled={blocked}
+                onChange={(event) => onContextDraft(event.currentTarget.value)}
+              />
+              <div className="b06-count">
+                <small>Temporary session context</small>
+                <small>{contextDraft.length.toLocaleString()}/4,000</small>
               </div>
-              <button type="button" className="quiet" disabled={blocked || !contextChanged} onClick={() => onContextDraft(appliedContext ?? '')}>Discard changes</button>
+              <p className="muted" id="profile-use">
+                Relevant information may be sent to your configured AI provider.
+              </p>
+              <div className="b06-actions">
+                <button
+                  type="button"
+                  className="quiet"
+                  disabled={blocked || (!contextActive && !contextDraft)}
+                  onClick={() => setConfirmation('clear-context')}
+                >
+                  Clear context
+                </button>
+                <button
+                  type="button"
+                  className="primary"
+                  disabled={blocked || !contextChanged || !contextDraft.trim()}
+                  onClick={() =>
+                    void perform(() => saveContext(contextDraft.trim()), 'Context applied.')
+                  }
+                >
+                  Apply context
+                </button>
+              </div>
+              <button
+                type="button"
+                className="quiet"
+                disabled={blocked || !contextChanged}
+                onClick={() => onContextDraft(appliedContext ?? '')}
+              >
+                Discard changes
+              </button>
             </Disclosure>
           )}
         </div>
       </section>
       {mediaEnabled && (
         <section className="b06-section b06-bordered">
-          <Disclosure title="Capture sources" status={manual ? (audioPreference === 'captions' ? 'Visible captions preferred' : 'Tab audio preferred') : 'Tab audio and video'} icon={<ConnectedIcon name="screenshot" />}>
+          <Disclosure
+            title="Capture sources"
+            status={
+              manual
+                ? audioPreference === 'captions'
+                  ? 'Visible captions preferred'
+                  : 'Tab audio preferred'
+                : 'Tab audio and video'
+            }
+            icon={<ConnectedIcon name="screenshot" />}
+          >
             <fieldset className="b06-source-options" disabled={blocked || !manual}>
               <legend>Audio source preference</legend>
-              {([
-                ['captions', 'Visible captions', 'Use available meeting captions.'],
-                ['tab_audio', 'Tab audio', 'Transcribe sound from the approved tab.'],
-              ] as const).map(([source, title, description]) => (
+              {(
+                [
+                  ['captions', 'Visible captions', 'Use available meeting captions.'],
+                  ['tab_audio', 'Tab audio', 'Transcribe sound from the approved tab.'],
+                ] as const
+              ).map(([source, title, description]) => (
                 <label key={source} className="b06-source-option">
-                  <input type="radio" name="b06-audio" checked={manual ? audioPreference === source : source === 'tab_audio'} onChange={() => chooseSource(source)} />
-                  <span><strong>{title}</strong><small>{description}</small></span>
+                  <input
+                    type="radio"
+                    name="b06-audio"
+                    checked={manual ? audioPreference === source : source === 'tab_audio'}
+                    onChange={() => chooseSource(source)}
+                  />
+                  <span>
+                    <strong>{title}</strong>
+                    <small>{description}</small>
+                  </span>
                 </label>
               ))}
             </fieldset>
-            <p className="muted">{manual ? 'Changing the preference does not activate capture. Authorization is required.' : 'Live sessions use tab audio, including available meeting captions. Manage continuous inputs from the session toolbar.'}</p>
+            <p className="muted">
+              {manual
+                ? 'Changing the preference does not activate capture. Authorization is required.'
+                : 'Live sessions use tab audio, including available meeting captions. Manage continuous inputs from the session toolbar.'}
+            </p>
             {manual && (
               <>
-                <button type="button" disabled={blocked || audioActive} onClick={enableAudio}>Enable selected source</button>
+                <button type="button" disabled={blocked || audioActive} onClick={enableAudio}>
+                  Enable selected source
+                </button>
                 <div className="b06-actions">
-                  <button type="button" disabled={blocked} onClick={selection}>Share selected text</button>
-                  <button type="button" disabled={blocked} onClick={frame}>Share one tab frame</button>
+                  <button type="button" disabled={blocked} onClick={selection}>
+                    Share selected text
+                  </button>
+                  <button type="button" disabled={blocked} onClick={frame}>
+                    Share one tab frame
+                  </button>
                 </div>
               </>
             )}
@@ -189,34 +351,100 @@ export function SessionOptions({
         </section>
       )}
       <section className="b06-section b06-bordered">
-        <Disclosure id="b06Permissions" title="Input permissions" status={count + ' of 4 authorized'} icon={<PopupAskIcon name="shield" />} initiallyOpen={reviewPermissions}>
-          <p className="muted">Authorization is not the same as active collection. Ask AI permission applies to this popup only.</p>
+        <Disclosure
+          id="b06Permissions"
+          title="Input permissions"
+          status={count + ' of 4 authorized'}
+          icon={<PopupAskIcon name="shield" />}
+          initiallyOpen={reviewPermissions}
+        >
+          <p className="muted">
+            Authorization is not the same as active collection. Ask AI permission applies to this
+            popup only.
+          </p>
           <div className="b06-permissions">
             {permissions.map(({ id, label, status, granted, suspended, revoke }) => (
               <div className="b06-perm-row" key={id}>
-                <div><strong>{label}</strong><small className={suspended ? 'b06-warning' : granted ? 'good' : 'muted'}>{status}</small></div>
-                {granted && <button className="quiet danger-text" type="button" aria-label={'Revoke ' + label} disabled={blocked} onClick={() => void perform(revoke, label + ' permission revoked.')}>Revoke</button>}
+                <div>
+                  <strong>{label}</strong>
+                  <small className={suspended ? 'b06-warning' : granted ? 'good' : 'muted'}>
+                    {status}
+                  </small>
+                </div>
+                {granted && (
+                  <button
+                    className="quiet danger-text"
+                    type="button"
+                    aria-label={'Revoke ' + label}
+                    disabled={blocked}
+                    onClick={() => void perform(revoke, label + ' permission revoked.')}
+                  >
+                    Revoke
+                  </button>
+                )}
               </div>
             ))}
-            <button type="button" className="quiet danger-text b06-revoke-all" disabled={blocked || !count} onClick={() => setConfirmation('revoke-all')}>Revoke all input permissions</button>
+            <button
+              type="button"
+              className="quiet danger-text b06-revoke-all"
+              disabled={blocked || !count}
+              onClick={() => setConfirmation('revoke-all')}
+            >
+              Revoke all input permissions
+            </button>
           </div>
         </Disclosure>
       </section>
       {extraActions}
-      {notice && <p role="status" className="notice">{notice}</p>}
+      {notice && (
+        <p role="status" className="notice">
+          {notice}
+        </p>
+      )}
       {confirmation && (
         <section className="b06-confirm" role="group" aria-label="Confirm change">
-          <strong>{confirmation === 'clear-context' ? 'Clear additional context?' : confirmation === 'revoke-all' ? 'Revoke all input permissions?' : 'Switch audio source?'}</strong>
-          <p className="muted">{confirmation === 'clear-context' ? 'This information will no longer be used for future answers in this session.' : confirmation === 'revoke-all' ? 'Active capture will stop and local input permissions will be revoked. Existing answers remain available.' : 'Current audio capture will stop. The new source requires separate authorization.'}</p>
+          <strong>
+            {confirmation === 'clear-context'
+              ? 'Clear additional context?'
+              : confirmation === 'revoke-all'
+                ? 'Revoke all input permissions?'
+                : 'Switch audio source?'}
+          </strong>
+          <p className="muted">
+            {confirmation === 'clear-context'
+              ? 'This information will no longer be used for future answers in this session.'
+              : confirmation === 'revoke-all'
+                ? 'Active capture will stop and local input permissions will be revoked. Existing answers remain available.'
+                : 'Current audio capture will stop. The new source requires separate authorization.'}
+          </p>
           <div className="b06-actions">
-            <button type="button" onClick={() => setConfirmation(undefined)}>Cancel</button>
-            <button type="button" className="primary" disabled={blocked} onClick={() => {
-              const selected = confirmation;
-              setConfirmation(undefined);
-              if (selected === 'clear-context') void perform(() => saveContext(null), 'Context cleared.');
-              else if (selected === 'revoke-all') void perform(revokeAll, 'Input permissions revoked.');
-              else void perform(() => onAudioPreference(selected), 'Source preference updated. Authorization is required.');
-            }}>{confirmation === 'clear-context' ? 'Clear context' : confirmation === 'revoke-all' ? 'Revoke all' : 'Continue'}</button>
+            <button type="button" onClick={() => setConfirmation(undefined)}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="primary"
+              disabled={blocked}
+              onClick={() => {
+                const selected = confirmation;
+                setConfirmation(undefined);
+                if (selected === 'clear-context')
+                  void perform(() => saveContext(null), 'Context cleared.');
+                else if (selected === 'revoke-all')
+                  void perform(revokeAll, 'Input permissions revoked.');
+                else
+                  void perform(
+                    () => onAudioPreference(selected),
+                    'Source preference updated. Authorization is required.',
+                  );
+              }}
+            >
+              {confirmation === 'clear-context'
+                ? 'Clear context'
+                : confirmation === 'revoke-all'
+                  ? 'Revoke all'
+                  : 'Continue'}
+            </button>
           </div>
         </section>
       )}
@@ -243,7 +471,9 @@ export function InputPermissionsDialog({
   useEffect(() => {
     const dialog = ref.current;
     if (dialog && !dialog.open) dialog.showModal();
-    return () => { if (dialog?.open) dialog.close(); };
+    return () => {
+      if (dialog?.open) dialog.close();
+    };
   }, []);
   const blocked = pending || busy;
   async function perform(action: () => Promise<boolean> | boolean, message: string) {
@@ -251,7 +481,11 @@ export function InputPermissionsDialog({
     setPending(true);
     setNotice('');
     try {
-      setNotice(await action() ? message : 'The action could not be confirmed. Review current permissions.');
+      setNotice(
+        (await action())
+          ? message
+          : 'The action could not be confirmed. Review current permissions.',
+      );
     } catch {
       setNotice('Could not complete the action. Review current permissions.');
     } finally {
@@ -265,24 +499,80 @@ export function InputPermissionsDialog({
       className="v617-share-dialog b06-permission-dialog"
       aria-labelledby={title}
       onClose={onClose}
-      onCancel={(event) => { if (blocked) event.preventDefault(); }}
+      onCancel={(event) => {
+        if (blocked) event.preventDefault();
+      }}
     >
       <div className="v617-dialog-head">
         <h2 id={title}>Input permissions</h2>
-        <button className="icon" type="button" aria-label="Close input permissions" disabled={blocked} onClick={() => ref.current?.close()}>
+        <button
+          className="icon"
+          type="button"
+          aria-label="Close input permissions"
+          disabled={blocked}
+          onClick={() => ref.current?.close()}
+        >
           <SessionIcon name="close" />
         </button>
       </div>
-      <p className="muted">Permissions apply to the current session. Authorization does not necessarily mean collection is active. Ask AI authorization here applies only to this popup.</p>
+      <p className="muted">
+        Permissions apply to the current session. Authorization does not necessarily mean collection
+        is active. Ask AI authorization here applies only to this popup.
+      </p>
       <div className="b06-permissions">
         {permissions.map(({ id, label, status, granted, suspended, revoke }) => (
           <div className="b06-perm-row" key={id}>
-            <div><strong>{label}</strong><small className={suspended ? 'b06-warning' : granted ? 'good' : 'muted'}>{status}</small></div>
-            {granted && <button type="button" className="quiet danger-text" disabled={blocked} aria-label={'Revoke ' + label} onClick={() => void perform(revoke, label + ' permission revoked.')}>Revoke</button>}
+            <div>
+              <strong>{label}</strong>
+              <small className={suspended ? 'b06-warning' : granted ? 'good' : 'muted'}>
+                {status}
+              </small>
+            </div>
+            {granted && (
+              <button
+                type="button"
+                className="quiet danger-text"
+                disabled={blocked}
+                aria-label={'Revoke ' + label}
+                onClick={() => void perform(revoke, label + ' permission revoked.')}
+              >
+                Revoke
+              </button>
+            )}
           </div>
         ))}
-        {!confirmAll && <button type="button" className="quiet danger-text b06-revoke-all" disabled={blocked || !permissions.some(({ granted }) => granted)} onClick={() => setConfirmAll(true)}>Revoke all input permissions</button>}
-        {confirmAll && <div className="b06-confirm"><strong>Revoke all permissions?</strong><p className="muted">Active capture will stop and input permissions will be revoked. Existing answers remain available.</p><div className="b06-actions"><button type="button" disabled={blocked} onClick={() => setConfirmAll(false)}>Cancel</button><button type="button" className="primary" disabled={blocked} onClick={() => void perform(revokeAll, 'Input permissions revoked.')}>Revoke all</button></div></div>}
+        {!confirmAll && (
+          <button
+            type="button"
+            className="quiet danger-text b06-revoke-all"
+            disabled={blocked || !permissions.some(({ granted }) => granted)}
+            onClick={() => setConfirmAll(true)}
+          >
+            Revoke all input permissions
+          </button>
+        )}
+        {confirmAll && (
+          <div className="b06-confirm">
+            <strong>Revoke all permissions?</strong>
+            <p className="muted">
+              Active capture will stop and input permissions will be revoked. Existing answers
+              remain available.
+            </p>
+            <div className="b06-actions">
+              <button type="button" disabled={blocked} onClick={() => setConfirmAll(false)}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="primary"
+                disabled={blocked}
+                onClick={() => void perform(revokeAll, 'Input permissions revoked.')}
+              >
+                Revoke all
+              </button>
+            </div>
+          </div>
+        )}
       </div>
       {notice && <p role="status">{notice}</p>}
     </dialog>

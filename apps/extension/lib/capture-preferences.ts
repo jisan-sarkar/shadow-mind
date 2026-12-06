@@ -11,7 +11,10 @@ export function parseScreenshotQuality(value: unknown): ScreenshotQuality {
 // Settings must distinguish a failed read from an absent preference.
 // Capture callers retain the safe default when storage is unavailable.
 export function parseStoredScreenshotQuality(value: unknown): ScreenshotQuality {
-  if (value !== undefined && (typeof value !== 'string' || !Object.hasOwn(screenshotQualities, value)))
+  if (
+    value !== undefined &&
+    (typeof value !== 'string' || !Object.hasOwn(screenshotQualities, value))
+  )
     throw new Error('Saved screenshot quality is invalid.');
   return parseScreenshotQuality(value);
 }

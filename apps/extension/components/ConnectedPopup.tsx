@@ -66,7 +66,9 @@ function PopupMenu({
   const panel = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
-    panel.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true });
+    panel.current
+      ?.querySelector<HTMLButtonElement>('button:not(:disabled)')
+      ?.focus({ preventScroll: true });
     const outside = (event: Event) => {
       if (
         event.target instanceof Node &&
@@ -565,7 +567,11 @@ export function ConnectedEmptyFeed({ paused = false }: { paused?: boolean } = {}
         <ConnectedIcon name="spark" />
       </span>
       <strong>No answers yet</strong>
-      <p>{paused ? 'Resume the session to ask AI or enable capture.' : 'Ask AI or turn on an authorized input.'}</p>
+      <p>
+        {paused
+          ? 'Resume the session to ask AI or enable capture.'
+          : 'Ask AI or turn on an authorized input.'}
+      </p>
     </div>
   );
 }

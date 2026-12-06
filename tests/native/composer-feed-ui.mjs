@@ -80,8 +80,7 @@ try {
   await original.setContent(reference);
   for (const width of [420, 390, 320]) {
     const viewport = { width: width === 420 ? 1440 : width + 24, height: 1000 };
-    for (const page of [original, actual, approved, captured])
-      await page.setViewportSize(viewport);
+    for (const page of [original, actual, approved, captured]) await page.setViewportSize(viewport);
     for (const [state, draft] of Object.entries(drafts)) {
       await actual.goto(url);
       await actual.evaluate((width) => {
@@ -117,14 +116,21 @@ try {
         });
       }
       await expect(popup.locator('textarea')).toHaveValue(draft);
-      const markup = await original.locator('.popup-frame').evaluate((element) => element.outerHTML);
+      const markup = await original
+        .locator('.popup-frame')
+        .evaluate((element) => element.outerHTML);
       const candidate = await actual.evaluate(() => {
         const live = globalThis.document.querySelector('.b04-popup');
         const clone = live.cloneNode(true);
         for (const [index, textarea] of [...clone.querySelectorAll('textarea')].entries())
           textarea.textContent = live.querySelectorAll('textarea')[index].value;
-        for (const [index, input] of [...clone.querySelectorAll('input[type="checkbox"]')].entries())
-          input.toggleAttribute('checked', live.querySelectorAll('input[type="checkbox"]')[index].checked);
+        for (const [index, input] of [
+          ...clone.querySelectorAll('input[type="checkbox"]'),
+        ].entries())
+          input.toggleAttribute(
+            'checked',
+            live.querySelectorAll('input[type="checkbox"]')[index].checked,
+          );
         return {
           html: clone.outerHTML,
           css: Array.from(globalThis.document.styleSheets)
@@ -150,7 +156,12 @@ try {
               animations: 'disabled',
               caret: 'hide',
               ...(shots
-                ? { path: resolve(shots, prefix + ['-reference.png', '-actual.png', '-live.png'][index]) }
+                ? {
+                    path: resolve(
+                      shots,
+                      prefix + ['-reference.png', '-actual.png', '-live.png'][index],
+                    ),
+                  }
                 : {}),
             }),
           ),
@@ -291,7 +302,9 @@ try {
   await actual.getByRole('button', { name: 'failed', exact: true }).click();
   await expect(feed.getByText('Generation failed. Your question is preserved.')).toBeVisible();
   await feed.getByRole('button', { name: 'Retry answer' }).click();
-  await expect(composer.locator('textarea')).toHaveValue('What are the trade-offs of a distributed cache?');
+  await expect(composer.locator('textarea')).toHaveValue(
+    'What are the trade-offs of a distributed cache?',
+  );
   await expect(composer.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
   interactions.push('Streaming, interrupted, failed and consent-gated reviewed retry');
 

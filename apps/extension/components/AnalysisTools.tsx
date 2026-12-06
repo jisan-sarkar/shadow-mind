@@ -125,10 +125,18 @@ export function AnalysisTools({
         </button>
       </div>
       {grant && !status.analysisAllowed && (
-        <section className="stack analysis-consent b06-modal-auth" aria-label="On-demand analysis authorization">
-          <div className="b06-auth-icon"><ConnectedIcon name="screenshot" /></div>
+        <section
+          className="stack analysis-consent b06-modal-auth"
+          aria-label="On-demand analysis authorization"
+        >
+          <div className="b06-auth-icon">
+            <ConnectedIcon name="screenshot" />
+          </div>
           <h3>Authorize on-demand analysis</h3>
-          <p>Share screenshots or explicitly selected text from approved tabs with the configured AI provider only when you invoke analysis.</p>
+          <p>
+            Share screenshots or explicitly selected text from approved tabs with the configured AI
+            provider only when you invoke analysis.
+          </p>
           <small>One-time actions · Permission is limited to the current session.</small>
           <label className="consent-check">
             <input
@@ -137,7 +145,11 @@ export function AnalysisTools({
               disabled={busy || paused || !status.session}
               onChange={(event) => {
                 if (!event.currentTarget.checked) return;
-                void run({ type: 'allow-analysis', authorized: true, session: status.session }).then((reply) => {
+                void run({
+                  type: 'allow-analysis',
+                  authorized: true,
+                  session: status.session,
+                }).then((reply) => {
                   if (reply?.status.analysisAllowed) setGrant(false);
                   else if (event.target.isConnected) event.target.checked = false;
                 });
@@ -145,7 +157,9 @@ export function AnalysisTools({
             />
             Everyone has consented and this session permits AI assistance.
           </label>
-          <button type="button" className="quiet" disabled={busy} onClick={() => setGrant(false)}>Cancel</button>
+          <button type="button" className="quiet" disabled={busy} onClick={() => setGrant(false)}>
+            Cancel
+          </button>
         </section>
       )}
       {status.analysisPending && (

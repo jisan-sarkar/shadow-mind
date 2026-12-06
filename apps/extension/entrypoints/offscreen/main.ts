@@ -15,7 +15,17 @@ const manager = new SessionManager(
   enabled,
   (status) => {
     updates.postMessage(status);
-    const key = JSON.stringify([status.phase, status.outcome, status.capture, status.source, status.captionsActive, Boolean(status.controls?.paused), status.visionGrant, status.takingScreenshot, status.overlayReady]);
+    const key = JSON.stringify([
+      status.phase,
+      status.outcome,
+      status.capture,
+      status.source,
+      status.captionsActive,
+      Boolean(status.controls?.paused),
+      status.visionGrant,
+      status.takingScreenshot,
+      status.overlayReady,
+    ]);
     if (badgeKey === key) return indicator;
     badgeKey = key;
     indicator = chrome.runtime

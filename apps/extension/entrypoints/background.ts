@@ -60,16 +60,62 @@ export default defineBackground(() => {
   let actionNotice = '';
   let noticeTimer: ReturnType<typeof setTimeout> | undefined;
   let indicatorRevision = 0;
-  function setLifecycleTitle(status: { phase?: unknown; outcome?: unknown; capture?: unknown; source?: unknown; captionsActive?: unknown; paused?: unknown; visionGrant?: unknown; overlayReady?: unknown }) {
+  function setLifecycleTitle(status: {
+    phase?: unknown;
+    outcome?: unknown;
+    capture?: unknown;
+    source?: unknown;
+    captionsActive?: unknown;
+    paused?: unknown;
+    visionGrant?: unknown;
+    overlayReady?: unknown;
+  }) {
     const previous = lifecycleTitle;
     const audio = status.capture === 'active';
     const captions = status.captionsActive === true || (audio && status.source === 'captions');
     const vision = Boolean(status.visionGrant);
-    if (status.phase !== 'ready') { overlayWasOpen = false; overlayClosed = false; }
-    else if (status.overlayReady === true) { overlayWasOpen = true; overlayClosed = false; }
-    else if (status.overlayReady === false && overlayWasOpen) { overlayWasOpen = false; overlayClosed = true; }
-    lifecycleTitle = status.phase === 'connecting' ? 'Connecting' : status.phase === 'ending' ? 'Ending session' : status.outcome === 'failed' ? 'Connection lost' : status.outcome === 'expired' ? 'Session expired' : status.outcome === 'ended' ? 'Session ended' : status.outcome === 'cleanup-unconfirmed' ? 'Capture stopped · Cleanup unconfirmed' : status.phase !== 'ready' ? 'No active session' : status.paused ? 'Session paused' : overlayClosed && (audio || captions || vision) ? 'Overlay closed · Capture active' : vision && (audio || captions) ? 'Audio or captions and visual sampling authorized' : captions ? 'Visible captions active' : audio ? 'Tab audio active' : vision ? 'Visual sampling authorized' : 'Connected · Capture off';
-    if (previous !== lifecycleTitle) { actionNotice = ''; clearTimeout(noticeTimer); }
+    if (status.phase !== 'ready') {
+      overlayWasOpen = false;
+      overlayClosed = false;
+    } else if (status.overlayReady === true) {
+      overlayWasOpen = true;
+      overlayClosed = false;
+    } else if (status.overlayReady === false && overlayWasOpen) {
+      overlayWasOpen = false;
+      overlayClosed = true;
+    }
+    lifecycleTitle =
+      status.phase === 'connecting'
+        ? 'Connecting'
+        : status.phase === 'ending'
+          ? 'Ending session'
+          : status.outcome === 'failed'
+            ? 'Connection lost'
+            : status.outcome === 'expired'
+              ? 'Session expired'
+              : status.outcome === 'ended'
+                ? 'Session ended'
+                : status.outcome === 'cleanup-unconfirmed'
+                  ? 'Capture stopped · Cleanup unconfirmed'
+                  : status.phase !== 'ready'
+                    ? 'No active session'
+                    : status.paused
+                      ? 'Session paused'
+                      : overlayClosed && (audio || captions || vision)
+                        ? 'Overlay closed · Capture active'
+                        : vision && (audio || captions)
+                          ? 'Audio or captions and visual sampling authorized'
+                          : captions
+                            ? 'Visible captions active'
+                            : audio
+                              ? 'Tab audio active'
+                              : vision
+                                ? 'Visual sampling authorized'
+                                : 'Connected · Capture off';
+    if (previous !== lifecycleTitle) {
+      actionNotice = '';
+      clearTimeout(noticeTimer);
+    }
   }
   let overlayWork = Promise.resolve(false);
   let companionTabId: number | undefined;
@@ -83,12 +129,23 @@ export default defineBackground(() => {
       .then(async () => {
         const image = capturingImage || shortcutIndicator;
         const text = image ? 'IMG' : speechIndicator ? 'ON' : '';
-        const title = 'Shadow Mind · ' + (image ? 'Image action in progress' : actionNotice ? lifecycleTitle + ' · ' + actionNotice : lifecycleTitle);
+        const title =
+          'Shadow Mind · ' +
+          (image
+            ? 'Image action in progress'
+            : actionNotice
+              ? lifecycleTitle + ' · ' + actionNotice
+              : lifecycleTitle);
         await chrome.action.setBadgeText({ text });
         const presentation = JSON.stringify([text, title]);
         if (lastPresentation !== presentation) {
           // A title failure must not invalidate a successfully updated capture badge.
-          try { await chrome.action.setTitle({ title }); lastPresentation = presentation; } catch { /* Retry on the next state update. */ }
+          try {
+            await chrome.action.setTitle({ title });
+            lastPresentation = presentation;
+          } catch {
+            /* Retry on the next state update. */
+          }
         }
       });
     badgeUpdate = next;
@@ -248,12 +305,20 @@ export default defineBackground(() => {
           ? await workerCommand({ type: 'validate' })
           : { ok: true, status: initialStatus(enabled) };
       if (reply.ok && revision === indicatorRevision) {
-        speechIndicator = reply.status.capture === 'active' || Boolean(reply.status.visionGrant) || reply.status.captionsActive === true;
+        speechIndicator =
+          reply.status.capture === 'active' ||
+          Boolean(reply.status.visionGrant) ||
+          reply.status.captionsActive === true;
         setLifecycleTitle({ ...reply.status, paused: Boolean(reply.status.controls?.paused) });
         shortcutIndicator = reply.status.takingScreenshot === true;
         void updateBadge().catch(() => {});
       }
-      if (reply.ok && actionNotice && !reply.status.notice) return { ...reply, status: { ...reply.status, notice: actionNotice }, ...(shortcut && { shortcut }) };
+      if (reply.ok && actionNotice && !reply.status.notice)
+        return {
+          ...reply,
+          status: { ...reply.status, notice: actionNotice },
+          ...(shortcut && { shortcut }),
+        };
       return reply.ok && shortcut ? { ...reply, shortcut } : reply;
     }
     if (command.type === 'analyze-visible')
@@ -329,7 +394,8 @@ export default defineBackground(() => {
     const intent = { id: crypto.randomUUID(), tabId: meeting.tabId };
     pendingCapture = intent;
     try {
-      if (!(await activeDocument(meeting)) || pendingCapture !== intent) return failure('The approved tab changed. Review authorization again.');
+      if (!(await activeDocument(meeting)) || pendingCapture !== intent)
+        return failure('The approved tab changed. Review authorization again.');
       const prepared = await workerCommand({
         type: 'prepare-live',
         meeting,
@@ -358,7 +424,13 @@ export default defineBackground(() => {
         streamId: id,
       });
     } catch (error) {
-      return failure(error instanceof UnsupportedTab ? error.message : error instanceof DOMException && error.name === 'TimeoutError' ? 'Browser capture request timed out. Retry authorization in the popup.' : 'Browser capture unavailable or permission denied. The requested input was not authorized.');
+      return failure(
+        error instanceof UnsupportedTab
+          ? error.message
+          : error instanceof DOMException && error.name === 'TimeoutError'
+            ? 'Browser capture request timed out. Retry authorization in the popup.'
+            : 'Browser capture unavailable or permission denied. The requested input was not authorized.',
+      );
     } finally {
       if (pendingCapture === intent) pendingCapture = null;
       await workerCommand({ type: 'cancel-live', intentId: intent.id }).catch(() => {});
@@ -380,7 +452,17 @@ export default defineBackground(() => {
     const args: OverlayRender | null =
       data && presentation
         ? {
-            ...(data.visible ? data : { visible: false, session: data.session, live: null, audio: false, vision: false, capturing: false, notice: '' }),
+            ...(data.visible
+              ? data
+              : {
+                  visible: false,
+                  session: data.session,
+                  live: null,
+                  audio: false,
+                  vision: false,
+                  capturing: false,
+                  notice: '',
+                }),
             live: data.visible ? data.live : null,
             ...(presentation[0] && { shortcut: presentation[0] }),
             appearance: readAppearance((presentation[1] as Record<string, unknown>)[themeKey]),
@@ -490,10 +572,20 @@ export default defineBackground(() => {
       const status = await currentSession();
       if (!status.ok) return status;
       const { session, analysisAllowed, analysisPending, controls, attachments } = status.status;
-      if (expected?.session && session !== expected.session) return failure('The session changed. Review authorization again.');
-      if (status.status.phase !== 'ready' || !session) return failure(status.status.outcome === 'failed' ? 'Connection unavailable. Review connectivity in the extension popup.' : status.status.outcome === 'expired' ? 'Session expired. Create a new session.' : 'Create a session first.');
-      if (controls?.paused) return failure('Session paused. Resume with renewed authorization where required.');
-      if (!analysisAllowed) return failure('Authorization required. Allow on-demand analysis in the extension popup.');
+      if (expected?.session && session !== expected.session)
+        return failure('The session changed. Review authorization again.');
+      if (status.status.phase !== 'ready' || !session)
+        return failure(
+          status.status.outcome === 'failed'
+            ? 'Connection unavailable. Review connectivity in the extension popup.'
+            : status.status.outcome === 'expired'
+              ? 'Session expired. Create a new session.'
+              : 'Create a session first.',
+        );
+      if (controls?.paused)
+        return failure('Session paused. Resume with renewed authorization where required.');
+      if (!analysisAllowed)
+        return failure('Authorization required. Allow on-demand analysis in the extension popup.');
       if (analysisPending) return failure('Wait for the current analysis to finish.');
       if (kind === 'attachment' && (attachments?.length ?? 0) >= maxAttachments)
         return failure('Remove an attachment before adding another.');
@@ -571,10 +663,15 @@ export default defineBackground(() => {
   }
 
   async function feedback(message: string, showPopup = false) {
-    if (await hasOffscreen()) await workerCommand({ type: 'analysis-notice', message }).catch(() => {});
+    if (await hasOffscreen())
+      await workerCommand({ type: 'analysis-notice', message }).catch(() => {});
     actionNotice = message;
     clearTimeout(noticeTimer);
-    if (message) noticeTimer = setTimeout(() => { actionNotice = ''; void updateBadge().catch(() => {}); }, 8000);
+    if (message)
+      noticeTimer = setTimeout(() => {
+        actionNotice = '';
+        void updateBadge().catch(() => {});
+      }, 8000);
     await updateBadge().catch(() => {});
     if (showPopup) {
       try {
@@ -697,7 +794,9 @@ export default defineBackground(() => {
       );
     } catch (error) {
       await feedback(
-        error instanceof UnsupportedTab ? error.message : 'Could not complete the shortcut. Check the approved tab and session.',
+        error instanceof UnsupportedTab
+          ? error.message
+          : 'Could not complete the shortcut. Check the approved tab and session.',
         true,
       ).catch(() => {});
     } finally {
@@ -749,7 +848,11 @@ export default defineBackground(() => {
       intent.timer = setTimeout(() => discardImage(intent), 30_000);
       return { ...status, preview: { id: intent.id, url: 'data:image/jpeg;base64,' + frame.data } };
     } catch (error) {
-      return failure(error instanceof UnsupportedTab ? error.message : 'Could not capture the approved tab. Check browser permissions and retry.');
+      return failure(
+        error instanceof UnsupportedTab
+          ? error.message
+          : 'Could not capture the approved tab. Check browser permissions and retry.',
+      );
     } finally {
       if (!intent.frame) discardImage(intent);
       capturingImage = false;
@@ -826,7 +929,8 @@ export default defineBackground(() => {
           : undefined;
       if (
         message?.target !== 'meeting-overlay' ||
-        typeof session !== 'string' || !idSchema.safeParse(session).success ||
+        typeof session !== 'string' ||
+        !idSchema.safeParse(session).success ||
         sender.frameId !== 0 ||
         sender.tab.id === undefined ||
         !sender.documentId ||
@@ -884,10 +988,17 @@ export default defineBackground(() => {
         const capture = async () => {
           // Validate the live, visible overlay and its session before any collection.
           const meeting = { tabId: tab.id!, url, documentId };
-          const verified = await workerCommand({ type: 'overlay-action', action: 'open-popup', meeting, session });
+          const verified = await workerCommand({
+            type: 'overlay-action',
+            action: 'open-popup',
+            meeting,
+            session,
+          });
           if (!verified.ok) return verified;
-          if (action !== 'analyze-visible' && message.authorizedUse !== true) return failure('Confirm consent before capturing.');
-          if (!verified.status.analysisAllowed) return failure('Authorize on-demand analysis in the extension popup, then retry.');
+          if (action !== 'analyze-visible' && message.authorizedUse !== true)
+            return failure('Confirm consent before capturing.');
+          if (!verified.status.analysisAllowed)
+            return failure('Authorize on-demand analysis in the extension popup, then retry.');
           return demand(
             action === 'ask-attachment'
               ? 'attachment'
@@ -901,7 +1012,11 @@ export default defineBackground(() => {
         void capture().then(
           async (reply) => {
             if (!reply.ok)
-              await feedback(reply.message, action === 'analyze-visible' || reply.message.startsWith('Authorize on-demand analysis')).catch(() => {});
+              await feedback(
+                reply.message,
+                action === 'analyze-visible' ||
+                  reply.message.startsWith('Authorize on-demand analysis'),
+              ).catch(() => {});
             respond(reply.ok ? true : reply.message);
           },
           () => respond(false),
@@ -913,7 +1028,11 @@ export default defineBackground(() => {
         session,
         meeting: { tabId: sender.tab.id, documentId: sender.documentId, url: sender.url },
         action:
-          action === 'capture' || action === 'close' || action === 'clear-selection' || action === 'open-popup' || action === 'end-session'
+          action === 'capture' ||
+          action === 'close' ||
+          action === 'clear-selection' ||
+          action === 'open-popup' ||
+          action === 'end-session'
             ? action
             : draft !== undefined
               ? { type: 'ask-draft', draft }
@@ -922,18 +1041,30 @@ export default defineBackground(() => {
                 : control.data!,
       }).then(
         async (reply) => {
-          if (!reply?.ok) { respond(reply?.message ?? false); return; }
+          if (!reply?.ok) {
+            respond(reply?.message ?? false);
+            return;
+          }
           if (action === 'end-session' || (control.success && control.data.type === 'pause')) {
             pendingCapture = null;
             pendingResume = null;
             pendingDemand = null;
             discardImage();
           }
-          if (action === 'open-popup' || (control.success && ((control.data.type === 'resume' && reply.status.resumePrompt) || ((control.data.type === 'audio' || control.data.type === 'vision') && control.data.enabled)))) {
+          if (
+            action === 'open-popup' ||
+            (control.success &&
+              ((control.data.type === 'resume' && reply.status.resumePrompt) ||
+                ((control.data.type === 'audio' || control.data.type === 'vision') &&
+                  control.data.enabled)))
+          ) {
             try {
               if (!chrome.action.openPopup) throw new Error('Popup unavailable');
               await chrome.action.openPopup();
-            } catch { respond('Open Shadow Mind using its browser toolbar icon.'); return; }
+            } catch {
+              respond('Open Shadow Mind using its browser toolbar icon.');
+              return;
+            }
           }
           respond(true);
         },
@@ -1050,11 +1181,25 @@ export default defineBackground(() => {
     chrome.contextMenus.onClicked.addListener((info, tab) => {
       if (info.menuItemId !== selectionMenu) return;
       if (info.frameId || info.editable) {
-        void feedback(info.editable ? 'Unsupported selection. Select text outside editable fields.' : 'Unsupported selection. Select text on the main approved page.', true).catch(() => {});
+        void feedback(
+          info.editable
+            ? 'Unsupported selection. Select text outside editable fields.'
+            : 'Unsupported selection. Select text on the main approved page.',
+          true,
+        ).catch(() => {});
         return;
       }
-      if (!tab || tab.incognito || !allowedTab(tab.url) || !allowedTab(info.pageUrl) || tab.url !== info.pageUrl) {
-        void feedback('Unsupported or changed webpage. Select text on an eligible, approved page.', true).catch(() => {});
+      if (
+        !tab ||
+        tab.incognito ||
+        !allowedTab(tab.url) ||
+        !allowedTab(info.pageUrl) ||
+        tab.url !== info.pageUrl
+      ) {
+        void feedback(
+          'Unsupported or changed webpage. Select text on an eligible, approved page.',
+          true,
+        ).catch(() => {});
         return;
       }
       void dispatchShortcut('analyze-selection', tab);
@@ -1085,7 +1230,10 @@ export default defineBackground(() => {
     const revision = indicatorRevision;
     const reply = await currentSession();
     if (!reply.ok || revision !== indicatorRevision) return;
-    speechIndicator = reply.status.capture === 'active' || Boolean(reply.status.visionGrant) || reply.status.captionsActive === true;
+    speechIndicator =
+      reply.status.capture === 'active' ||
+      Boolean(reply.status.visionGrant) ||
+      reply.status.captionsActive === true;
     shortcutIndicator = reply.status.takingScreenshot === true;
     setLifecycleTitle({ ...reply.status, paused: Boolean(reply.status.controls?.paused) });
     await updateBadge();

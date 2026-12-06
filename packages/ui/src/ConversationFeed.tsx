@@ -90,13 +90,25 @@ export function ConversationFeed({
         </button>
         {popupStyle && !transcript && (
           <>
-            <span className="b05-feed-count">{answerCount} {answerCount === 1 ? 'answer' : 'answers'}</span>
+            <span className="b05-feed-count">
+              {answerCount} {answerCount === 1 ? 'answer' : 'answers'}
+            </span>
             {answerAway && answerCount > 0 && (
-              <button type="button" className="quiet b05-jump" aria-label="Jump to latest" onClick={() => {
-                const scroll = answersPanel.current?.querySelector<HTMLElement>('.recent-scroll');
-                if (scroll) { scroll.scrollTop = 0; scroll.focus({ preventScroll: true }); }
-                setAnswerAway(false);
-              }}><PopupAskIcon name="jump" /> Latest</button>
+              <button
+                type="button"
+                className="quiet b05-jump"
+                aria-label="Jump to latest"
+                onClick={() => {
+                  const scroll = answersPanel.current?.querySelector<HTMLElement>('.recent-scroll');
+                  if (scroll) {
+                    scroll.scrollTop = 0;
+                    scroll.focus({ preventScroll: true });
+                  }
+                  setAnswerAway(false);
+                }}
+              >
+                <PopupAskIcon name="jump" /> Latest
+              </button>
             )}
           </>
         )}
@@ -106,11 +118,19 @@ export function ConversationFeed({
         ref={answersPanel}
         className="conversation-answers"
         hidden={transcript}
-        onScrollCapture={popupStyle ? (event) => {
-          const element = event.target;
-          if (element instanceof HTMLElement && element.classList.contains('recent-scroll') && element.clientHeight)
-            setAnswerAway(element.scrollTop >= 12);
-        } : undefined}
+        onScrollCapture={
+          popupStyle
+            ? (event) => {
+                const element = event.target;
+                if (
+                  element instanceof HTMLElement &&
+                  element.classList.contains('recent-scroll') &&
+                  element.clientHeight
+                )
+                  setAnswerAway(element.scrollTop >= 12);
+              }
+            : undefined
+        }
       >
         {children}
       </div>
@@ -120,7 +140,10 @@ export function ConversationFeed({
         className="conversation-transcript"
         hidden={!transcript}
       >
-        <div className="conversation-tools" hidden={popupStyle && !entries.length && !conversation?.transcription}>
+        <div
+          className="conversation-tools"
+          hidden={popupStyle && !entries.length && !conversation?.transcription}
+        >
           <small role="status">
             {conversation?.transcription
               ? statusLabels[conversation.transcription]
@@ -160,7 +183,12 @@ export function ConversationFeed({
           {entries.length ? (
             <ol>
               {entries.map(({ id: entryId, source, speaker, timestamp, text, final, question }) => (
-                <li key={entryId} className={(popupStyle ? 'b05-transcript ' : '') + (final ? '' : 'transcript-partial')}>
+                <li
+                  key={entryId}
+                  className={
+                    (popupStyle ? 'b05-transcript ' : '') + (final ? '' : 'transcript-partial')
+                  }
+                >
                   <small className={popupStyle ? 'answer-meta' : undefined}>
                     <time dateTime={new Date(timestamp).toISOString()}>
                       {time.format(timestamp)}
@@ -176,10 +204,20 @@ export function ConversationFeed({
                 </li>
               ))}
             </ol>
+          ) : popupStyle ? (
+            <div className="b04-feed-empty">
+              <span>
+                <PopupAskIcon name="text" />
+              </span>
+              <strong>No transcript yet</strong>
+              <p>
+                {paused
+                  ? 'Resume the session to receive new transcript entries.'
+                  : 'Authorized audio and captions will appear here.'}
+              </p>
+            </div>
           ) : (
-            popupStyle ? (
-              <div className="b04-feed-empty"><span><PopupAskIcon name="text" /></span><strong>No transcript yet</strong><p>{paused ? 'Resume the session to receive new transcript entries.' : 'Authorized audio and captions will appear here.'}</p></div>
-            ) : <p className="conversation-empty">No transcript yet.</p>
+            <p className="conversation-empty">No transcript yet.</p>
           )}
         </div>
         {notice && <small role="status">{notice}</small>}

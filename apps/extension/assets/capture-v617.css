@@ -1,35 +1,157 @@
 /* Batch 08 — scoped extension capture settings. */
-.b08-capture.capture-settings { display: grid; gap: 20px; min-width: 0; }
-.b08-capture .capture-page-heading h2 { font-size: 24px; }
-.b08-capture .capture-setting-section { display: grid; gap: 16px; padding: 20px; border: 1px solid var(--border); border-radius: 12px; background: var(--panel); min-width: 0; }
-.b08-capture .capture-quality-fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.b08-capture.capture-settings {
+  display: grid;
+  gap: 20px;
+  min-width: 0;
+}
+.b08-capture .capture-page-heading h2 {
+  font-size: 24px;
+}
+.b08-capture .capture-setting-section {
+  display: grid;
+  gap: 16px;
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel);
+  min-width: 0;
+}
+.b08-capture .capture-quality-fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
 .b08-capture .capture-quality-fieldset legend,
-.b08-capture .capture-setting-heading h3 { font-size: 18px; line-height: 1.4; font-weight: 650; }
-.b08-capture .capture-quality-options { display: grid; gap: 8px; }
-.b08-capture .capture-quality-option { display: flex; align-items: center; gap: 12px; border: 1px solid var(--control-border); border-radius: 8px; padding: 12px; min-width: 0; min-height: 68px; background: var(--panel); cursor: pointer; }
-.b08-capture .capture-quality-option:has(input:checked) { border-color: var(--accent); background: var(--soft); }
-.b08-capture .capture-quality-option:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
-.b08-capture .capture-quality-option:has(input:disabled) { cursor: default; opacity: .75; }
-.b08-capture .capture-quality-option input { width: 18px; height: 18px; min-height: 0; flex: none; margin: 0; accent-color: var(--accent); }
-.b08-choice-icon { width: 36px; height: 36px; flex: 0 0 36px; display: grid; place-items: center; background: var(--bg); border-radius: 8px; color: var(--muted); }
-.b08-capture .capture-quality-option:has(input:checked) .b08-choice-icon { color: var(--accent); }
-.b08-capture .capture-quality-option-copy { display: grid; gap: 4px; flex: 1; min-width: 0; }
-.b08-capture .capture-quality-option-title { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; }
-.b08-capture .capture-quality-option-title strong { font-size: 14px; font-weight: 600; }
-.b08-capture .capture-quality-option-description, .b08-capture .capture-recommended { font-size: 12px; color: var(--muted); line-height: 1.5; }
-.b08-capture .capture-sampling-control { max-width: 440px; }
-.b08-capture .capture-sampling-control select { height: 42px; max-width: 100%; }
-.b08-capture .b08-note { display: flex; align-items: flex-start; gap: 10px; padding: 0 2px; }
-.b08-note > svg { flex: none; margin-top: 2px; color: var(--muted); }
-.b08-note > div { display: grid; gap: 4px; min-width: 0; }
-.b08-note strong { font-size: 14px; font-weight: 600; }
-.b08-note p { font-size: 12px; color: var(--muted); line-height: 1.5; margin: 0; }
+.b08-capture .capture-setting-heading h3 {
+  font-size: 18px;
+  line-height: 1.4;
+  font-weight: 650;
+}
+.b08-capture .capture-quality-options {
+  display: grid;
+  gap: 8px;
+}
+.b08-capture .capture-quality-option {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border: 1px solid var(--control-border);
+  border-radius: 8px;
+  padding: 12px;
+  min-width: 0;
+  min-height: 68px;
+  background: var(--panel);
+  cursor: pointer;
+}
+.b08-capture .capture-quality-option:has(input:checked) {
+  border-color: var(--accent);
+  background: var(--soft);
+}
+.b08-capture .capture-quality-option:has(input:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.b08-capture .capture-quality-option:has(input:disabled) {
+  cursor: default;
+  opacity: 0.75;
+}
+.b08-capture .capture-quality-option input {
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  flex: none;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.b08-choice-icon {
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+  display: grid;
+  place-items: center;
+  background: var(--bg);
+  border-radius: 8px;
+  color: var(--muted);
+}
+.b08-capture .capture-quality-option:has(input:checked) .b08-choice-icon {
+  color: var(--accent);
+}
+.b08-capture .capture-quality-option-copy {
+  display: grid;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+}
+.b08-capture .capture-quality-option-title {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: baseline;
+}
+.b08-capture .capture-quality-option-title strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+.b08-capture .capture-quality-option-description,
+.b08-capture .capture-recommended {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+.b08-capture .capture-sampling-control {
+  max-width: 440px;
+}
+.b08-capture .capture-sampling-control select {
+  height: 42px;
+  max-width: 100%;
+}
+.b08-capture .b08-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 0 2px;
+}
+.b08-note > svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--muted);
+}
+.b08-note > div {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.b08-note strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+.b08-note p {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.5;
+  margin: 0;
+}
 @media (max-width: 520px) {
-  .b08-capture.capture-settings { gap: 16px; }
-  .b08-capture .capture-setting-section { padding: 14px; gap: 12px; }
-  .b08-capture .capture-quality-option { gap: 8px; padding: 10px; }
-  .b08-choice-icon { width: 30px; height: 30px; flex-basis: 30px; }
-  .b08-capture .capture-quality-option-title { gap: 3px 6px; }
+  .b08-capture.capture-settings {
+    gap: 16px;
+  }
+  .b08-capture .capture-setting-section {
+    padding: 14px;
+    gap: 12px;
+  }
+  .b08-capture .capture-quality-option {
+    gap: 8px;
+    padding: 10px;
+  }
+  .b08-choice-icon {
+    width: 30px;
+    height: 30px;
+    flex-basis: 30px;
+  }
+  .b08-capture .capture-quality-option-title {
+    gap: 3px 6px;
+  }
 }
 
 .b08-capture .capture-quality-option:hover:not(:has(input:disabled)) {
