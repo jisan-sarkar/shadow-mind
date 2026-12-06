@@ -305,6 +305,7 @@ export function AskComposer({
       setNotice('Submitting to the configured AI provider…');
       const reply = await request({ type: 'submit', input, authorizedUse: true });
       if (reply.analysisId) setSubmitted(reply.analysisId);
+      else if (popupStyle) throw new Error('Submission was not confirmed. Your draft is preserved.');
       setNotice('');
     });
   }
