@@ -14,6 +14,8 @@ export type KnowledgeSelection = { credential: string; profileId: string | null 
 export type LiveInputs = { audio: boolean; vision: boolean };
 export type OverlayRender = {
   visible: boolean;
+  // Session identity is used only inside the approved document's isolated world.
+  session?: string | undefined;
   live: LiveSnapshot | null;
   audio: boolean;
   vision: boolean;
@@ -90,6 +92,7 @@ export type WorkerCommand =
   | {
       type: 'overlay-action';
       meeting: MeetingDocument;
+      session: string;
       action:
         | 'capture'
         | 'close'
