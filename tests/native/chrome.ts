@@ -1471,7 +1471,7 @@ try {
             return JSON.stringify(root).includes('Active · Audio on · Video on');
           })
           .toBe(true);
-        const move = await overlayButton(overlay, 'Move');
+        const move = await overlayButton(overlay, 'Move overlay');
         await overlay.send('DOM.focus', { nodeId: move.nodeId });
         await meeting.keyboard.press('ArrowLeft');
         await expect
@@ -1517,15 +1517,24 @@ try {
             withinViewport: true,
           });
         await pageShot(meeting, 'overlay-resized');
-        const minimize = await overlayButton(overlay, 'Minimize');
+        const minimize = await overlayButton(overlay, 'Minimize overlay');
         await meeting.mouse.click(minimize.x, minimize.y);
         await expect
           .poll(async () => (await overlayBounds(meeting))?.height)
           .toBeLessThan(initial.height);
         await expect.poll(indicators).toEqual(capturing);
         await pageShot(meeting, 'overlay-minimized');
-        const expand = await overlayButton(overlay, 'Expand');
+        const expand = await overlayButton(overlay, 'Restore overlay');
         await meeting.mouse.click(expand.x, expand.y);
+        const restored = await overlayBounds(meeting);
+        assert(restored);
+        const enlarge = await overlayButton(overlay, 'Expand overlay');
+        await meeting.mouse.click(enlarge.x, enlarge.y);
+        await expect.poll(() => overlayBounds(meeting)).toMatchObject({ withinViewport: true });
+        const restoreSize = await overlayButton(overlay, 'Restore previous size');
+        await meeting.mouse.click(restoreSize.x, restoreSize.y);
+        await expect.poll(() => overlayBounds(meeting)).toMatchObject(restored);
+        await expect.poll(indicators).toEqual(capturing);
         for (const size of [
           { width: 360, height: 480 },
           { width: 320, height: 230 },
