@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { AskComposer, ConversationFeed } from '@shadow-mind/ui';
 import type { LiveSnapshot } from '@shadow-mind/shared';
@@ -48,7 +48,6 @@ function Fixture() {
   const [action, setAction] = useState('');
   const [allowed, setAllowed] = useState(false);
   const [retryQuestion, setRetryQuestion] = useState<{ text: string }>();
-  const share = useRef<HTMLButtonElement>(null);
   const paused = state === 'paused';
   const status = { ...initialStatus(true), analysisAllowed: allowed };
   const cardStatus = state === 'interrupted' ? 'cancelled' : state;
@@ -159,13 +158,10 @@ function Fixture() {
     <>
       <main className="popup connected-popup b04-popup">
         <ConnectedHeader
-          shareButton={share}
           onShare={() => setAction('Share session')}
           onSettings={() => setAction('Settings')}
           onHistory={() => setAction('Session history')}
-          onQuickCommands={() => setAction('Quick commands')}
-          onSupport={() => setAction('Troubleshooting')}
-          onAbout={() => setAction('About & Help')}
+          onShortcuts={() => setAction('Keyboard shortcuts')}
         />
         <section className="stack live-popup">
           <div className="live-toolbar">

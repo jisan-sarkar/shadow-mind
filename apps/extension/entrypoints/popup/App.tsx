@@ -1042,7 +1042,12 @@ export default function App() {
         requestAnimationFrame(() => {
           const target = nestedTrigger.current;
           if (target?.isConnected && target.getClientRects().length) target.focus();
-          else document.querySelector<HTMLButtonElement>('button[aria-label="Settings"]')?.focus();
+          else {
+            const label = target?.getAttribute('aria-label') ?? 'Settings';
+            const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>('button[aria-label]'));
+            const fallback = buttons.find((button) => button.getAttribute('aria-label') === label);
+            (fallback ?? document.querySelector<HTMLButtonElement>('button[aria-label="Settings"]'))?.focus();
+          }
         });
         setReadinessRetry((value) => value + 1);
       }}
