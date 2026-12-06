@@ -1,4 +1,4 @@
-import { AskComposer, ConversationFeed, SessionInstructions } from '@shadow-mind/ui';
+import { AskComposer, ConversationFeed, PopupAskIcon, SessionInstructions } from '@shadow-mind/ui';
 import type { AskRequest } from '@shadow-mind/ui';
 import '@shadow-mind/ui/ask.css';
 import { AnalysisTools } from '../../components/AnalysisTools';
@@ -59,6 +59,14 @@ const sourceLabels: Record<CaptureSource, string> = {
   frame: 'One tab frame',
 };
 const silence = Array<number>(AUDIO_LEVEL_BARS).fill(0);
+
+function approvedSourceHost(url: string): string {
+  try {
+    return new URL(url).hostname || 'Approved tab';
+  } catch {
+    return 'Approved tab';
+  }
+}
 
 function duration(milliseconds: number): string {
   const seconds = Math.max(0, Math.floor(milliseconds / 1000));
@@ -1392,7 +1400,19 @@ export default function App() {
           )}
         </section>
       ) : consent ? (
-        <section className="stack" aria-label="Capture authorization">
+        <section className="stack b06-auth" aria-label="Capture authorization">
+          <div className="b06-auth-nav">
+            <button type="button" className="quiet back-button" onClick={() => {
+              setConsent(undefined);
+              sessionActionsButton.current?.focus();
+            }}>
+              <SessionIcon name="back" /> Authorization
+            </button>
+            <PopupAskIcon name="shield" />
+          </div>
+          <div className="b06-auth-icon">
+            <ConnectedIcon name={consent.input === 'resume' ? 'play' : consent.input === 'vision' ? 'video' : consent.source === 'captions' || consent.source === 'selection' ? 'text' : consent.source === 'frame' ? 'screenshot' : 'audio'} />
+          </div>
           <h2>
             Authorize{' '}
             {consent.input === 'resume'
@@ -1412,7 +1432,27 @@ export default function App() {
               Video samples the approved tab. Capture and answer sends a frame immediately.
             </p>
           )}
-          <label className="consent">
+          <div className="stack b06-source-card">
+            <small>Approved source</small>
+            <div className="b06-tab">
+              <SessionIcon name="overlay" />
+              <span>
+                <strong dir="auto">{approvedSourceHost(consent.meeting.url)}</strong>
+                <small>Inspected tab · Tab {consent.meeting.tabId}</small>
+              </span>
+            </div>
+            <div className="b06-source-meta">
+              <small>Input type</small>
+              <span>{consent.input || consent.source === 'tab_audio' || consent.source === 'captions' ? 'Continuous input' : 'One-time action'}</span>
+            </div>
+            {consent.input === 'resume' && (
+              <div className="b06-source-meta">
+                <small>Previously enabled</small>
+                <span>{[masterPaused?.audio ? 'Audio' : '', masterPaused?.vision ? 'Video' : ''].filter(Boolean).join(' · ') || 'None'}</span>
+              </div>
+            )}
+          </div>
+          <label className="consent consent-check">
             <input
               ref={permission}
               type="checkbox"
@@ -1421,7 +1461,7 @@ export default function App() {
             />
             Everyone has consented to this input and the session permits AI assistance.
           </label>
-          <div className="actions">
+          <div className="actions b06-auth-buttons">
             <button
               onClick={() => {
                 setConsent(undefined);
