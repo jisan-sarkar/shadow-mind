@@ -1442,25 +1442,10 @@ export default function App() {
           <div className="b06-auth-icon">
             <ConnectedIcon name={consent.input === 'resume' ? 'play' : consent.input === 'vision' ? 'video' : consent.source === 'captions' || consent.source === 'selection' ? 'text' : consent.source === 'frame' ? 'screenshot' : 'audio'} />
           </div>
-          <h2>
-            Authorize{' '}
-            {consent.input === 'resume'
-              ? 'capture to resume'
-              : consent.input === 'vision'
-                ? 'tab video'
-                : sourceLabels[consent.source].toLowerCase()}
-          </h2>
-          {consent.source === 'tab_audio' && (
-            <p className="muted">
-              Audio includes everything playing in the approved tab and any supported meeting
-              captions.
-            </p>
-          )}
-          {(consent.input === 'vision' || (consent.input === 'resume' && masterPaused?.vision)) && (
-            <p className="muted">
-              Video samples the approved tab. Capture and answer sends a frame immediately.
-            </p>
-          )}
+          <div>
+            <h2>{consent.input === 'resume' ? 'Resume capture' : consent.input === 'vision' ? 'Enable video sampling' : consent.source === 'tab_audio' ? 'Enable tab audio' : consent.source === 'captions' ? 'Enable visible captions' : consent.source === 'selection' ? 'Authorize selected text' : 'Authorize frame analysis'}</h2>
+            <p className="muted">{consent.input === 'resume' ? 'Resume the previously enabled inputs after obtaining renewed authorization.' : consent.input === 'vision' ? 'Periodically capture visible frames from the approved tab for authorized AI assistance.' : consent.source === 'tab_audio' ? 'Continuously collect sound playing in the approved tab for transcription and authorized AI assistance, including supported meeting captions.' : consent.source === 'captions' ? 'Collect available meeting captions from the approved tab.' : consent.source === 'selection' ? 'Use text explicitly selected in the approved tab.' : 'Analyze one authorized visual frame.'}</p>
+          </div>
           <div className="stack b06-source-card">
             <small>Approved source</small>
             <div className="b06-tab">
@@ -1497,7 +1482,7 @@ export default function App() {
               Cancel
             </button>
             <button className="primary" disabled={!acknowledged || busy} onClick={confirm}>
-              Start capture
+              {consent.input === 'resume' ? 'Resume capture' : consent.input === 'vision' ? 'Enable video' : consent.source === 'tab_audio' ? 'Enable audio' : consent.source === 'captions' ? 'Enable captions' : consent.source === 'selection' ? 'Allow selected text' : 'Allow frame analysis'}
             </button>
           </div>
         </section>
