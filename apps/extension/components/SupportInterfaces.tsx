@@ -60,6 +60,7 @@ export function Troubleshooting({ endpoint, version, about }: { endpoint: string
     current.current = request;
     const timeout = AbortSignal.timeout(5000);
     setStatus('testing');
+    setCheckedAt(undefined);
     setDownloadNotice('');
     try {
       const response = await fetch(new URL(API_PATHS.health, endpoint), {
