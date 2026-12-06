@@ -5,16 +5,19 @@ import {
   PROTOCOL_VERSION,
   audioChunkSchema,
   clientEventSchema,
+  createPairingRequestSchema,
   createSessionRequestSchema,
   createSessionResponseSchema,
   decodeClientEvent,
   decodeServerEvent,
+  healthResponseSchema,
   isEventAllowed,
   pairSessionRequestSchema,
   pairSessionResponseSchema,
   serverEventSchema,
   sessionSnapshotSchema,
   visualFrameSchema,
+  withinWireLimit,
 } from '../src/index.js';
 
 const id = 'a1223344-5566-4788-89aa-bbccddeeff00';
@@ -37,6 +40,21 @@ const snapshot = {
 };
 
 describe('REST contracts', () => {
+  it('shares the liveness response without implying provider readiness', () => {
+    expect(healthResponseSchema.safeParse({ status: 'ok' }).success).toBe(true);
+    expect(healthResponseSchema.safeParse({ status: 'warming-up' }).success).toBe(false);
+    expect(healthResponseSchema.safeParse([{ status: 'ok' }]).success).toBe(false);
+  });
+
+  it('distinguishes creating a pairing session from authorizing input', () => {
+    const pairing = { version: PROTOCOL_VERSION, intent: 'pair' };
+    expect(createPairingRequestSchema.safeParse(pairing).success).toBe(true);
+    expect(createSessionRequestSchema.safeParse(pairing).success).toBe(false);
+    expect(createPairingRequestSchema.safeParse({ ...pairing, authorizedUse: true }).success).toBe(
+      false,
+    );
+  });
+
   it('requires acknowledgement of authorized use', () => {
     expect(
       createSessionRequestSchema.safeParse({ version: PROTOCOL_VERSION, authorizedUse: true })
@@ -94,6 +112,24 @@ describe('versioned event decoding', () => {
       ok: false,
       error: 'PAYLOAD_TOO_LARGE',
     });
+  });
+
+  it('applies the same UTF-8 wire ceiling to requests and responses', () => {
+    // JSON permits trailing whitespace, so test the actual serialized envelope boundary.
+    const ping = JSON.stringify({ ...request, type: 'ping' });
+    const pong = JSON.stringify({ ...request, type: 'pong' });
+    const exact = ping.padEnd(LIMITS.maxWireBytes, ' ');
+    expect(withinWireLimit(exact)).toBe(true);
+    expect(decodeClientEvent(exact).ok).toBe(true);
+    const multiByte = '界'.repeat(Math.floor(LIMITS.maxWireBytes / 3) + 1);
+    expect(multiByte.length).toBeLessThan(LIMITS.maxWireBytes);
+    expect(withinWireLimit(multiByte)).toBe(false);
+    for (const [raw, decode] of [
+      [ping, decodeClientEvent],
+      [pong, decodeServerEvent],
+    ] as const) {
+      expect(decode(raw + multiByte)).toEqual({ ok: false, error: 'PAYLOAD_TOO_LARGE' });
+    }
   });
 
   it('rejects wrong direction, unknown types and injected fields', () => {

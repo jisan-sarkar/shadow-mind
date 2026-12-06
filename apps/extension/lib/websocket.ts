@@ -1,5 +1,5 @@
 import { RealtimeRequestError } from './realtime-error';
-import { LIMITS, PROTOCOL_VERSION, decodeServerEvent } from '@shadow-mind/shared';
+import { LIMITS, PROTOCOL_VERSION, decodeServerEvent, withinWireLimit } from '@shadow-mind/shared';
 import type { ClientEvent, ServerEvent } from '@shadow-mind/shared';
 import { SOCKET_URL } from './api';
 
@@ -45,11 +45,7 @@ export class RealtimeClient {
     const socket = new WebSocket(SOCKET_URL);
     this.#socket = socket;
     socket.onmessage = (message) => {
-      if (
-        this.#socket !== socket ||
-        typeof message.data !== 'string' ||
-        new TextEncoder().encode(message.data).length > LIMITS.maxWireBytes
-      ) {
+      if (this.#socket !== socket || typeof message.data !== 'string') {
         socket.close();
         return;
       }
@@ -156,8 +152,7 @@ export class RealtimeClient {
       return Promise.reject(new Error('Connection unavailable'));
     const requestId = crypto.randomUUID();
     const message = JSON.stringify({ ...command, version: PROTOCOL_VERSION, requestId });
-    if (new TextEncoder().encode(message).length > LIMITS.maxWireBytes)
-      return Promise.reject(new Error('Message too large'));
+    if (!withinWireLimit(message)) return Promise.reject(new Error('Message too large'));
     return new Promise((resolve, reject) => {
       const timer = setTimeout(
         () => {

@@ -1,4 +1,10 @@
-import { API_PATHS, PROTOCOL_VERSION, createSessionResponseSchema } from '@shadow-mind/shared';
+import {
+  API_PATHS,
+  PROTOCOL_VERSION,
+  createSessionResponseSchema,
+  healthResponseSchema,
+} from '@shadow-mind/shared';
+import type { CreatePairingRequest } from '@shadow-mind/shared';
 import { privateServerOrigin } from './server-origin';
 
 // Only the two documented loopback entry points are accepted for development.
@@ -30,10 +36,7 @@ export async function checkServerHealth(signal?: AbortSignal): Promise<boolean> 
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     });
     if (!response.ok) return false;
-    const result: unknown = await response.json();
-    return (
-      result !== null && typeof result === 'object' && 'status' in result && result.status === 'ok'
-    );
+    return healthResponseSchema.safeParse(await response.json()).success;
   } catch {
     return false;
   }
@@ -44,10 +47,11 @@ socketUrl.protocol = socketUrl.protocol === 'https:' ? 'wss:' : 'ws:';
 export const SOCKET_URL = socketUrl.toString();
 
 export async function createSession(signal: AbortSignal) {
+  const request: CreatePairingRequest = { version: PROTOCOL_VERSION, intent: 'pair' };
   const response = await fetch(`${SERVER_URL}${API_PATHS.sessions}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ version: PROTOCOL_VERSION, intent: 'pair' }),
+    body: JSON.stringify(request),
     credentials: 'omit',
     cache: 'no-store',
     redirect: 'error',

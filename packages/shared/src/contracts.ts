@@ -8,6 +8,10 @@ import {
   tokenSchema,
 } from './schemas.js';
 
+// Liveness does not establish protocol compatibility, authentication or AI readiness.
+export const healthResponseSchema = z.object({ status: z.literal('ok') });
+export type HealthResponse = z.infer<typeof healthResponseSchema>;
+
 // Acknowledgement is necessary but does not prove actual participant consent.
 export const createSessionRequestSchema = z.strictObject({
   version: z.literal(PROTOCOL_VERSION),
@@ -48,6 +52,7 @@ export const pairSessionResponseSchema = viewerSessionResponseSchema;
 
 export const apiErrorResponseSchema = z.strictObject({ error: errorSchema });
 
+export type CreatePairingRequest = z.infer<typeof createPairingRequestSchema>;
 export type CreateSessionRequest = z.infer<typeof createSessionRequestSchema>;
 export type CreateSessionResponse = z.infer<typeof createSessionResponseSchema>;
 export type PairSessionRequest = z.infer<typeof pairSessionRequestSchema>;

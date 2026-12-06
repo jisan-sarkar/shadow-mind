@@ -32,6 +32,9 @@ it('reports non-success and invalid health responses as unavailable', async () =
     vi.fn(async () => Response.json({ status: 'warming-up' })),
   );
   await expect(checkServerHealth()).resolves.toBe(false);
+
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json([{ status: 'ok' }])));
+  await expect(checkServerHealth()).resolves.toBe(false);
 });
 
 it('reports a network failure as unavailable without exposing fetch errors', async () => {

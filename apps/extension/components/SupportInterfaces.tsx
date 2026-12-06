@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { API_PATHS, PROTOCOL_VERSION } from '@shadow-mind/shared';
+import { API_PATHS, PROTOCOL_VERSION, healthResponseSchema } from '@shadow-mind/shared';
 
 const root = 'https://github.com/jisan-sarkar/shadow-mind';
 const icons = {
@@ -128,13 +128,7 @@ export function Troubleshooting({
       const value: unknown = response.ok ? await response.json() : null;
       if (current.current !== request) return;
       setStatus(
-        response.ok &&
-          value !== null &&
-          typeof value === 'object' &&
-          'status' in value &&
-          value.status === 'ok'
-          ? 'reachable'
-          : 'unavailable',
+        response.ok && healthResponseSchema.safeParse(value).success ? 'reachable' : 'unavailable',
       );
     } catch {
       if (current.current !== request) return;

@@ -23,6 +23,14 @@ export const LIMITS = {
   maxFrameBytes: 512 * 1024,
 } as const;
 
+// JSON messages are limited by UTF-8 bytes, not UTF-16 string length.
+export function withinWireLimit(raw: string): boolean {
+  return (
+    raw.length <= LIMITS.maxWireBytes &&
+    new TextEncoder().encode(raw).byteLength <= LIMITS.maxWireBytes
+  );
+}
+
 export const API_PATHS = {
   health: '/health',
   sessions: '/api/sessions',
