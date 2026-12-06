@@ -214,11 +214,17 @@ export default function LivePage() {
             type="button"
             disabled={session.ending}
             onClick={() => {
-              if (window.confirm('End the session and clear temporary content?'))
+              if (
+                window.confirm(
+                  session.invited
+                    ? 'Leave this session on this device?'
+                    : 'End the session and clear temporary content?',
+                )
+              )
                 void session.disconnect();
             }}
           >
-            {session.ending ? 'Ending session…' : 'End Session'}
+            {session.invited ? 'Leave session' : session.ending ? 'Ending session…' : 'End Session'}
           </button>
         </div>
       </header>
