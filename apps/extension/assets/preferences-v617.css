@@ -21,5 +21,5 @@
 .b11-field label { font-size: 13px; font-weight: 600; }
 .b11-footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; border-top: 1px solid var(--border); padding-top: 12px; }
 .b11-footer p { color: var(--muted); font-size: 12px; margin: 0; }
-.b11-footer button { font-size: 12px; min-height: 36px; }
+.b11-footer button { font-size: 12px; }
 @media (max-width: 600px) { .b11-preferences { gap: 16px; } .b11-appearance { padding: 14px; } .b11-options { gap: 6px; } }
