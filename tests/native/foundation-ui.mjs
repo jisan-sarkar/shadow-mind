@@ -208,9 +208,7 @@ async function compareContract(pages, name, selector, keys) {
 async function renderFixture(page, surface, isReference) {
   const css = isReference ? reference : { popup, settings, overlay }[surface];
   const className = isReference
-    ? { popup: 'popup-frame', settings: 'settings-document', overlay: 'overlay-window' }[
-        surface
-      ]
+    ? { popup: 'popup-frame', settings: 'settings-document', overlay: 'overlay-window' }[surface]
     : { popup: 'popup', settings: 'options-content', overlay: '' }[surface];
   const content = `<section id="fixture" class="${className}">${markup(isReference ? 'icon-button' : 'icon')}</section>`;
   if (!isReference && surface === 'overlay') {
@@ -321,7 +319,7 @@ try {
             await page.evaluate(
               () =>
                 new Promise((resolve) =>
-                  requestAnimationFrame(() => requestAnimationFrame(resolve)),
+                  globalThis.requestAnimationFrame(() => globalThis.requestAnimationFrame(resolve)),
                 ),
             );
             values.push(
