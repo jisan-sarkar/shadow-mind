@@ -842,7 +842,7 @@ try {
   await expect(resetAppearance).toHaveCSS('border-radius', '8px');
   await expect(resetAppearance).toHaveCSS('background-color', 'rgb(29, 34, 46)');
   await expect(resetAppearance).toHaveCSS('border-top-color', 'rgb(104, 116, 138)');
-  await expect(settings.getByLabel('Answer font size')).toHaveCSS(
+  await expect(settings.getByLabel('Default overlay size')).toHaveCSS(
     'background-color',
     'rgb(20, 24, 33)',
   );
@@ -860,21 +860,21 @@ try {
         return Promise.reject(new Error('Synthetic storage write failure'));
       }) as typeof save;
     });
-    await settings.getByLabel('Answer font size').selectOption('large');
+    await settings.getByRole('button', { name: 'large answer font size', exact: true }).click();
     await expect(settings.getByRole('alert')).toContainText('Could not save');
-    await expect(settings.getByLabel('Answer font size')).toHaveValue('medium');
+    await expect(settings.getByRole('button', { name: 'medium answer font size', exact: true })).toHaveAttribute('aria-pressed', 'true');
     await pageShot(settings, 'settings-appearance-failed-save');
   }
-  await settings.getByLabel('Answer font size').selectOption('large');
+  await settings.getByRole('button', { name: 'large answer font size', exact: true }).click();
   await expect(settings.getByText('Appearance saved.')).toBeVisible();
   await settings.getByLabel('Default overlay size').selectOption('large');
   await expect(settings.getByLabel('Default overlay size')).toHaveValue('large');
   await expect(settings.getByText('Appearance saved.')).toBeVisible();
   await settings.getByRole('button', { name: 'Reset appearance' }).click();
   await expect(settings.getByLabel('Default overlay size')).toHaveValue('medium');
-  await expect(settings.getByLabel('Answer font size')).toHaveValue('medium');
+  await expect(settings.getByRole('button', { name: 'medium answer font size', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(settings.getByText('Appearance saved.')).toBeVisible();
-  await settings.getByLabel('Answer font size').selectOption('large');
+  await settings.getByRole('button', { name: 'large answer font size', exact: true }).click();
   await expect(settings.getByText('Appearance saved.')).toBeVisible();
   await expect(settings.locator('html')).toHaveAttribute('data-theme', 'dark');
   await settingsNav.getByRole('link', { name: 'Capture' }).click();
@@ -2066,7 +2066,7 @@ try {
     });
     await restartedSettingsNav.getByRole('link', { name: 'Appearance' }).click();
     await expect(afterRestart.locator('html')).toHaveAttribute('data-theme', 'dark');
-    await expect(afterRestart.getByLabel('Answer font size')).toHaveValue('large');
+    await expect(afterRestart.getByRole('button', { name: 'large answer font size', exact: true })).toHaveAttribute('aria-pressed', 'true');
     if (shots)
       await afterRestart.screenshot({
         path: resolve(shots, 'phase2-settings.png'),
@@ -2074,7 +2074,7 @@ try {
       });
     await afterRestart.getByRole('button', { name: 'Reset appearance', exact: true }).click();
     await expect(afterRestart.locator('html')).toHaveAttribute('data-theme', 'dark');
-    await expect(afterRestart.getByLabel('Answer font size')).toHaveValue('medium');
+    await expect(afterRestart.getByRole('button', { name: 'medium answer font size', exact: true })).toHaveAttribute('aria-pressed', 'true');
     await restartedSettingsNav.getByRole('link', { name: 'AI configuration' }).click();
     await afterRestart.getByLabel('Backend admin token').fill(settingsAdmin);
     await afterRestart.getByRole('button', { name: 'Unlock settings' }).click();
