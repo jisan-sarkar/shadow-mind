@@ -7,6 +7,7 @@ import {
   SettingsNavIcon,
 } from '@shadow-mind/ui';
 import '@shadow-mind/ui/ask.css';
+import '../../assets/ai-v617.css';
 import { CaptureSettings } from '../../components/CaptureSettings';
 import { ShortcutSettings } from '../../components/ShortcutSettings';
 import { openHistory } from '../../lib/history';
@@ -243,16 +244,18 @@ export default function App() {
         </details>
         <div className="options-content">
           {category === 'ai' && (
-            <AiConfiguration
-              client={aiSettingsClient}
-              onChange={providerChanged}
-              advanced={
-                <CompanionLink
-                  page="settings"
-                  label="Authorize AI configuration in Web Companion"
-                />
-              }
-            />
+            <div className="b07-ai-scope">
+              <AiConfiguration
+                client={aiSettingsClient}
+                onChange={providerChanged}
+                advanced={
+                  <CompanionLink
+                    page="settings"
+                    label="Authorize AI configuration in Web Companion"
+                  />
+                }
+              />
+            </div>
           )}
           {category === 'capture' && (
             <>
