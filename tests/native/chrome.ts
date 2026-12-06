@@ -448,7 +448,7 @@ try {
       label === 'In-Tab Overlay' &&
       (await popup<boolean>("Boolean(document.querySelector('.v617-ready'))"))
     )
-      label = 'Open overlay';
+      label = 'Tab Overlay';
     const connected = await popup<boolean>("Boolean(document.querySelector('.b04-popup'))");
     if (connected) {
       if (label === 'Session actions') label = 'Session options';
@@ -1339,7 +1339,7 @@ try {
   await expect
     .poll(() =>
       popup<boolean>(
-        "Boolean(document.querySelector('.v617-ready .v617-copy-button:disabled'))",
+        `Boolean(document.querySelector('.v617-ready [aria-label="Copy session link"]:not(:disabled)'))`,
       ),
     )
     .toBe(true);
@@ -1830,6 +1830,10 @@ try {
   popup = await openPopup();
   await click('Create session');
   await readCode();
+  const genericInvite = await popup<string>(
+    `document.querySelector('input[aria-label="Session invitation URL"]').value`,
+  );
+  expect(genericInvite).toContain('#join=');
   await click('In-Tab Overlay');
   await expect
     .poll(() =>
@@ -1850,11 +1854,21 @@ try {
   await expect(genericViewer.locator('html')).toHaveAttribute('data-theme', 'light');
   await expect(genericViewer.locator('html')).toHaveAttribute('data-answer-size', 'small');
   await expect.poll(indicators).toEqual(capturing);
+  const secondViewer = await context.newPage();
+  await secondViewer.goto(genericInvite);
+  await expect(secondViewer.getByRole('heading', { name: 'What is a cache?' })).toBeVisible();
   genericViewer.once('dialog', (dialog) => void dialog.accept());
-  await genericViewer.getByRole('button', { name: 'End Session' }).click();
+  await genericViewer.getByRole('button', { name: 'Leave session' }).click();
+  await expect.poll(() => sessions.size).toBe(1);
+  await expect(secondViewer.getByRole('heading', { name: 'What is a cache?' })).toBeVisible();
+  await expect.poll(indicators).toEqual(capturing);
+  popup = await openPopup();
+  await popup(`chrome.runtime.sendMessage({target:'worker',command:{type:'end'}})`);
   await expect.poll(indicators).toEqual(stopped);
   await stopFixtureAudio(meeting);
   await expect.poll(() => sessions.size).toBe(0);
+  await expect(secondViewer.getByText('Session ended.')).toBeVisible();
+  await secondViewer.close();
   await genericViewer.close();
   console.log(
     'Native audio-only fallback passed on an approved synthetic origin without a caption adapter.',
