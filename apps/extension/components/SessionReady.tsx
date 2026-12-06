@@ -364,7 +364,7 @@ export function SessionShareDialog({
     };
   }, []);
   return (
-    <dialog className="v617-share-dialog" ref={ref} aria-labelledby={id} onClose={onClose}>
+    <dialog className="v617-share-dialog" ref={ref} aria-labelledby={id} onClose={() => { if (!ref.current?.open) onClose(); }}>
       <div className="v617-dialog-head">
         <h2 id={id}>Share session</h2>
         <button
