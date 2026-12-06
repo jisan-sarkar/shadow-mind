@@ -8,7 +8,7 @@ import {
 } from '@shadow-mind/ui';
 import '@shadow-mind/ui/ask.css';
 import '../../assets/ai-v617.css';
-import { CaptureSettings } from '../../components/CaptureSettings';
+import { CaptureSettings, useCaptureQuality } from '../../components/CaptureSettings';
 import { ShortcutSettings } from '../../components/ShortcutSettings';
 import { openHistory } from '../../lib/history';
 import { useEffect, useRef, useState } from 'react';
@@ -89,8 +89,6 @@ export default function App() {
   useEffect(() => {
     const navigate = () => {
       setCategory(selectedCategory());
-      setAnswerSettingsNotice('');
-      setPreferencesError(false);
       window.scrollTo(0, 0);
     };
     window.addEventListener('hashchange', navigate);
@@ -99,6 +97,9 @@ export default function App() {
   const [previewBlocked, setPreviewBlocked] = useState(true);
   const [answerPreferences, setAnswerPreferences] = useState(defaultAnswerPreferences);
   const [preferencesReady, setPreferencesReady] = useState(false);
+  const [preferencesSaving, setPreferencesSaving] = useState(false);
+  const [preferenceReadAttempt, setPreferenceReadAttempt] = useState(0);
+  const qualityState = useCaptureQuality();
   const [answerSettingsNotice, setAnswerSettingsNotice] = useState('');
   const [preferencesError, setPreferencesError] = useState(false);
   const saves = useRef(Promise.resolve());
@@ -106,26 +107,29 @@ export default function App() {
   const persisted = useRef(defaultAnswerPreferences);
   useEffect(() => {
     let active = true;
+    setPreferencesReady(false);
+    setPreferencesError(false);
+    setAnswerSettingsNotice('');
     void chrome.storage.local
       .get(answerPreferencesKey)
       .then((stored) => {
         if (!active) return;
-        const parsed = answerPreferencesSchema.safeParse(stored[answerPreferencesKey]);
-        if (parsed.success) {
-          persisted.current = parsed.data;
-          setAnswerPreferences(parsed.data);
-        }
+        const value: unknown = stored[answerPreferencesKey];
+        const parsed = answerPreferencesSchema.safeParse(value ?? defaultAnswerPreferences);
+        if (!parsed.success) throw new Error('Saved answer preferences are invalid.');
+        persisted.current = parsed.data;
+        setAnswerPreferences(parsed.data);
         setPreferencesReady(true);
       })
       .catch(() => {
         if (!active) return;
         setPreferencesError(true);
-        setAnswerSettingsNotice('Could not load preferences. Reload Settings to try again.');
+        setAnswerSettingsNotice('Could not load preferences. Retry the saved preference read.');
       });
     return () => {
       active = false;
     };
-  }, []);
+  }, [preferenceReadAttempt]);
   useEffect(() => {
     let active = true;
     let updated = false;
@@ -163,6 +167,7 @@ export default function App() {
     setAnswerPreferences(parsed.data);
     setPreferencesError(false);
     setAnswerSettingsNotice('Saving preferences…');
+    setPreferencesSaving(true);
     saves.current = saves.current.then(async () => {
       try {
         await chrome.storage.local.set({ [answerPreferencesKey]: parsed.data });
@@ -173,6 +178,8 @@ export default function App() {
         setAnswerPreferences(persisted.current);
         setPreferencesError(true);
         setAnswerSettingsNotice('Could not save answer preferences. Try again.');
+      } finally {
+        if (revision.current === current) setPreferencesSaving(false);
       }
     });
   }
@@ -262,19 +269,23 @@ export default function App() {
           {category === 'capture' && (
             <>
               <CaptureSettings
+                qualityState={qualityState}
                 preferencesReady={preferencesReady}
+                preferencesSaving={preferencesSaving}
+                retryPreferences={() => setPreferenceReadAttempt((n) => n + 1)}
                 sampleInterval={answerPreferences.intelligence?.visualSampleMs ?? 1800}
                 preferenceNotice={answerSettingsNotice}
                 preferenceError={preferencesError}
-                onSampleInterval={(visualSampleMs) =>
+                onSampleInterval={(visualSampleMs) => {
+                  if (qualityState.phase === 'saving' || preferencesSaving) return;
                   void saveAnswerPreferences({
                     ...answerPreferences,
                     intelligence: {
                       ...(answerPreferences.intelligence ?? defaultIntelligenceSettings),
                       visualSampleMs,
                     },
-                  })
-                }
+                  });
+                }}
               />
             </>
           )}
