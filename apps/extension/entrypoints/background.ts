@@ -55,12 +55,16 @@ export default defineBackground(() => {
   let shortcutIndicator = false;
   let lifecycleTitle = 'No active session';
   let lastPresentation = '';
+  let actionNotice = '';
+  let noticeTimer: ReturnType<typeof setTimeout> | undefined;
   let indicatorRevision = 0;
   function setLifecycleTitle(status: { phase?: unknown; outcome?: unknown; capture?: unknown; source?: unknown; captionsActive?: unknown; paused?: unknown; visionGrant?: unknown }) {
+    const previous = lifecycleTitle;
     const audio = status.capture === 'active';
     const captions = status.captionsActive === true || (audio && status.source === 'captions');
     const vision = Boolean(status.visionGrant);
     lifecycleTitle = status.phase === 'connecting' ? 'Connecting' : status.phase === 'ending' ? 'Ending session' : status.outcome === 'failed' ? 'Connection lost' : status.outcome === 'expired' ? 'Session expired' : status.outcome === 'ended' ? 'Session ended' : status.outcome === 'cleanup-unconfirmed' ? 'Capture stopped · Cleanup unconfirmed' : status.phase !== 'ready' ? 'No active session' : status.paused ? 'Session paused' : vision && (audio || captions) ? 'Audio or captions and visual sampling authorized' : captions ? 'Visible captions active' : audio ? 'Tab audio active' : vision ? 'Visual sampling authorized' : 'Connected · Capture off';
+    if (previous !== lifecycleTitle) { actionNotice = ''; clearTimeout(noticeTimer); }
   }
   let overlayWork = Promise.resolve(false);
   let companionTabId: number | undefined;
@@ -74,7 +78,7 @@ export default defineBackground(() => {
       .then(async () => {
         const image = capturingImage || shortcutIndicator;
         const text = image ? 'IMG' : speechIndicator ? 'ON' : '';
-        const title = 'Shadow Mind · ' + (image ? 'Image action in progress' : lifecycleTitle);
+        const title = 'Shadow Mind · ' + (image ? 'Image action in progress' : actionNotice ? lifecycleTitle + ' · ' + actionNotice : lifecycleTitle);
         await chrome.action.setBadgeText({ text });
         const presentation = JSON.stringify([text, title]);
         if (lastPresentation !== presentation) {
@@ -90,6 +94,7 @@ export default defineBackground(() => {
     clearTimeout(intent.timer);
     pendingImage = null;
   }
+  class UnsupportedTab extends Error {}
   async function activeTab() {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     if (
@@ -99,7 +104,7 @@ export default defineBackground(() => {
       tab.incognito ||
       tab.status === 'loading'
     )
-      throw new Error('Unsupported tab');
+      throw new UnsupportedTab('Unsupported webpage. Switch to an eligible, approved webpage.');
     return { id: tab.id, url: tab.url, windowId: tab.windowId };
   }
   async function identifyDocument(tabId: number, url: string): Promise<MeetingDocument> {
@@ -342,8 +347,8 @@ export default defineBackground(() => {
         intentId: intent.id,
         streamId: id,
       });
-    } catch {
-      return fail();
+    } catch (error) {
+      return failure(error instanceof UnsupportedTab ? error.message : error instanceof DOMException && error.name === 'TimeoutError' ? 'Browser capture request timed out. Retry authorization in the popup.' : 'Browser capture unavailable or permission denied. The requested input was not authorized.');
     } finally {
       if (pendingCapture === intent) pendingCapture = null;
       await workerCommand({ type: 'cancel-live', intentId: intent.id }).catch(() => {});
@@ -474,9 +479,9 @@ export default defineBackground(() => {
       const status = await currentSession();
       if (!status.ok) return status;
       const { session, analysisAllowed, analysisPending, controls, attachments } = status.status;
-      if (status.status.phase !== 'ready' || !session) return failure('Create a session first.');
-      if (!analysisAllowed) return failure('Allow on-demand analysis in the extension popup.');
-      if (controls?.paused) return failure('Resume the session before analyzing input.');
+      if (status.status.phase !== 'ready' || !session) return failure(status.status.outcome === 'failed' ? 'Connection unavailable. Review connectivity in the extension popup.' : 'Create a session first.');
+      if (controls?.paused) return failure('Session paused. Resume with renewed authorization where required.');
+      if (!analysisAllowed) return failure('Authorization required. Allow on-demand analysis in the extension popup.');
       if (analysisPending) return failure('Wait for the current analysis to finish.');
       if (kind === 'attachment' && (attachments?.length ?? 0) >= maxAttachments)
         return failure('Remove an attachment before adding another.');
@@ -537,7 +542,8 @@ export default defineBackground(() => {
         session,
         ...(thumbnail && { thumbnail }),
       });
-    } catch {
+    } catch (error) {
+      if (error instanceof UnsupportedTab) return failure(error.message);
       return failure(
         kind === 'selection'
           ? 'Could not read the selection. Use an approved, active webpage.'
@@ -553,12 +559,20 @@ export default defineBackground(() => {
   }
 
   async function feedback(message: string, showPopup = false) {
-    if (await hasOffscreen())
-      await workerCommand({ type: 'analysis-notice', message }).catch(() => {});
-    await chrome.action
-      .setTitle({ title: message ? `Shadow Mind · ${message}` : 'Shadow Mind' })
-      .catch(() => {});
-    if (showPopup) await chrome.action.openPopup?.().catch(() => {});
+    if (await hasOffscreen()) await workerCommand({ type: 'analysis-notice', message }).catch(() => {});
+    actionNotice = message;
+    clearTimeout(noticeTimer);
+    if (message) noticeTimer = setTimeout(() => { actionNotice = ''; void updateBadge().catch(() => {}); }, 8000);
+    await updateBadge().catch(() => {});
+    if (showPopup) {
+      try {
+        if (!chrome.action.openPopup) throw new Error('Popup unavailable');
+        await chrome.action.openPopup();
+      } catch {
+        actionNotice = message + ' Open the toolbar popup to continue.';
+        await updateBadge().catch(() => {});
+      }
+    }
   }
 
   async function dispatchShortcut(command: Shortcut, tab?: chrome.tabs.Tab) {
@@ -582,10 +596,7 @@ export default defineBackground(() => {
         );
         if (!result.ok) await feedback(result.message, true);
         else if (command === 'capture-attachment') await feedback('Screenshot added.');
-        else
-          await chrome.action
-            .setTitle({ title: 'Shadow Mind · Analysis submitted' })
-            .catch(() => {});
+        else await feedback('Analysis submitted.');
         return;
       }
       const reply = await currentSession();
@@ -672,9 +683,9 @@ export default defineBackground(() => {
           : result.message,
         turningOn || !result.ok,
       );
-    } catch {
+    } catch (error) {
       await feedback(
-        'Could not complete the shortcut. Check the approved tab and session.',
+        error instanceof UnsupportedTab ? error.message : 'Could not complete the shortcut. Check the approved tab and session.',
         true,
       ).catch(() => {});
     } finally {
@@ -1018,7 +1029,11 @@ export default defineBackground(() => {
     chrome.contextMenus.onClicked.addListener((info, tab) => {
       if (info.menuItemId !== selectionMenu) return;
       if (info.frameId || info.editable) {
-        void feedback('Select text on the main approved page.', true).catch(() => {});
+        void feedback(info.editable ? 'Unsupported selection. Select text outside editable fields.' : 'Unsupported selection. Select text on the main approved page.', true).catch(() => {});
+        return;
+      }
+      if (!tab || tab.incognito || !allowedTab(tab.url) || !allowedTab(info.pageUrl) || tab.url !== info.pageUrl) {
+        void feedback('Unsupported or changed webpage. Select text on an eligible, approved page.', true).catch(() => {});
         return;
       }
       void dispatchShortcut('analyze-selection', tab);
