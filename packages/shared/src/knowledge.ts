@@ -13,7 +13,12 @@ export const knowledgeUploadSchema = askDocumentSchema.extend({
   data: z
     .base64()
     .min(4)
-    .max(Math.ceil(maxKnowledgeDocumentBytes / 3) * 4),
+    .max(Math.ceil(maxKnowledgeDocumentBytes / 3) * 4)
+    .refine(
+      (data) =>
+        (data.length * 3) / 4 - (data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0) <=
+        maxKnowledgeDocumentBytes,
+    ),
 });
 
 export const profileInputSchema = z.strictObject({
