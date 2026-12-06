@@ -3,7 +3,7 @@ import {
   aiSettingsPaths,
   answerPreferencesKey,
   LIMITS,
-  PROTOCOL_VERSION,
+  API_PATHS, PROTOCOL_VERSION,
 } from '../../packages/shared/dist/index.js';
 import { RuntimeClient } from '../../apps/server/tests/runtime-client.ts';
 import { RequestLimiter } from '../../apps/server/dist/sessions/session.routes.js';
@@ -1139,7 +1139,9 @@ try {
   await settingsNav.getByRole('link', { name: 'Server and about' }).click();
   await settings.getByRole('button', { name: 'Test server connection' }).click();
   await expect(settings.getByText('Backend reachable.', { exact: true })).toBeVisible();
-  await settings.getByText('Troubleshooting and about', { exact: true }).click();
+  await expect(settings.getByLabel('Backend address', { exact: true })).toHaveAttribute('readonly', '');
+  await expect(settings.getByRole('button', { name: 'Copy backend address' })).toBeEnabled();
+  await settings.getByText('Diagnostics', { exact: true }).click();
   const diagnosticDownload = settings.waitForEvent('download');
   await settings.getByRole('button', { name: 'Download diagnostics' }).click();
   const diagnostic = await diagnosticDownload;
@@ -1148,6 +1150,8 @@ try {
   const report = JSON.parse(await readFile(diagnosticPath, 'utf8'));
   assert.equal(report.connection, 'reachable');
   assert.equal(report.protocol, PROTOCOL_VERSION);
+  assert.equal(report.application, 'Shadow Mind');
+  assert(Number.isFinite(Date.parse(report.checkedAt)));
   assert.deepEqual(Object.keys(report).sort(), [
     'application',
     'checkedAt',
@@ -1159,6 +1163,25 @@ try {
     await settings.setViewportSize({ width, height: 740 });
     await expectNoHorizontalOverflow(settings);
   }
+  await settings.getByRole('button', { name: 'About & Help', exact: true }).click();
+  const aboutDialog = settings.getByRole('dialog', { name: 'About & Help' });
+  await expect(aboutDialog).toBeVisible();
+  await expect(aboutDialog.getByRole('link', { name: 'Report an issue' })).toHaveAttribute('href', 'https://github.com/jisan-sarkar/shadow-mind/issues');
+  await aboutDialog.getByRole('button', { name: 'Close About & Help' }).click();
+  await expect(aboutDialog).not.toBeVisible();
+  // Intercept only the exact health endpoint. No provider or session request is mocked.
+  const healthUrl = await settings.getByLabel('Backend address', { exact: true }).inputValue();
+  const healthPattern = new URL(API_PATHS.health, healthUrl).href;
+  await settings.route(healthPattern, (route) => route.fulfill({ status: 503, contentType: 'application/json', body: '{"status":"error"}' }));
+  try {
+    await settings.getByRole('button', { name: 'Test again', exact: true }).click();
+    await expect(settings.getByText('Backend unavailable.', { exact: true })).toBeVisible();
+    await expect(settings.getByText('Check the following', { exact: true })).toBeVisible();
+  } finally {
+    await settings.unroute(healthPattern);
+  }
+  await settings.getByRole('button', { name: 'Test again', exact: true }).click();
+  await expect(settings.getByText('Backend reachable.', { exact: true })).toBeVisible();
   if (shots) await settings.screenshot({ path: resolve(shots, 'settings-server.png') });
   await settings.close();
   popup = await openPopup();
@@ -2290,7 +2313,7 @@ try {
   }
   const existingSettings = await context.newPage();
   await existingSettings.goto(`chrome-extension://${extensionId}/options.html#about`);
-  await expect(existingSettings.getByRole('heading', { name: 'Server and about' })).toBeVisible();
+  await expect(existingSettings.getByRole('heading', { name: 'Troubleshooting' })).toBeVisible();
   const aiConfigurationOpening = context.waitForEvent('page');
   await providerSetup.click();
   const aiConfiguration = await aiConfigurationOpening;
