@@ -59,6 +59,7 @@ jobs:
       - name: Check dependency advisories
         run: pnpm audit --audit-level high
       - name: Build workspace
+        id: build
         run: pnpm build
       - name: Unit and component tests
         run: pnpm test
@@ -85,6 +86,7 @@ jobs:
             ${{ runner.temp }}/shadow-mind-ui-shots/v617-foundation-measurements.json
           if-no-files-found: warn
       - name: V6.17 Batch 02 before-connection parity
+        if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
         run: node tests/native/before-connection-ui.mjs
         env:
           SHADOW_MIND_UI_SHOTS: ${{ runner.temp }}/shadow-mind-ui-shots
@@ -98,8 +100,10 @@ jobs:
             ${{ runner.temp }}/shadow-mind-ui-shots/v617-before-connection-measurements.json
           if-no-files-found: warn
       - name: Synthetic browser integration tests
+        if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
         run: pnpm test:e2e
       - name: V6.17 isolated session UI checks
+        if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
         run: node tests/native/session-ready-ui.mjs
         env:
           SHADOW_MIND_UI_SHOTS: ${{ runner.temp }}/shadow-mind-ui-shots
@@ -113,6 +117,7 @@ jobs:
             ${{ runner.temp }}/shadow-mind-ui-shots/v617-session-measurements.json
           if-no-files-found: warn
       - name: V6.17 Batch 04 connected popup chrome parity
+        if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
         run: node tests/native/connected-popup-ui.mjs
         env:
           SHADOW_MIND_UI_SHOTS: ${{ runner.temp }}/shadow-mind-ui-shots
@@ -126,6 +131,7 @@ jobs:
             ${{ runner.temp }}/shadow-mind-ui-shots/v617-connected-measurements.json
           if-no-files-found: warn
       - name: V6.17 Batch 05 initial composer and feed parity
+        if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
         run: node tests/native/composer-feed-ui.mjs
         env:
           SHADOW_MIND_UI_SHOTS: ${{ runner.temp }}/shadow-mind-ui-shots
@@ -166,6 +172,7 @@ jobs:
             exit 1
           fi
       - name: Smoke test the loopback Compose stack
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: pnpm test:compose
       - name: Prepare and verify the Chrome package
         run: |

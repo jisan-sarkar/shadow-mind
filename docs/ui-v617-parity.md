@@ -1,5 +1,16 @@
 # V6.17 UI parity — implementation preflight
 
+## Current dev integration acceptance — supersedes historical branch and scope statements
+
+The owner subsequently requested backend integration (Batches 15–30) and merging the extension UI/UX and backend changes into `dev`. PR #3 was merged at `fc084f189dd1042386f74a07edbf88858898ecb5`. The integration branch had zero file differences from the merged development tree. All further audit corrections are made on `dev`; the standalone Web Companion redesign and production deployment remain out of scope. The original V6.17 reference and its checksum remain frozen.
+
+- Completed integration CI run [47682861498](https://github.com/jisan-sarkar/shadow-mind/actions/runs/47682861498) passed type checking, build, lint, formatting and all 381 unit/component tests (18 shared, 224 server, 133 extension, 6 existing web).
+- Foundation artifact 16001262670: all six default control sheets matched exactly and recorded computed-style differences were empty. Fourteen interaction screenshot pairs had nonzero pixel differences, up to four RGB levels. Exact interaction parity remains unverified.
+- Native Chromium failed at the outdated AI Behavior link to voice preferences. The final HTML places voice playback under Preferences. Dev commit `c183cf3d5b3c6686de68bf0e1c62e3db7c45a071` updates native test navigation and the reset-dialog locator, and isolates each foundation interaction using fresh markup. These are candidate test corrections, not verified passing results.
+- The initial dev CI run [47683257877](https://github.com/jisan-sarkar/shadow-mind/actions/runs/47683257877) passed compile, unit/component tests, lint and formatting but failed foundation and native Chromium checks. Subsequent parity checks were skipped. CI now runs later browser checks independently after browser readiness and Compose after build success, without suppressing failures or allowing package verification on a failed run.
+- **Acceptance is still open.** Current-head native/browser integration, all V6.17 surface comparisons and package verification are required. Historical scoped approvals below do not constitute current-head approval.
+
+
 Status: All 15 extension batches (00–14) have completed their source implementation pass within existing contracts. Batches 00–04 retain historical scoped approvals; Batches 05–14 have deferred verification by owner direction. The follow-up source quality and security audit is recorded below. Draft PR #3 remains for source review, not merge or release. Exact visual/interaction parity and current-head acceptance are NOT established.
 
 ## Current scope — extension UI/UX only (owner direction)
