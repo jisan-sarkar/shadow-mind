@@ -773,6 +773,7 @@ export class SessionManager {
     void platform
       .render(meeting, {
         visible: this.#state.controls?.view === 'overlay',
+        session: this.#state.session,
         live,
         ...(this.#state.controls && { controls: this.#state.controls }),
         audio: this.#state.capture === 'active' && this.#state.inputSince !== undefined,
@@ -828,6 +829,7 @@ export class SessionManager {
       if (this.#overlay?.documentId !== meeting.documentId) {
         const mounted = await this.platform.render(meeting, {
           visible: false,
+          session: this.#state.session,
           live: null,
           audio: false,
           vision: false,
@@ -1610,6 +1612,7 @@ export class SessionManager {
         return this.status;
       case 'overlay-action':
         if (
+          command.session !== this.#state.session ||
           this.#overlay?.documentId !== command.meeting.documentId ||
           this.#overlay.tabId !== command.meeting.tabId ||
           this.#overlay.url !== command.meeting.url ||
