@@ -902,3 +902,34 @@ button kbd {
     height: 165px;
   }
 }
+
+/* Batch 05: use the reference composer geometry in the connected popup.
+   Keep the existing authorization control and its readable status text. */
+.popup.b04-popup .ask-composer {
+  position: relative;
+  border-radius: 12px;
+  padding: 7px 8px;
+  gap: 5px;
+}
+.popup.b04-popup .ask-composer:focus-within {
+  border-color: var(--focus);
+}
+.popup.b04-popup .ask-composer textarea {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 24px;
+  max-height: 98px;
+  field-sizing: content;
+  resize: none;
+  padding: 0 3px;
+  font-size: 14px;
+  line-height: 22px;
+  overflow-y: auto;
+}
+.popup.b04-popup .ask-composer .ask-bar {
+  gap: 5px;
+}
+.popup.b04-popup .ask-composer .ask-bar button {
+  min-height: 32px;
+}
