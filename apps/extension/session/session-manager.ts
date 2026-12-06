@@ -382,7 +382,10 @@ export class SessionManager {
           this.#reset('Connection lost. Create a session when the backend is reachable.', 'failed');
           break;
         case 'server_shutdown':
-          this.#reset('The backend stopped. Create a session when it is reachable again.', 'failed');
+          this.#reset(
+            'The backend stopped. Create a session when it is reachable again.',
+            'failed',
+          );
           break;
         case 'requested':
           this.#reset('Session ended.', 'ended');
@@ -796,6 +799,22 @@ export class SessionManager {
       });
     }
     return this.#feedRequest ?? Promise.resolve();
+  }
+
+  async #refreshFeed(): Promise<void> {
+    if (this.#feed && this.#missingFeedRevision <= this.#feed.revision) return;
+    const token = this.#token;
+    const pending = this.#feedRequest;
+    await this.#syncFeed();
+    // An explicit refresh may have joined an earlier request that just failed.
+    // Give it one fresh attempt, without retrying across a session change.
+    if (
+      pending &&
+      token === this.#token &&
+      this.#state.phase === 'ready' &&
+      (!this.#feed || this.#missingFeedRevision > this.#feed.revision)
+    )
+      await this.#syncFeed();
   }
 
   #storeFeed(live: LiveSnapshot): void {
@@ -1560,7 +1579,7 @@ export class SessionManager {
     if (operation === 'generate')
       return this.ask({ type: 'generate', authorizedUse: true }, undefined, session);
     if (!this.#feed || this.#missingFeedRevision > this.#feed.revision) {
-      await this.#syncFeed();
+      await this.#refreshFeed();
       check();
       if (!this.#feed || this.#missingFeedRevision > this.#feed.revision)
         throw new Error('Could not synchronize answers. Try the shortcut again.');
@@ -1584,8 +1603,7 @@ export class SessionManager {
   async execute(command: WorkerCommand): Promise<SessionStatus> {
     if (command.type === 'status') return this.status;
     if (command.type === 'feed') {
-      if (!this.#feed || this.#missingFeedRevision > this.#feed.revision)
-        await this.#syncFeed();
+      await this.#refreshFeed();
       return this.status;
     }
     if (command.type === 'validate') {

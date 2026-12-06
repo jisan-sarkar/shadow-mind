@@ -395,25 +395,25 @@ it.each([
     'Unsupported webpage. Switch to an eligible, approved webpage.',
   ],
   [
-    'https://meet.google.com/other-page',
+    'https://meet.google.com/xyz-abcd-efg',
     meeting.url,
     'The approved tab changed. Return to the approved source or authorize another.',
   ],
-])('shows specific context-menu feedback for %s without collecting input', async (url, pageUrl, message) => {
-  const { onMenuClick, executeScript } = await setup();
-  const click = onMenuClick.mock.calls[0]?.[0];
-  click(
-    { menuItemId: 'shadow-mind-analyze-selection', pageUrl },
-    { id: meeting.tabId, url },
-  );
-  await vi.waitFor(() =>
-    expect(chrome.action.setTitle).toHaveBeenLastCalledWith({
-      title: 'Shadow Mind · ' + message,
-    }),
-  );
-  expect(messaging.workerCommand).toHaveBeenCalledWith({ type: 'analysis-notice', message });
-  expect(executeScript).not.toHaveBeenCalled();
-});
+])(
+  'shows specific context-menu feedback for %s without collecting input',
+  async (url, pageUrl, message) => {
+    const { onMenuClick, executeScript } = await setup();
+    const click = onMenuClick.mock.calls[0]?.[0];
+    click({ menuItemId: 'shadow-mind-analyze-selection', pageUrl }, { id: meeting.tabId, url });
+    await vi.waitFor(() =>
+      expect(chrome.action.setTitle).toHaveBeenLastCalledWith({
+        title: 'Shadow Mind · ' + message,
+      }),
+    );
+    expect(messaging.workerCommand).toHaveBeenCalledWith({ type: 'analysis-notice', message });
+    expect(executeScript).not.toHaveBeenCalled();
+  },
+);
 
 it('captures a visible screenshot without a running video stream and drops it on navigation', async () => {
   const { send, captureVisibleTab, onUpdated } = await setup();

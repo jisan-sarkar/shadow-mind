@@ -441,19 +441,19 @@ export function SessionOptions({
             {confirmation === 'discard-edits'
               ? 'Discard unsaved changes?'
               : confirmation === 'clear-context'
-              ? 'Clear additional context?'
-              : confirmation === 'revoke-all'
-                ? 'Revoke all input permissions?'
-                : 'Switch audio source?'}
+                ? 'Clear additional context?'
+                : confirmation === 'revoke-all'
+                  ? 'Revoke all input permissions?'
+                  : 'Switch audio source?'}
           </h2>
           <p className="muted">
             {confirmation === 'discard-edits'
               ? 'Your unapplied changes will be discarded. Previously applied context will remain unchanged.'
               : confirmation === 'clear-context'
-              ? 'This information will no longer be used for future answers in this session.'
-              : confirmation === 'revoke-all'
-                ? 'Active capture will stop and local input permissions will be revoked. Existing answers remain available.'
-                : 'Current audio capture will stop. The new source requires separate authorization.'}
+                ? 'This information will no longer be used for future answers in this session.'
+                : confirmation === 'revoke-all'
+                  ? 'Active capture will stop and local input permissions will be revoked. Existing answers remain available.'
+                  : 'Current audio capture will stop. The new source requires separate authorization.'}
           </p>
           <div className="b06-actions">
             <button type="button" onClick={() => setConfirmation(undefined)}>
@@ -461,9 +461,7 @@ export function SessionOptions({
             </button>
             <button
               type="button"
-              className={
-                confirmation === 'revoke-all' ? 'primary v617-destructive' : 'primary'
-              }
+              className={confirmation === 'revoke-all' ? 'primary v617-destructive' : 'primary'}
               disabled={blocked}
               onClick={() => {
                 const selected = confirmation;

@@ -317,7 +317,6 @@ export function ShortcutSettings() {
             )}
           </div>
         )}
-
       </section>
       <section className="shortcut-essential-card" aria-labelledby="shortcut-essential-heading">
         <h3 id="shortcut-essential-heading">Essential shortcuts</h3>

@@ -24,13 +24,13 @@ it('rejects invalid successful replies without exposing the response body', asyn
 });
 
 it.each([
-  [
-    { error: { code: 'RATE_LIMITED', retryable: true } },
-    'Too many backend settings requests',
-  ],
+  [{ error: { code: 'RATE_LIMITED', retryable: true } }, 'Too many backend settings requests'],
   [{ reason: 'rate-limit' }, 'A request limit was reached at the AI provider'],
 ])('distinguishes backend and provider throttling: %j', async (body, message) => {
-  vi.stubGlobal('fetch', vi.fn(async () => Response.json(body, { status: 429 })));
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => Response.json(body, { status: 429 })),
+  );
   await expect(
     changeAiSettings('synthetic-admin-token', {
       action: 'test',

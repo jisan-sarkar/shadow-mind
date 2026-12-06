@@ -99,9 +99,7 @@ describe('capture session status', () => {
       });
       const delayed = Promise.withResolvers<ServerEvent>();
       transport.request.mockImplementation((command: { type: string }) =>
-        command.type === 'live.sync'
-          ? delayed.promise
-          : Promise.resolve({ type: 'ack' }),
+        command.type === 'live.sync' ? delayed.promise : Promise.resolve({ type: 'ack' }),
       );
       const gap = (revision: number) =>
         transport.receive({
@@ -142,9 +140,7 @@ describe('capture session status', () => {
         type: 'live.delta',
         delta: { ...live, fromRevision: 2, revision: 3 },
       });
-      await vi.waitFor(() =>
-        expect(transport.request).toHaveBeenCalledWith({ type: 'live.sync' }),
-      );
+      await vi.waitFor(() => expect(transport.request).toHaveBeenCalledWith({ type: 'live.sync' }));
       transport.request.mockResolvedValueOnce({
         type: 'live.snapshot',
         live: { ...live, revision: 3 },

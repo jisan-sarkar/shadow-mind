@@ -350,8 +350,7 @@ button.v617-share-action {
     gap: 5px;
   }
 
-  .popup.v617-session .pre-header:not(.v617-lifecycle-header)
-    :is(.pre-brand img, .pre-brand-mark) {
+  .popup.v617-session .pre-header:not(.v617-lifecycle-header) :is(.pre-brand img, .pre-brand-mark) {
     width: 23px;
     height: 23px;
   }

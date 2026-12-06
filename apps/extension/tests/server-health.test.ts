@@ -33,7 +33,10 @@ it('reports non-success and invalid health responses as unavailable', async () =
   );
   await expect(checkServerHealth()).resolves.toBe(false);
 
-  vi.stubGlobal('fetch', vi.fn(async () => Response.json([{ status: 'ok' }])));
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => Response.json([{ status: 'ok' }])),
+  );
   await expect(checkServerHealth()).resolves.toBe(false);
 });
 
@@ -49,10 +52,7 @@ it('reports a network failure as unavailable without exposing fetch errors', asy
 
 it('preserves the server protocol mismatch without exposing response details', async () => {
   const fetch = vi.fn(async () =>
-    Response.json(
-      { error: { code: 'UNSUPPORTED_VERSION', retryable: false } },
-      { status: 400 },
-    ),
+    Response.json({ error: { code: 'UNSUPPORTED_VERSION', retryable: false } }, { status: 400 }),
   );
   vi.stubGlobal('fetch', fetch);
   await expect(createSession(new AbortController().signal)).rejects.toThrow('UNSUPPORTED_VERSION');
@@ -75,6 +75,9 @@ it('preserves a structured usage limit instead of reporting transient throttling
 });
 
 it('retains status-based fallback for non-JSON proxy errors', async () => {
-  vi.stubGlobal('fetch', vi.fn(async () => new Response('Proxy error', { status: 429 })));
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => new Response('Proxy error', { status: 429 })),
+  );
   await expect(createSession(new AbortController().signal)).rejects.toThrow('RATE_LIMITED');
 });

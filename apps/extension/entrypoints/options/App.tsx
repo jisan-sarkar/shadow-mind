@@ -74,9 +74,7 @@ function CompanionLink({
   const [state, setState] = useState<'idle' | 'opening' | 'failed'>('idle');
   return (
     <div
-      className={
-        privacyRow ? 'b12-nav-row' : behaviorTile ? 'b09-context-link' : 'companion-link'
-      }
+      className={privacyRow ? 'b12-nav-row' : behaviorTile ? 'b09-context-link' : 'companion-link'}
     >
       <button
         type="button"
@@ -121,8 +119,10 @@ function CompanionLink({
             </span>
             <SupportIcon name="external" />
           </>
+        ) : state === 'opening' ? (
+          'Opening Web Companion…'
         ) : (
-          state === 'opening' ? 'Opening Web Companion…' : label
+          label
         )}
       </button>
       {state === 'failed' && (
@@ -773,10 +773,10 @@ export default function App() {
                       : preferencesSaving
                         ? 'Saving…'
                         : !preferencesReady
-                        ? 'Loading preferences…'
-                        : behaviorSavedVisible
-                          ? 'Preferences saved.'
-                          : 'Changes save automatically'}
+                          ? 'Loading preferences…'
+                          : behaviorSavedVisible
+                            ? 'Preferences saved.'
+                            : 'Changes save automatically'}
                   </span>
                 </p>
                 {!preferencesReady && preferencesError && (

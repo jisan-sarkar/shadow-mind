@@ -517,7 +517,8 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
       close: 'M6 6l12 12M18 6 6 18',
       chevron: 'm6 9 6 6 6-6',
       sliders: 'M4 7h16M4 17h16M8 4v6M16 14v6',
-      audio: 'M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3ZM5 11v1a7 7 0 0 0 14 0v-1M12 19v3M8 22h8',
+      audio:
+        'M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3ZM5 11v1a7 7 0 0 0 14 0v-1M12 19v3M8 22h8',
       video: 'M3 5h13v14H3zM16 9l5-3v12l-5-3',
       pause: 'M8 5v14M16 5v14',
       play: 'M8 5v14l11-7z',

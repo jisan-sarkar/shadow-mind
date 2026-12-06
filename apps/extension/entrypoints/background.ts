@@ -131,10 +131,7 @@ export default defineBackground(() => {
         const image = capturingImage || shortcutIndicator;
         const text = image ? 'IMG' : speechIndicator ? 'ON' : '';
         const title =
-          'Shadow Mind · ' +
-          (image
-            ? 'Image action in progress'
-            : actionNotice || lifecycleTitle);
+          'Shadow Mind · ' + (image ? 'Image action in progress' : actionNotice || lifecycleTitle);
         await chrome.action.setBadgeText({ text });
         const presentation = JSON.stringify([text, title]);
         if (lastPresentation !== presentation) {
@@ -762,8 +759,7 @@ export default defineBackground(() => {
         command === 'stop-generation' ||
         command === 'regenerate-answer'
       ) {
-        if (!reply.status.session)
-          return await feedback('Create a session first.', true);
+        if (!reply.status.session) return await feedback('Create a session first.', true);
         const result = await workerCommand({
           type: 'ask-shortcut',
           session: reply.status.session,
@@ -1205,10 +1201,9 @@ export default defineBackground(() => {
         return;
       }
       if (!tab || tab.incognito || !allowedTab(tab.url) || !allowedTab(info.pageUrl)) {
-        void feedback(
-          'Unsupported webpage. Switch to an eligible, approved webpage.',
-          true,
-        ).catch(() => {});
+        void feedback('Unsupported webpage. Switch to an eligible, approved webpage.', true).catch(
+          () => {},
+        );
         return;
       }
       if (tab.url !== info.pageUrl || tab.status === 'loading') {
