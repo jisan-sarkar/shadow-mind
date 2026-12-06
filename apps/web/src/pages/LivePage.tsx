@@ -243,7 +243,7 @@ export default function LivePage() {
           Answer view
           <select
             value={session.invited ? 'companion' : (controls?.view ?? 'companion')}
-            disabled={controlsDisabled}
+            disabled={controlsDisabled || session.invited}
             onChange={(event) => {
               void session
                 .setControl({ type: 'view', view: event.target.value as LiveView })
