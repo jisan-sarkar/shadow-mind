@@ -6,9 +6,13 @@ import {
   pairSessionRequestSchema,
   handoffRequestSchema,
   tokenSchema,
+  personalProviderSchema,
+  personalProviderTestPath,
 } from '@shadow-mind/shared';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { AppError } from '../lib/errors.js';
+import type { PersonalProvider } from '@shadow-mind/shared';
+import type { PipelineProviders } from '../providers/types.js';
 import type { SessionService } from './session.service.js';
 
 const WINDOW_MS = 60_000;
@@ -79,6 +83,7 @@ export function registerSessionRoutes(
   viewerPaired: (sessionId: string) => void,
   endSession: (token: string) => void,
   pairLimit = new RequestLimiter(5, 30),
+  personalProviders?: (settings: PersonalProvider) => PipelineProviders,
 ): void {
   const createGuard = () => guard(new RequestLimiter(10, 60), origins);
 
@@ -86,7 +91,24 @@ export function registerSessionRoutes(
     checkVersion(request.body);
     const parsed = createPairingRequestSchema.safeParse(request.body);
     if (!parsed.success) throw new AppError('INVALID_MESSAGE');
-    return reply.code(201).send(sessions.create());
+    const personal = parsed.data.personalProvider;
+    if (personal && (!request.headers.origin?.startsWith('chrome-extension://') || !personalProviders))
+      throw new AppError('FORBIDDEN');
+    return reply.code(201).send(sessions.create(personal && personalProviders?.(personal)));
+  });
+
+  // Synthetic capability probes only. No global credential writes or arbitrary endpoints.
+  app.post(personalProviderTestPath, { bodyLimit: 12_000, onRequest: guard(new RequestLimiter(6, 24), origins) }, async (request) => {
+    if (!request.headers.origin?.startsWith('chrome-extension://') || !personalProviders)
+      throw new AppError('FORBIDDEN');
+    const parsed = personalProviderSchema.safeParse(request.body);
+    if (!parsed.success) throw new AppError('INVALID_MESSAGE');
+    const bundle = personalProviders(parsed.data);
+    await bundle.validateCapability?.('language');
+    if (bundle.speech) await bundle.validateCapability?.('audio');
+    if (bundle.vision) await bundle.validateCapability?.('vision');
+    return { ok: true };
+
   });
 
   app.post(

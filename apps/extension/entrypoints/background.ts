@@ -191,7 +191,7 @@ export default defineBackground(() => {
       pendingConnection = attempt;
       try {
         await ensureOffscreen();
-        const credential = await knowledgeCredential().catch(() => undefined);
+        const credential = await knowledgeCredential(true).catch(() => undefined);
         const profileId = credential
           ? command.profileId === undefined
             ? (await readKnowledgeCatalog().catch(() => null))?.defaultId

@@ -43,12 +43,12 @@ export class SessionService {
     return this.#store.size;
   }
 
-  create(): CreateSessionResponse {
+  create(personal?: PipelineProviders): CreateSessionResponse {
     this.#ensureOpen();
     const now = this.#now();
     this.#store.sweep(now);
     const sessionId = randomUUID();
-    const providers = this.#providerFactory?.();
+    const providers = personal ?? this.#providerFactory?.();
     const expiresAt = now + LIMITS.sessionTtlMs;
     const pairingExpiresAt = Math.min(now + LIMITS.pairingTtlMs, expiresAt);
     const token = this.#uniqueToken();

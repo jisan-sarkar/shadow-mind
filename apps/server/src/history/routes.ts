@@ -62,6 +62,55 @@ export function registerHistoryRoutes(
   app.post(historyPath + '/redeem', { onRequest: async (req) => guard(req, false) }, (req) => ({
     token: archive.redeem(credential(req)),
   }));
+  // Narrow extension-only history surface; keep dashboard grants separate.
+  const popupHistory = z.discriminatedUnion('type', [
+    z.strictObject({ type: z.literal('list'), query: z.string().trim().max(160), page: z.number().int().min(0).max(100) }),
+    z.strictObject({ type: z.literal('detail'), id: z.uuid() }),
+    z.strictObject({ type: z.literal('delete'), id: z.uuid() }),
+    z.strictObject({ type: z.literal('clear') }),
+    z.strictObject({ type: z.literal('settings') }),
+    z.strictObject({ type: z.literal('retention'), days: z.union([z.literal(0), z.literal(7), z.literal(30), z.literal(90), z.literal(-1)]) }),
+  ]);
+  app.post(historyPath + '/popup', { bodyLimit: 2048, onRequest: async (req) => guard(req, true) }, (req) => {
+    const command = popupHistory.safeParse(req.body);
+    if (!command.success) throw new AppError('INVALID_MESSAGE');
+    const owner = archive.installation(credential(req));
+    const value = command.data;
+    const previous = archive.entries(owner).filter((entry) => !archive.isActive(entry.id));
+    switch (value.type) {
+      case 'list': {
+        const query = value.query.toLocaleLowerCase();
+        const rows = previous.filter((entry) => entry.title.toLocaleLowerCase().includes(query))
+          .sort((a, b) => b.startedAt - a.startedAt);
+        return { rows: rows.slice(value.page * 15, value.page * 15 + 15).map(({ id, title, startedAt, answers }) => ({ id, title, startedAt, answers })), more: rows.length > (value.page + 1) * 15 };
+      }
+      case 'detail': {
+        if (!previous.some(({ id }) => id === value.id)) throw new AppError('INVALID_STATE');
+        const { id, title, startedAt, cards } = archive.read(owner, value.id);
+        return { id, title, startedAt, cards };
+      }
+      case 'delete': {
+        if (!previous.some(({ id }) => id === value.id)) throw new AppError('INVALID_STATE');
+        interviews.clearFeedback(owner.id, [value.id]);
+        archive.delete(owner, [value.id]);
+        archive.flush();
+        return { ok: true };
+      }
+      case 'clear': {
+        const ids = previous.map(({ id }) => id);
+        interviews.clearFeedback(owner.id, ids);
+        archive.delete(owner, ids);
+        archive.flush();
+        return { ok: true };
+      }
+      case 'settings':
+        return { days: archive.settings(owner).historyDays, count: previous.length };
+      case 'retention':
+        if (value.days === 0) interviews.clearFeedback(owner.id);
+        archive.settings(owner, { ...archive.settings(owner), historyDays: value.days, transcripts: false });
+        return { days: value.days, count: archive.entries(owner).filter(({ id }) => !archive.isActive(id)).length };
+    }
+  });
   const voiceInput = z.strictObject({ id: z.uuid(), input: askActionSchema });
   const withTimeout = async <T>(
     reply: FastifyReply,

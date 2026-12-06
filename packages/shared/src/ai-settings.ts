@@ -49,6 +49,19 @@ const key = z
   .min(1)
   .max(4096)
   .regex(/^[\x21-\x7e]+$/);
+// Personal credentials are never a shared-server administration command.
+export const personalProviderSchema = z.strictObject({
+  primary: aiProviderSchema,
+  key,
+  model: aiModelSchema.optional(),
+  speech: speechProviderSchema.nullable().optional(),
+  speechKey: key.optional(),
+}).refine((value) => value.primary !== 'claude'
+  ? value.speech === undefined && value.speechKey === undefined
+  : value.speech ? Boolean(value.speechKey) : value.speechKey === undefined);
+export type PersonalProvider = z.infer<typeof personalProviderSchema>;
+export const personalProviderTestPath = '/api/ai/personal/test';
+
 export const aiSettingsCommandSchema = z.discriminatedUnion('action', [
   z.strictObject({
     action: z.enum(['save', 'test']),

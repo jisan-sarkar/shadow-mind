@@ -6,6 +6,7 @@ import {
   healthResponseSchema,
 } from '@shadow-mind/shared';
 import type { CreatePairingRequest } from '@shadow-mind/shared';
+import { readPersonalProvider } from './personal-provider';
 import { privateServerOrigin } from './server-origin';
 
 // Only the two documented loopback entry points are accepted for development.
@@ -48,7 +49,8 @@ socketUrl.protocol = socketUrl.protocol === 'https:' ? 'wss:' : 'ws:';
 export const SOCKET_URL = socketUrl.toString();
 
 export async function createSession(signal: AbortSignal) {
-  const request: CreatePairingRequest = { version: PROTOCOL_VERSION, intent: 'pair' };
+  const personalProvider = await readPersonalProvider();
+  const request: CreatePairingRequest = { version: PROTOCOL_VERSION, intent: 'pair', ...(personalProvider && { personalProvider }) };
   const response = await fetch(`${SERVER_URL}${API_PATHS.sessions}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },

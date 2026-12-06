@@ -120,6 +120,17 @@ export class Archive {
     return owner;
   }
 
+  // The installation credential is an owner capability, not an invitation or dashboard ticket.
+  installation(credential: string) {
+    const owner = this.owner(credential);
+    this.prune(owner);
+    return owner;
+  }
+
+  isActive(id: string) {
+    return this.#captures.has(id);
+  }
+
   access(credential: string, scope?: DashboardScope) {
     this.expireGrants();
     if (this.#oneTime.size >= 64) throw new AppError('BACKPRESSURE');

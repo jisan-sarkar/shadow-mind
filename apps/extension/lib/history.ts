@@ -24,3 +24,19 @@ export async function openHistory(page: 'history' | 'context' | 'settings' | 'da
   url.hash = ticket;
   await chrome.tabs.create({ url: url.href });
 }
+
+export async function popupHistory(command: unknown) {
+  const credential = await knowledgeCredential(true);
+  if (!credential) throw new Error('Could not access saved history.');
+  const response = await fetch(new URL('/api/history/popup', SERVER_URL), {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${credential}` },
+    body: JSON.stringify(command),
+    credentials: 'omit',
+    cache: 'no-store',
+    redirect: 'error',
+    signal: AbortSignal.timeout(8000),
+  });
+  if (!response.ok) throw new Error('Could not complete the history request. Check the backend connection.');
+  return await response.json() as unknown;
+}

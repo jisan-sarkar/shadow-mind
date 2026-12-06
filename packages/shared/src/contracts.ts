@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { personalProviderSchema } from './ai-settings.js';
 import { PROTOCOL_VERSION } from './constants.js';
 import {
   errorSchema,
@@ -21,6 +22,7 @@ export const createSessionRequestSchema = z.strictObject({
 export const createPairingRequestSchema = z.strictObject({
   version: z.literal(PROTOCOL_VERSION),
   intent: z.literal('pair'),
+  personalProvider: personalProviderSchema.optional(),
 });
 
 export const createSessionResponseSchema = z.strictObject({

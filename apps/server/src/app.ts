@@ -6,6 +6,7 @@ import { routeLanguage } from './history/routing.js';
 import { AiConfiguration } from './settings/ai-settings.js';
 import { KnowledgeLibrary } from './knowledge/library.js';
 import { registerKnowledgeRoutes } from './knowledge/routes.js';
+import { personalProviders } from './settings/personal-provider.js';
 import { registerSettingsRoutes } from './settings/settings-routes.js';
 import { randomUUID } from 'node:crypto';
 import Fastify, { LogController } from 'fastify';
@@ -213,6 +214,7 @@ export function buildApp(
       (id) => realtime.viewerPaired(id),
       (token) => realtime.endSession(token),
       pairLimit,
+      (settings) => personalProviders(config, settings),
     );
   });
 
