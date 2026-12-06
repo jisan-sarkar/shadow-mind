@@ -59,6 +59,7 @@ async function setup(url = meeting.url) {
     },
     action: {
       setBadgeText: vi.fn().mockResolvedValue(undefined),
+      setBadgeBackgroundColor: vi.fn().mockResolvedValue(undefined),
       setTitle: vi.fn().mockResolvedValue(undefined),
       openPopup: vi.fn().mockResolvedValue(undefined),
     },
@@ -71,6 +72,7 @@ async function setup(url = meeting.url) {
   // The worker reconciles the toolbar presentation once on startup. Verify that
   // initial read before isolating each test's command assertions.
   await vi.waitFor(() => expect(chrome.action.setTitle).toHaveBeenCalledOnce());
+  expect(chrome.action.setBadgeBackgroundColor).toHaveBeenCalledWith({ color: '#b91c1c' });
   expect(messaging.workerCommand).toHaveBeenCalledExactlyOnceWith({ type: 'status' });
   messaging.workerCommand.mockClear();
   const send = (command: PopupCommand, documentId = 'popup-document', inTab = false) =>
@@ -384,6 +386,33 @@ it('restricts selection menu visibility and sends the current approved document 
       session: 'session',
     }),
   );
+});
+
+it.each([
+  [
+    'chrome://settings',
+    meeting.url,
+    'Unsupported webpage. Switch to an eligible, approved webpage.',
+  ],
+  [
+    'https://meet.google.com/other-page',
+    meeting.url,
+    'The approved tab changed. Return to the approved source or authorize another.',
+  ],
+])('shows specific context-menu feedback for %s without collecting input', async (url, pageUrl, message) => {
+  const { onMenuClick, executeScript } = await setup();
+  const click = onMenuClick.mock.calls[0]?.[0];
+  click(
+    { menuItemId: 'shadow-mind-analyze-selection', pageUrl },
+    { id: meeting.tabId, url },
+  );
+  await vi.waitFor(() =>
+    expect(chrome.action.setTitle).toHaveBeenLastCalledWith({
+      title: 'Shadow Mind · ' + message,
+    }),
+  );
+  expect(messaging.workerCommand).toHaveBeenCalledWith({ type: 'analysis-notice', message });
+  expect(executeScript).not.toHaveBeenCalled();
 });
 
 it('captures a visible screenshot without a running video stream and drops it on navigation', async () => {

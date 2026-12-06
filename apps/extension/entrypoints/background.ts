@@ -133,9 +133,7 @@ export default defineBackground(() => {
           'Shadow Mind · ' +
           (image
             ? 'Image action in progress'
-            : actionNotice
-              ? lifecycleTitle + ' · ' + actionNotice
-              : lifecycleTitle);
+            : actionNotice || lifecycleTitle);
         await chrome.action.setBadgeText({ text });
         const presentation = JSON.stringify([text, title]);
         if (lastPresentation !== presentation) {
@@ -678,8 +676,11 @@ export default defineBackground(() => {
         if (!chrome.action.openPopup) throw new Error('Popup unavailable');
         await chrome.action.openPopup();
       } catch {
-        actionNotice = message + ' Open the toolbar popup to continue.';
-        await updateBadge().catch(() => {});
+        // Do not resurrect expired feedback or overwrite a newer action notice.
+        if (actionNotice === message && message) {
+          actionNotice = message + ' Open the toolbar popup to continue.';
+          await updateBadge().catch(() => {});
+        }
       }
     }
   }
@@ -1189,15 +1190,16 @@ export default defineBackground(() => {
         ).catch(() => {});
         return;
       }
-      if (
-        !tab ||
-        tab.incognito ||
-        !allowedTab(tab.url) ||
-        !allowedTab(info.pageUrl) ||
-        tab.url !== info.pageUrl
-      ) {
+      if (!tab || tab.incognito || !allowedTab(tab.url) || !allowedTab(info.pageUrl)) {
         void feedback(
-          'Unsupported or changed webpage. Select text on an eligible, approved page.',
+          'Unsupported webpage. Switch to an eligible, approved webpage.',
+          true,
+        ).catch(() => {});
+        return;
+      }
+      if (tab.url !== info.pageUrl || tab.status === 'loading') {
+        void feedback(
+          'The approved tab changed. Return to the approved source or authorize another.',
           true,
         ).catch(() => {});
         return;
@@ -1236,6 +1238,8 @@ export default defineBackground(() => {
       reply.status.captionsActive === true;
     shortcutIndicator = reply.status.takingScreenshot === true;
     setLifecycleTitle({ ...reply.status, paused: Boolean(reply.status.controls?.paused) });
+    // Apply the reference badge color even before the next offscreen publication.
+    await chrome.action.setBadgeBackgroundColor({ color: '#b91c1c' }).catch(() => {});
     await updateBadge();
   })().catch(() => {});
   chrome.tabs.onRemoved.addListener((id) => {
