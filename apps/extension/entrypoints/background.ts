@@ -380,7 +380,7 @@ export default defineBackground(() => {
     const args: OverlayRender | null =
       data && presentation
         ? {
-            ...data,
+            ...(data.visible ? data : { visible: false, session: data.session, live: null, audio: false, vision: false, capturing: false, notice: '' }),
             live: data.visible ? data.live : null,
             ...(presentation[0] && { shortcut: presentation[0] }),
             appearance: readAppearance((presentation[1] as Record<string, unknown>)[themeKey]),
@@ -477,6 +477,7 @@ export default defineBackground(() => {
       id?: number | undefined;
       url?: string | undefined;
       documentId?: string | undefined;
+      session?: string | undefined;
     },
     attachSelection = false,
   ): Promise<Reply> {
@@ -489,6 +490,7 @@ export default defineBackground(() => {
       const status = await currentSession();
       if (!status.ok) return status;
       const { session, analysisAllowed, analysisPending, controls, attachments } = status.status;
+      if (expected?.session && session !== expected.session) return failure('The session changed. Review authorization again.');
       if (status.status.phase !== 'ready' || !session) return failure(status.status.outcome === 'failed' ? 'Connection unavailable. Review connectivity in the extension popup.' : status.status.outcome === 'expired' ? 'Session expired. Create a new session.' : 'Create a session first.');
       if (controls?.paused) return failure('Session paused. Resume with renewed authorization where required.');
       if (!analysisAllowed) return failure('Authorization required. Allow on-demand analysis in the extension popup.');
@@ -801,6 +803,7 @@ export default defineBackground(() => {
       sender.url === chrome.runtime.getURL('popup.html') && (!sender.tab || sender.frameId === 0);
     if (sender.tab && !popup) {
       const action: unknown = message?.action;
+      const session: unknown = message?.session;
       const control = liveControlActionSchema.safeParse(action);
       const ask = askActionSchema.safeParse(action);
       const draft =
@@ -823,6 +826,7 @@ export default defineBackground(() => {
           : undefined;
       if (
         message?.target !== 'meeting-overlay' ||
+        typeof session !== 'string' || !idSchema.safeParse(session).success ||
         sender.frameId !== 0 ||
         sender.tab.id === undefined ||
         !sender.documentId ||
@@ -854,6 +858,7 @@ export default defineBackground(() => {
         void workerCommand({
           type: 'ask',
           action: ask.data,
+          session,
           meeting: { tabId: sender.tab.id, documentId: sender.documentId, url: sender.url },
         }).then(
           (reply) =>
@@ -877,12 +882,17 @@ export default defineBackground(() => {
         const url = sender.url;
         const documentId = sender.documentId;
         const capture = async () => {
+          // Validate the live, visible overlay and its session before any collection.
+          const meeting = { tabId: tab.id!, url, documentId };
+          const verified = await workerCommand({ type: 'overlay-action', action: 'open-popup', meeting, session });
+          if (!verified.ok) return verified;
           if (action !== 'analyze-visible') {
             if (message.authorizedUse !== true) return failure('Confirm consent before capturing.');
             const grant = await workerCommand({
               type: 'overlay-action',
               action: 'allow-analysis',
-              meeting: { tabId: tab.id!, url, documentId },
+              meeting,
+              session,
             });
             if (!grant.ok) return grant;
           }
@@ -892,7 +902,7 @@ export default defineBackground(() => {
               : action === 'ask-selection'
                 ? 'selection'
                 : 'screenshot',
-            { id: tab.id, url, documentId },
+            { id: tab.id, url, documentId, session },
             action === 'ask-selection',
           );
         };
@@ -908,6 +918,7 @@ export default defineBackground(() => {
       }
       void workerCommand({
         type: 'overlay-action',
+        session,
         meeting: { tabId: sender.tab.id, documentId: sender.documentId, url: sender.url },
         action:
           action === 'capture' || action === 'close' || action === 'clear-selection' || action === 'open-popup' || action === 'end-session'
