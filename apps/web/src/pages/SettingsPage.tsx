@@ -35,6 +35,14 @@ export default function SettingsPage() {
   const title = useRef<HTMLHeadingElement>(null);
   const destination = typeof state?.returnTo === 'string' && /^\/(?!\/)/.test(state.returnTo) && !state.returnTo.startsWith('/settings') ? state.returnTo : '/live';
   const close = () => navigate(destination, { replace: true });
+  const back = () => {
+    if (key === 'server') { open('ai'); return; }
+    if (key === 'voice') { open('appearance'); return; }
+    if (state?.returnMenu === 'settings' || state?.returnMenu === 'more') {
+      navigate(destination, { replace: true, state: { reopenMenu: state.returnMenu } });
+    } else if (current) open();
+    else close();
+  };
   const open = (id?: string) => { setNotice(''); navigate('/settings' + (id ? '?section=' + id : ''), { state }); };
   const [preferences, setDefaults] = useState(() => {
     try {
@@ -67,7 +75,7 @@ export default function SettingsPage() {
   return (
     <main id="main-content" tabIndex={-1} className="history-shell management-shell settings-page">
       <header className="sm-web-settings-header">
-        <button className="icon" type="button" aria-label="Back" onClick={() => current ? open() : close()}><WorkspaceIcon name="back" /></button>
+        <button className="icon" type="button" aria-label="Back" onClick={back}><WorkspaceIcon name="back" /></button>
         <h1 ref={title} tabIndex={-1}>{current?.[1] ?? 'Settings'}</h1>
         <button className="icon" type="button" aria-label="Return to workspace" onClick={close}><WorkspaceIcon name="close" /></button>
       </header>

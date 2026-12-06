@@ -113,7 +113,7 @@ export function BeforeConnection({
   profileId: string | null;
   onProfile: (id: string | null) => void;
   onCreate: () => void;
-  onSettings: () => void;
+  onSettings: (section: import('@shadow-mind/ui').WorkspaceSetting) => void;
   onConfigure: () => void;
   onTroubleshooting: () => void;
   onHistory: () => void;

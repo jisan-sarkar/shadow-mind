@@ -124,8 +124,11 @@ export default function App() {
     status.phase === 'ready' && feed?.session === status.session ? (feed?.live ?? null) : null;
   const [nestedPage, setNestedPage] = useState<PopupPage>();
   const nestedTrigger = useRef<HTMLElement | null>(null);
+  const nestedMenu = useRef<'Settings' | 'More actions' | null>(null);
   function openNested(page: PopupPage) {
     nestedTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const label = nestedTrigger.current?.getAttribute('aria-label');
+    nestedMenu.current = label === 'Settings' || label === 'More actions' ? label : null;
     setNestedPage(page);
   }
   const [screen, setScreen] = useState<'initial' | 'session' | 'actions' | 'ready'>('initial');
@@ -219,6 +222,7 @@ export default function App() {
     };
   }, [readinessRetry]);
   const openSettings = () => openNested('settings');
+  const openSettingSection = (section: import('@shadow-mind/ui').WorkspaceSetting) => openNested(section);
 
   useEffect(() => {
     let active = true;
@@ -1033,24 +1037,32 @@ export default function App() {
     !manual &&
     !consent &&
     (screen === 'ready' || (screen === 'initial' && !status.viewerMode));
+  function closeNested(back: boolean) {
+    const menu = nestedMenu.current;
+    const target = nestedTrigger.current;
+    nestedMenu.current = null;
+    setNestedPage(undefined);
+    requestAnimationFrame(() => {
+      const label = menu ?? target?.getAttribute('aria-label') ?? 'Settings';
+      const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>('button[aria-label]'));
+      const visible = buttons.find((button) => button.getAttribute('aria-label') === label && button.getClientRects().length);
+      if (back && menu && visible) {
+        visible.focus({ preventScroll: true });
+        if (visible.getAttribute('aria-expanded') !== 'true') visible.click();
+      } else if (target?.isConnected && target.getClientRects().length) {
+        target.focus({ preventScroll: true });
+      } else {
+        visible?.focus({ preventScroll: true });
+      }
+    });
+    setReadinessRetry((value) => value + 1);
+  }
   const nested = nestedPage && (
     <PopupPages
       key={nestedPage}
       initialPage={nestedPage}
-      onClose={() => {
-        setNestedPage(undefined);
-        requestAnimationFrame(() => {
-          const target = nestedTrigger.current;
-          if (target?.isConnected && target.getClientRects().length) target.focus();
-          else {
-            const label = target?.getAttribute('aria-label') ?? 'Settings';
-            const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>('button[aria-label]'));
-            const fallback = buttons.find((button) => button.getAttribute('aria-label') === label);
-            (fallback ?? document.querySelector<HTMLButtonElement>('button[aria-label="Settings"]'))?.focus();
-          }
-        });
-        setReadinessRetry((value) => value + 1);
-      }}
+      onClose={() => closeNested(false)}
+      onBack={() => closeNested(true)}
       active={status.phase === 'ready'}
       paused={Boolean(masterPaused)}
       captureActive={audioState === 'active' || visionState === 'active' || active}
@@ -1109,7 +1121,7 @@ export default function App() {
             ['Extension', readyLauncher ? 'Connected' : 'Not connected'],
             ['Continuous capture', readyLauncher ? captureStatus : 'Off'],
           ]}
-          onSettings={openSettings}
+          onSettings={openSettingSection}
           onHistory={openSessionHistory}
           onShare={openShare}
           onShortcuts={openShortcuts}
@@ -1193,7 +1205,7 @@ export default function App() {
           state="Session active"
           lifecycle={lifecycle}
           details={[]}
-          onSettings={openSettings}
+          onSettings={openSettingSection}
           onHistory={openSessionHistory}
           onShare={openShare}
           onShortcuts={openShortcuts}
@@ -1253,7 +1265,7 @@ export default function App() {
           if (readiness !== 'ready' || busy || catalogError) return;
           void run({ type: 'connect', profileId: selectedProfile });
         }}
-        onSettings={openSettings}
+        onSettings={openSettingSection}
         onConfigure={() => openNested('ai')}
         onTroubleshooting={() =>
           void chrome.tabs
@@ -1296,7 +1308,7 @@ export default function App() {
           onShare={openShare}
           statusLabel={masterPaused ? 'Paused' : 'Connected'}
           statusTone={masterPaused ? 'warn' : 'good'}
-          onSettings={openSettings}
+          onSettings={openSettingSection}
           onHistory={openSessionHistory}
           onShortcuts={openShortcuts}
         />
@@ -1338,7 +1350,7 @@ export default function App() {
               )}
             <WorkspaceHeaderActions
               triggerRef={shortcutsButton}
-              onSettings={openSettings}
+              onSettings={openSettingSection}
               onShare={openShare}
               onHistory={openSessionHistory}
               onShortcuts={openShortcuts}

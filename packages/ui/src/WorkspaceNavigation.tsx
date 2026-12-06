@@ -54,42 +54,67 @@ export function SettingsNavigation({ onSelect }: { onSelect: (section: Workspace
   );
 }
 
+export type WorkspaceMenu = 'settings' | 'more';
+
 export function WorkspaceHeaderActions({
-  onSettings, onShare, onHistory, onShortcuts, onOpen, triggerRef, iconSize = 16,
+  onSettings,
+  onShare,
+  onHistory,
+  onShortcuts,
+  onOpen,
+  triggerRef,
+  initialMenu,
+  iconSize = 16,
 }: {
-  onSettings: () => void;
+  onSettings: (section: WorkspaceSetting) => void;
   onShare: () => void;
   onHistory: () => void;
   onShortcuts: () => void;
   onOpen?: () => void;
   triggerRef?: RefObject<HTMLButtonElement | null> | undefined;
+  initialMenu?: WorkspaceMenu | undefined;
   iconSize?: number;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState<WorkspaceMenu | null>(initialMenu ?? null);
+  const settingsTrigger = useRef<HTMLButtonElement>(null);
   const localTrigger = useRef<HTMLButtonElement>(null);
-  const trigger = triggerRef ?? localTrigger;
-  const panel = useRef<HTMLDivElement>(null);
+  const moreTrigger = triggerRef ?? localTrigger;
+  const settingsPanel = useRef<HTMLDivElement>(null);
+  const morePanel = useRef<HTMLDivElement>(null);
   const id = useId();
+
   useEffect(() => {
     if (!open) return;
-    panel.current?.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true });
+    const panel = open === 'settings' ? settingsPanel.current : morePanel.current;
+    const trigger = open === 'settings' ? settingsTrigger.current : moreTrigger.current;
+    panel?.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true });
     const outside = (event: Event) => {
-      if (event.target instanceof Node && !panel.current?.contains(event.target) &&
-        !trigger.current?.contains(event.target)) setOpen(false);
+      if (
+        event.target instanceof Node &&
+        !panel?.contains(event.target) &&
+        !settingsTrigger.current?.contains(event.target) &&
+        !moreTrigger.current?.contains(event.target)
+      ) {
+        setOpen(null);
+      }
     };
     const key = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
       if (event.key === 'Escape') {
         event.preventDefault();
-        setOpen(false);
-        trigger.current?.focus({ preventScroll: true });
+        setOpen(null);
+        trigger?.focus({ preventScroll: true });
       } else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
-        const buttons = Array.from(panel.current?.querySelectorAll('button') ?? []);
+        const buttons = Array.from(panel?.querySelectorAll('button') ?? []);
         const index = buttons.findIndex((button) => button === document.activeElement);
         if (index < 0 || !buttons.length) return;
         event.preventDefault();
-        const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 :
-          (index + (event.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length;
+        const next =
+          event.key === 'Home'
+            ? 0
+            : event.key === 'End'
+              ? buttons.length - 1
+              : (index + (event.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length;
         buttons[next]?.focus();
       }
     };
@@ -101,28 +126,75 @@ export function WorkspaceHeaderActions({
       document.removeEventListener('focusin', outside);
       document.removeEventListener('keydown', key);
     };
-  }, [open, trigger]);
+  }, [open, moreTrigger]);
+
+  function toggle(menu: WorkspaceMenu) {
+    if (open !== menu) onOpen?.();
+    setOpen(open === menu ? null : menu);
+  }
+
+  function choose(menu: WorkspaceMenu, action: () => void) {
+    setOpen(null);
+    (menu === 'settings' ? settingsTrigger : moreTrigger).current?.focus({ preventScroll: true });
+    action();
+  }
+
   const actions = { share: onShare, history: onHistory, shortcuts: onShortcuts };
   return (
     <>
-      <button className="icon sm-action-trigger" type="button" aria-label="Settings" title="Settings"
-        onClick={() => { setOpen(false); onSettings(); }}>
+      <button
+        ref={settingsTrigger}
+        className="icon sm-action-trigger"
+        type="button"
+        aria-label="Settings"
+        title="Settings"
+        aria-expanded={open === 'settings'}
+        aria-controls={id + '-settings'}
+        onClick={() => toggle('settings')}
+      >
         <WorkspaceIcon name="settings" size={iconSize} />
       </button>
-      <button ref={trigger} className="icon sm-action-trigger" type="button" aria-label="More actions"
-        title="More actions" aria-expanded={open} aria-controls={id}
-        onClick={() => { if (!open) onOpen?.(); setOpen(!open); }}>
+      <button
+        ref={moreTrigger}
+        className="icon sm-action-trigger"
+        type="button"
+        aria-label="More actions"
+        title="More actions"
+        aria-expanded={open === 'more'}
+        aria-controls={id + '-more'}
+        onClick={() => toggle('more')}
+      >
         <WorkspaceIcon name="menu" size={iconSize} />
       </button>
-      <div id={id} ref={panel} hidden={!open} className="sm-more-menu b04-popover b04-more" aria-label="More actions">
-        {workspaceActions.map(([key, label]) => (
-          <button key={key} type="button" onClick={() => {
-            setOpen(false);
-            trigger.current?.focus({ preventScroll: true });
-            actions[key]();
-          }}>
+      <div
+        id={id + '-settings'}
+        ref={settingsPanel}
+        hidden={open !== 'settings'}
+        className="sm-workspace-menu sm-settings-menu b04-popover"
+        role="group"
+        aria-label="Settings categories"
+      >
+        {workspaceSettings.map(([key, label]) => (
+          <button key={key} type="button" onClick={() => choose('settings', () => onSettings(key))}>
             <WorkspaceIcon name={key} />
-            {label}
+            <span>{label}</span>
+            <WorkspaceIcon name="chevron" size={13} />
+          </button>
+        ))}
+      </div>
+      <div
+        id={id + '-more'}
+        ref={morePanel}
+        hidden={open !== 'more'}
+        className="sm-workspace-menu sm-more-menu b04-popover b04-more"
+        role="group"
+        aria-label="More actions"
+      >
+        {workspaceActions.map(([key, label]) => (
+          <button key={key} type="button" onClick={() => choose('more', actions[key])}>
+            <WorkspaceIcon name={key} />
+            <span>{label}</span>
+            <WorkspaceIcon name="chevron" size={13} />
           </button>
         ))}
       </div>

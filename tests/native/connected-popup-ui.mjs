@@ -397,6 +397,12 @@ try {
   await expect(popup.getByRole('button', { name: 'Keyboard shortcuts' })).toBeFocused();
   await actual.keyboard.press('Escape');
   await expect(popup.getByRole('button', { name: 'More actions' })).toBeFocused();
+  await popup.getByRole('button', { name: 'Settings', exact: true }).click();
+  await expect(popup.locator('.sm-settings-menu button')).toHaveText(['AI Configuration', 'AI Behavior', 'Appearance', 'Privacy & Permissions']);
+  await expect(popup.locator('.sm-more-menu')).toBeHidden();
+  await actual.keyboard.press('Escape');
+  await expect(popup.getByRole('button', { name: 'Settings', exact: true })).toBeFocused();
+
   await popup.getByRole('button', { name: 'Answer view', exact: true }).click();
   await expect(popup.getByRole('button', { name: 'Popup', exact: true })).toBeFocused();
   await actual.keyboard.press('ArrowDown');

@@ -33,7 +33,14 @@ describe('approved workspace navigation', () => {
     expect(buttons.map((button) => button.textContent)).toEqual(['Share session', 'Session history', 'Keyboard shortcuts']);
     expect(Array.from(container.querySelectorAll('.sm-settings-link')).map((button) => button.textContent)).toEqual(['AI Configuration', 'AI Behavior', 'Appearance', 'Privacy & Permissions']);
     act(() => container.querySelector<HTMLButtonElement>('button[aria-label="Settings"]')!.click());
-    expect(settings).toHaveBeenCalledOnce();
+    const settingsPanel = container.querySelector<HTMLDivElement>('.sm-settings-menu')!;
+    expect(settings).not.toHaveBeenCalled();
+    expect(settingsPanel.hidden).toBe(false);
+    expect(panel.hidden).toBe(true);
+    expect(Array.from(settingsPanel.querySelectorAll('button')).map((button) => button.textContent)).toEqual(['AI Configuration', 'AI Behavior', 'Appearance', 'Privacy & Permissions']);
+    act(() => settingsPanel.querySelector('button')!.click());
+    expect(settings).toHaveBeenCalledWith('ai');
+    expect(settingsPanel.hidden).toBe(true);
     for (const [index, callback] of [share, history, shortcuts].entries()) {
       act(() => trigger.click());
       act(() => buttons[index]!.click());
@@ -42,6 +49,29 @@ describe('approved workspace navigation', () => {
     }
     act(() => container.querySelector<HTMLButtonElement>('.sm-settings-link')!.click());
     expect(select).toHaveBeenCalledWith('ai');
+  });
+  it('switches between both popovers, dismisses outside, and selects a settings section', () => {
+    const { container, settings } = mount();
+    const gear = container.querySelector<HTMLButtonElement>('button[aria-label="Settings"]')!;
+    const more = container.querySelector<HTMLButtonElement>('button[aria-label="More actions"]')!;
+    const settingPanel = container.querySelector<HTMLDivElement>('.sm-settings-menu')!;
+    const morePanel = container.querySelector<HTMLDivElement>('.sm-more-menu')!;
+    act(() => gear.click());
+    expect(document.activeElement).toBe(settingPanel.querySelector('button'));
+    act(() => more.click());
+    expect(settingPanel.hidden).toBe(true);
+    expect(morePanel.hidden).toBe(false);
+    act(() => gear.click());
+    expect(morePanel.hidden).toBe(true);
+    expect(settingPanel.hidden).toBe(false);
+    act(() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true })));
+    expect(document.activeElement).toBe(settingPanel.querySelector('button:last-child'));
+    act(() => (document.activeElement as HTMLButtonElement).click());
+    expect(settings).toHaveBeenCalledWith('privacy');
+    expect(document.activeElement).toBe(gear);
+    act(() => gear.click());
+    act(() => document.body.dispatchEvent(new Event('pointerdown', { bubbles: true })));
+    expect(settingPanel.hidden).toBe(true);
   });
   it('supports keyboard navigation and focus restoration', () => {
     const { container } = mount();

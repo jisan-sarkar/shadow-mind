@@ -1,9 +1,9 @@
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   AnswerActions, AnswerSources, AnswerMode, AskComposer, AnswerVoice, PopupAskIcon,
   SessionAnswerPreferences, WorkspaceHeaderActions, WorkspaceIcon, useSingleAnswerReader,
 } from '@shadow-mind/ui';
-import type { AskRequest } from '@shadow-mind/ui';
+import type { AskRequest, WorkspaceMenu, WorkspaceSetting } from '@shadow-mind/ui';
 import '@shadow-mind/ui/ask.css';
 import { liveSourceLabels, providerIssueMessage, defaultAnswerPreferences } from '@shadow-mind/shared';
 import { lazy, memo, Suspense, useEffect, useRef, useState } from 'react';
@@ -150,6 +150,11 @@ function CompanionDialog({ label, close, children }: { label: string; close: () 
 export default function LivePage() {
   const session = useSession();
   const navigate = useNavigate();
+  const location = useLocation();
+  const [initialMenu] = useState<WorkspaceMenu | undefined>(() => location.state?.reopenMenu === 'settings' || location.state?.reopenMenu === 'more' ? location.state.reopenMenu : undefined);
+  useEffect(() => {
+    if (location.state?.reopenMenu) navigate(location.pathname + location.search + location.hash, { replace: true, state: null });
+  }, [location, navigate]);
   const { live, phase, capture, controls, invited } = session;
   const [preferencesOpen, setPreferencesOpen] = useState(false);
   const [appliedInstructions, setAppliedInstructions] = useState('');
@@ -170,7 +175,8 @@ export default function LivePage() {
   const providerNotice = live?.providerIssue ? providerIssueMessage[live.providerIssue] : live?.notice ? notices[live.notice] : undefined;
   const feedNotice = phase === 'reconnecting' ? 'Connection lost. Trying to reconnect.' : providerNotice;
   const preferences = controls?.answerPreferences ?? defaultAnswerPreferences;
-  const open = (section?: string) => navigate('/settings' + (section ? '?section=' + section : ''), { state: { returnTo: '/live' } });
+  const open = (section: WorkspaceSetting | 'share' | 'shortcuts', menu: WorkspaceMenu) =>
+    navigate('/settings?section=' + section, { state: { returnTo: '/live', returnMenu: menu } });
   function closePreferences() {
     setPreferencesOpen(false);
     requestAnimationFrame(() => optionsButton.current?.focus());
@@ -199,7 +205,7 @@ export default function LivePage() {
     <header className="sm-companion-header sm-header-host">
       <h1><img src="/logo.svg" alt="" width="24" height="24" /> Shadow Mind</h1>
       <span className="sm-connection" data-connected={showingFeed && !paused && phase === 'connected'} role="status">{status}</span>
-      {!invited && <WorkspaceHeaderActions onSettings={() => open()} onShare={() => open('share')} onHistory={() => navigate('/history')} onShortcuts={() => open('shortcuts')} />}
+      {!invited && <WorkspaceHeaderActions initialMenu={initialMenu} onSettings={(section) => open(section, 'settings')} onShare={() => open('share', 'more')} onHistory={() => navigate('/history', { state: { returnTo: '/live', returnMenu: 'more' } })} onShortcuts={() => open('shortcuts', 'more')} />}
     </header>
   );
   if (!showingFeed) return (

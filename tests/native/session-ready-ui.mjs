@@ -394,6 +394,12 @@ try {
   await expect(popup.locator('.sm-more-menu button')).toHaveText(['Share session', 'Session history', 'Keyboard shortcuts']);
   await actual.keyboard.press('Escape');
   await expect(popup.getByRole('button', { name: 'More actions' })).toBeFocused();
+  await popup.getByRole('button', { name: 'Settings', exact: true }).click();
+  await expect(popup.locator('.sm-settings-menu button')).toHaveText(['AI Configuration', 'AI Behavior', 'Appearance', 'Privacy & Permissions']);
+  await expect(popup.locator('.sm-more-menu')).toBeHidden();
+  await actual.keyboard.press('Escape');
+  await expect(popup.getByRole('button', { name: 'Settings', exact: true })).toBeFocused();
+
   await expect(popup.locator('.v617-qr > svg')).toHaveCSS('width', '144px');
   await popup.getByRole('button', { name: 'Hide QR code' }).click();
   await expect(popup.locator('.v617-qr')).toBeHidden();

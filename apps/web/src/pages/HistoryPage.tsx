@@ -113,6 +113,16 @@ function Highlight({ text, query }: { text: string; query: string }) {
   );
 }
 function Header({ title }: { title: string }) {
+  const { state } = useLocation();
+  const navigate = useNavigate();
+  const fromMenu = title === 'Session history' && state?.returnMenu === 'more' && state?.returnTo === '/live';
+  if (fromMenu) return (
+    <header className="sm-web-settings-header">
+      <button className="icon" type="button" aria-label="Back" onClick={() => navigate('/live', { replace: true, state: { reopenMenu: 'more' } })}>‹</button>
+      <h1>{title}</h1>
+      <button className="icon" type="button" aria-label="Return to workspace" onClick={() => navigate('/live', { replace: true })}>×</button>
+    </header>
+  );
   return (
     <header className="history-header">
       <h1>{title}</h1>

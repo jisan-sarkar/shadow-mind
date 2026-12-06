@@ -24,7 +24,7 @@ const labels: Record<Page, string> = {
 };
 const providers = { groq: 'GroqCloud', openai: 'OpenAI', gemini: 'Google Gemini', claude: 'Anthropic Claude' } as const;
 type Props = {
-  initialPage: PopupPage; onClose: () => void; active: boolean; paused: boolean; captureActive: boolean; busy: boolean;
+  initialPage: PopupPage; onClose: () => void; onBack?: () => void; active: boolean; paused: boolean; captureActive: boolean; busy: boolean;
   permissions: SessionPermission[]; revokeAll: () => Promise<boolean>;
   invitation?: SessionInvitation | undefined; instructions: string;
   onInstructions: (text: string) => void; saveInstructions: (text: string) => Promise<boolean>;
@@ -249,7 +249,7 @@ export function PopupPages(props: Props) {
   const header=useRef<HTMLHeadingElement>(null);
   const page=stack[stack.length-1]!;
   const go=(next:Page)=>{setStack(old=>[...old,next]);};
-  const back=()=>{if(stack.length===1)props.onClose();else setStack(old=>old.slice(0,-1));};
+  const back=()=>{if(stack.length===1)(props.onBack ?? props.onClose)();else setStack(old=>old.slice(0,-1));};
   useEffect(()=>{header.current?.focus({preventScroll:true});},[page]);
   useEffect(() => {
     const escape = (event: KeyboardEvent) => {

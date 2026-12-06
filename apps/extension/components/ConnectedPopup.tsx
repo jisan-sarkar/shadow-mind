@@ -156,7 +156,7 @@ export function ConnectedHeader({
   onShare: () => void;
   statusLabel?: string;
   statusTone?: 'good' | 'warn' | 'pending';
-  onSettings: () => void;
+  onSettings: (section: import('@shadow-mind/ui').WorkspaceSetting) => void;
   onHistory: () => void;
   onShortcuts: () => void;
 }) {

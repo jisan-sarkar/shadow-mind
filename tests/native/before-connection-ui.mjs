@@ -355,7 +355,15 @@ try {
     await expect(actual.locator('output')).toHaveText(action);
     await expect(popup.locator('.sm-more-menu')).toBeHidden();
   }
-  for (const action of ['Settings', 'Manage profiles', 'Open Web Companion']) {
+  await popup.getByRole('button', { name: 'Settings', exact: true }).click();
+  await expect(popup.locator('.sm-settings-menu button')).toHaveText(['AI Configuration', 'AI Behavior', 'Appearance', 'Privacy & Permissions']);
+  await expect(popup.locator('.sm-more-menu')).toBeHidden();
+  await actual.keyboard.press('Escape');
+  await expect(popup.getByRole('button', { name: 'Settings', exact: true })).toBeFocused();
+  await popup.getByRole('button', { name: 'Settings', exact: true }).click();
+  await popup.getByRole('button', { name: 'AI Configuration', exact: true }).click();
+  await expect(actual.locator('output')).toHaveText('Settings');
+  for (const action of ['Manage profiles', 'Open Web Companion']) {
     await popup.getByRole('button', { name: action, exact: true }).click();
     await expect(actual.locator('output')).toHaveText(action);
   }

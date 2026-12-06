@@ -64,7 +64,7 @@ export function SessionHeader({
   connectionNote?: string;
   lifecycle?: { label: string; tone: 'good' | 'warn' | 'bad' | 'pending' } | undefined;
   details: readonly (readonly [string, string])[];
-  onSettings: () => void;
+  onSettings: (section: import('@shadow-mind/ui').WorkspaceSetting) => void;
   onHistory: () => void;
   onShare: () => void;
   onShortcuts: () => void;
