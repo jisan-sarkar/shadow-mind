@@ -25,7 +25,7 @@ import {
 } from '@shadow-mind/shared';
 import type { AnswerPreferences, AiSettings, Appearance } from '@shadow-mind/shared';
 import { aiSettingsClient } from '../../lib/ai-settings';
-import { useExtensionTheme } from '../../lib/theme';
+import { overlayDimensions, useExtensionTheme } from '../../lib/theme';
 import { SERVER_URL } from '../../lib/api';
 import { popupCommand } from '../../lib/messaging';
 import type { SessionStatus } from '../../session/session-state';
@@ -48,7 +48,8 @@ const anchors: Record<Category, string> = {
 
 function selectedCategory(): Category {
   const hash = location.hash.slice(1);
-  if (['context', 'knowledge-heading', 'voice'].includes(hash)) return 'behavior';
+  if (['context', 'knowledge-heading'].includes(hash)) return 'behavior';
+  if (hash === 'voice') return 'appearance';
   return categories.find(([key]) => key === hash || anchors[key] === hash)?.[0] ?? 'ai';
 }
 
@@ -92,6 +93,7 @@ export default function App() {
     const navigate = () => {
       setCategory(selectedCategory());
       setBehaviorResetOpen(false);
+      setAppearanceResetOpen(false);
       window.scrollTo(0, 0);
     };
     window.addEventListener('hashchange', navigate);
@@ -224,22 +226,28 @@ export default function App() {
     });
     setBehaviorResetOpen(false);
   }
-  const { appearance, appearanceReady, appearanceLoadFailed, selectAppearance } =
+  const { appearance, appearanceReady, appearanceLoadFailed, selectAppearance, retryAppearance } =
     useExtensionTheme();
   const [appearanceNotice, setAppearanceNotice] = useState('');
   const [appearanceError, setAppearanceError] = useState(false);
   const [appearanceSaving, setAppearanceSaving] = useState(false);
-  async function saveAppearance(patch: Partial<Pick<Appearance, 'answerSize' | 'overlaySize'>>) {
+  const [appearanceResetOpen, setAppearanceResetOpen] = useState(false);
+  useEffect(() => {
+    if (appearanceNotice !== 'Appearance saved.') return;
+    const timer = window.setTimeout(() => setAppearanceNotice(''), 3000);
+    return () => window.clearTimeout(timer);
+  }, [appearanceNotice]);
+  async function saveAppearance(patch: Partial<Pick<Appearance, 'answerSize' | 'overlaySize'>>, resetGeometry = false) {
     if (!appearanceReady || appearanceSaving) return;
     setAppearanceSaving(true);
     setAppearanceError(false);
     setAppearanceNotice('Saving appearance…');
     try {
-      await selectAppearance(patch);
+      await selectAppearance(patch, resetGeometry);
       setAppearanceNotice('Appearance saved.');
     } catch {
       setAppearanceError(true);
-      setAppearanceNotice('Could not save appearance. Try again.');
+      setAppearanceNotice('Could not save appearance. Previous selection retained. Try again.');
     } finally {
       setAppearanceSaving(false);
     }
@@ -341,11 +349,11 @@ export default function App() {
                   <h3 id="b11-appearance-heading">Appearance</h3>
                   <small>Adjust how answers and the overlay are displayed.</small>
                 </div>
-                <fieldset disabled={!appearanceReady || appearanceSaving}>
+                <fieldset disabled={!appearanceReady || appearanceSaving || appearanceResetOpen}>
                   <legend id="b11-font-label">Answer font size</legend>
                   <div className="b11-options" role="group" aria-labelledby="b11-font-label">
                     {answerSizes.map((size, index) => (
-                      <button type="button" key={size} aria-label={size + ' answer font size'} aria-pressed={appearance.answerSize === size} onClick={() => void saveAppearance({ answerSize: size })}>
+                      <button type="button" key={size} aria-label={size + ' answer font size'} aria-pressed={appearanceReady && appearance.answerSize === size} onClick={() => void saveAppearance({ answerSize: size })}>
                         <span className="b11-aa" style={{ fontSize: [21, 23, 25][index] }}>Aa</span>
                         <strong>{size === 'small' ? 'Small' : size === 'medium' ? 'Medium' : 'Large'}</strong>
                         <small>{[14, 16, 18][index]}px</small>
@@ -361,33 +369,59 @@ export default function App() {
                   </div>
                 </div>
                 <div className="b11-divider" />
-                <div className="b11-field">
-                  <label htmlFor="overlay-size">Default overlay size</label>
-                  <select
-                    id="overlay-size"
-                    value={appearance.overlaySize}
-                    disabled={!appearanceReady || appearanceSaving}
-                    onChange={(event) => {
-                      const value = overlaySizes.find((size) => size === event.currentTarget.value);
-                      if (value) void saveAppearance({ overlaySize: value });
-                    }}
-                  >
-                    <option value="compact">Compact</option>
-                    <option value="medium">Medium</option>
-                    <option value="large">Large</option>
-                  </select>
+                <fieldset disabled={!appearanceReady || appearanceSaving || appearanceResetOpen}>
+                  <legend id="b11-overlay-label">Default overlay size</legend>
+                  <div className="b11-options b11-overlays" role="group" aria-labelledby="b11-overlay-label">
+                    {overlaySizes.map((size) => {
+                      const [width, height] = overlayDimensions[size];
+                      const w = width * .09, h = height * .09, x = 92 - w, y = 68 - h;
+                      const selected = appearanceReady && appearance.overlaySize === size;
+                      return (
+                        <button type="button" key={size} aria-label={size + ' overlay size'} aria-pressed={selected} onClick={() => void saveAppearance({ overlaySize: size })}>
+                          <svg viewBox="0 0 100 76" aria-hidden="true">
+                            <rect x="2" y="2" width="96" height="72" rx="5" fill="var(--panel)" stroke="var(--control-border)" />
+                            <path d="M2 12H98" stroke="var(--border)" />
+                            {[7, 12, 17].map((n) => <circle key={n} cx={n} cy="7" r="1.2" fill="var(--muted)" />)}
+                            {[23, 30, 37, 44, 51, 58].map((n) => <rect key={n} x="9" y={n} width="38" height="2" rx="1" fill="var(--border)" />)}
+                            <rect x={x} y={y} width={w} height={h} rx="3" fill="var(--soft)" stroke={selected ? 'var(--accent)' : 'var(--control-border)'} strokeWidth="1.2" />
+                            <path d={'M' + (x + 4) + ' ' + (y + 8) + 'H88'} stroke={selected ? 'var(--accent)' : 'var(--control-border)'} />
+                            {[15, 21, 27].map((n) => <rect key={n} x={x + 4} y={y + n} width={w - 8} height="2" rx="1" fill="var(--control-border)" />)}
+                          </svg>
+                          <strong>{size === 'compact' ? 'Compact' : size === 'medium' ? 'Medium' : 'Large'}</strong>
+                          <small>{width} × {height} px</small>
+                        </button>
+                      );
+                    })}
+                  </div>
                   <small>You can still move and resize the overlay during a session.</small>
-                </div>
+                </fieldset>
               </section>
+              <AnswerVoice id="voice" extensionLayout remember initiallyOpen={location.hash === '#voice'}
+                text="This is how Shadow Mind answers sound with the selected voice and speed."
+                audioBlocked={previewBlocked} />
               <div className="b11-footer">
-                <p role={appearanceLoadFailed || appearanceError ? 'alert' : 'status'}>
-                  {!appearanceReady ? appearanceLoadFailed ? 'Could not load appearance. Reload Settings to try again.' : 'Loading appearance…' : appearanceNotice || 'Changes save automatically.'}
+                <p className="b11-feedback" data-state={appearanceLoadFailed || appearanceError ? 'error' : !appearanceReady ? 'loading' : appearanceSaving ? 'saving' : appearanceNotice ? 'saved' : 'idle'}
+                  role={appearanceLoadFailed || appearanceError ? 'alert' : 'status'}>
+                  <span aria-hidden="true">{appearanceSaving || (!appearanceReady && !appearanceLoadFailed) ? '↻' : appearanceNotice === 'Appearance saved.' ? '✓' : 'ⓘ'}</span>
+                  <span>{!appearanceReady ? appearanceLoadFailed ? 'Could not load appearance. Retry preferences.' : 'Loading appearance…' : appearanceNotice || 'Changes save automatically.'}</span>
                 </p>
-                <button type="button" disabled={!appearanceReady || appearanceSaving}
-                  onClick={() => void saveAppearance({ answerSize: defaultAppearance.answerSize, overlaySize: defaultAppearance.overlaySize })}>
-                  Reset appearance
-                </button>
+                {appearanceLoadFailed && <button type="button" onClick={retryAppearance}>Retry preferences</button>}
+                <button type="button" className="quiet" disabled={!appearanceReady || appearanceSaving || appearanceResetOpen}
+                  onClick={() => setAppearanceResetOpen(true)}>Restore appearance defaults</button>
               </div>
+              {appearanceResetOpen && (
+                <section className="b11-reset-confirm" role="group" aria-label="Restore appearance defaults">
+                  <strong>Restore appearance defaults?</strong>
+                  <p>Reset answer size, overlay size and saved overlay positioning. Voice and other preferences will remain unchanged.</p>
+                  <div className="actions">
+                    <button type="button" onClick={() => setAppearanceResetOpen(false)}>Cancel</button>
+                    <button type="button" className="primary" onClick={() => {
+                      setAppearanceResetOpen(false);
+                      void saveAppearance({ answerSize: defaultAppearance.answerSize, overlaySize: defaultAppearance.overlaySize }, true);
+                    }}>Restore defaults</button>
+                  </div>
+                </section>
+              )}
             </section>
           )}
           {category === 'behavior' && (
@@ -416,16 +450,10 @@ export default function App() {
                   </div>
                   <CompanionLink page="context" label="Open in Web Companion" />
                 </div>
-                <AnswerVoice
-                  id="voice"
-                  className="behavior-voice-card"
-                  text="This is how Shadow Mind answers sound with the selected voice and speed."
-                  remember
-                  initiallyOpen={location.hash === '#voice'}
-                  summaryLabel="Voice playback"
-                  summaryDescription="Customize voice, speaking speed and preview."
-                  audioBlocked={previewBlocked}
-                />
+                <div className="behavior-context-card">
+                  <div><h3>Voice playback</h3><p>Customize local voice, speaking speed and preview in Preferences.</p></div>
+                  <a href="#voice">Open voice preferences</a>
+                </div>
               </div>
               <div className="b09-footer">
                 <p className="behavior-save-status b09-feedback"
