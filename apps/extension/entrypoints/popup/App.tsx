@@ -1854,7 +1854,7 @@ export default function App() {
                     directDestinations
                     captureStatus={
                       masterPaused
-                        ? 'Capture suspended'
+                        ? 'Session paused'
                         : audioState === 'active' && visionState === 'active'
                           ? 'Audio + video active'
                           : audioState === 'active'

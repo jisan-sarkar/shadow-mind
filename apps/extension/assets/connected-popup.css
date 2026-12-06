@@ -990,3 +990,28 @@ html:not([data-popup-tab]) body:has(.adaptive-popup) { width: 400px; }
 .b07-history-note { flex: none; font-size: 10px; color: var(--muted); }
 .b07-empty { min-height: 76px; }
 .popup.b04-popup.adaptive-popup:has(.b07-reader) #popup-ask-panel { flex: none; }
+
+/* A long detected question or menu can expand temporarily. Ordinary answer
+   reading remains inside the viewport, including narrow standalone views. */
+.popup.b04-popup.adaptive-popup .b07-answer-footer .answer-meta {
+  line-height: 1.35;
+}
+.popup.b04-popup.adaptive-popup .b07-answer-body:focus-visible {
+  outline-offset: -2px;
+}
+.popup.b04-popup.adaptive-popup .b07-detected p {
+  font-size: 13px;
+  line-height: 1.4;
+}
+.popup.b04-popup.adaptive-popup .capture-grid .master-control[aria-pressed='true'] {
+  color: var(--warning);
+  border-color: var(--warning);
+  background: var(--panel);
+}
+.popup.b04-popup.adaptive-popup .b07-answer-body {
+  min-height: 48px;
+}
+@media (max-width: 360px) {
+  .b07-answer-controls, .b07-navigation { gap: 2px; }
+  .popup.b04-popup .b07-nav-buttons button { min-width: 27px; }
+}

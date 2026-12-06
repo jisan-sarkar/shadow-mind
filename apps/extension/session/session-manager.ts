@@ -1658,13 +1658,19 @@ export class SessionManager {
       case 'ask-shortcut':
         return this.status;
       case 'dismiss-question': {
-        if (this.#state.phase !== 'ready' || command.session !== this.#state.session ||
-          this.#state.controls?.paused)
+        if (
+          this.#state.phase !== 'ready' ||
+          command.session !== this.#state.session ||
+          this.#state.controls?.paused
+        )
           throw new Error('The session changed or is paused.');
         if (this.#feed?.conversation?.candidate?.id !== command.candidateId)
           throw new Error('The detected question changed. Review the current question.');
-        await this.#client.request({ type: 'live.dismiss', candidateId: command.candidateId })
-          .catch((error: unknown) => { throw new Error(askFailure(error instanceof Error ? error.message : '')); });
+        await this.#client
+          .request({ type: 'live.dismiss', candidateId: command.candidateId })
+          .catch((error: unknown) => {
+            throw new Error(askFailure(error instanceof Error ? error.message : ''));
+          });
         return this.status;
       }
       case 'forget-live-authorization': {

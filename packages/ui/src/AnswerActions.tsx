@@ -78,19 +78,33 @@ export function AnswerActions({
           )}
           {card.status === 'completed' && (
             <>
-              {!compact && <button
-                type="button"
-                aria-label="Regenerate answer"
-                title="Regenerate answer"
-                disabled={busy}
-                onClick={() => void refine('regenerate')}
-              >
-                <PopupAskIcon name="refresh" />
-              </button>}
+              {!compact && (
+                <button
+                  type="button"
+                  aria-label="Regenerate answer"
+                  title="Regenerate answer"
+                  disabled={busy}
+                  onClick={() => void refine('regenerate')}
+                >
+                  <PopupAskIcon name="refresh" />
+                </button>
+              )}
               <PopupAskMenu label="More answer actions" kind="answer">
                 {(close) => (
                   <>
-                    {compact && <button type="button" disabled={busy} onClick={() => { close(); void refine('regenerate'); }}><PopupAskIcon name="refresh" /> Regenerate</button>}
+                    {compact && (
+                      <button
+                        type="button"
+                        aria-label="Regenerate answer"
+                        disabled={busy}
+                        onClick={() => {
+                          close();
+                          void refine('regenerate');
+                        }}
+                      >
+                        <PopupAskIcon name="refresh" /> Regenerate
+                      </button>
+                    )}
                     {(
                       [
                         ['shorten', 'short'],

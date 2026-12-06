@@ -437,7 +437,9 @@ export function ConnectedMode({
     <>
       <div className={'b04-mode-line' + (directDestinations ? ' b04-direct-mode' : '')}>
         {directDestinations && (
-          <span className="b04-capture-status" role="status">{captureStatus}</span>
+          <span className="b04-capture-status" role="status">
+            {captureStatus}
+          </span>
         )}
         <select
           aria-label="Answer mode"

@@ -155,7 +155,12 @@ it('collects captured speech in On-demand mode and generates only once on reques
 it('dismisses only the selected on-demand question and rejects stale generation', async () => {
   const calls = vi.fn();
   const live = new LiveAnswers(
-    { async *stream(request) { calls(request); yield 'Synthetic answer.'; } },
+    {
+      async *stream(request) {
+        calls(request);
+        yield 'Synthetic answer.';
+      },
+    },
     () => {},
     () => true,
   );

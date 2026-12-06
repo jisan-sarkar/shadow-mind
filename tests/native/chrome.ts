@@ -2460,10 +2460,17 @@ try {
   await expect(compactPopup.locator('.b07-answer')).toHaveCount(1);
   await expect(compactPopup.getByRole('button', { name: 'Newer answer' })).toBeDisabled();
   await answerViewport.evaluate((element) => { element.scrollTop = element.scrollHeight; });
-  await answerViewport.hover();
-  await compactPopup.mouse.wheel(0, 300);
+  await answerViewport.evaluate((element) => {
+    element.dispatchEvent(new WheelEvent('wheel', { deltaY: 300, bubbles: true, cancelable: true }));
+  });
   await expect(compactPopup.getByText('Synthetic question 1', { exact: true })).toBeVisible();
   await expect(compactPopup.getByText('Synthetic question 0', { exact: true })).toHaveCount(0);
+  // Momentum from a single gesture must not skip another short answer.
+  await answerViewport.evaluate((element) => {
+    element.scrollTop = element.scrollHeight;
+    element.dispatchEvent(new WheelEvent('wheel', { deltaY: 120, bubbles: true, cancelable: true }));
+  });
+  await expect(compactPopup.getByText('Synthetic question 1', { exact: true })).toBeVisible();
   await publishLayoutAnswers(9);
   await expect(compactPopup.getByText('Synthetic question 1', { exact: true })).toBeVisible();
   await expect(compactPopup.getByRole('button', { name: 'Jump to latest' })).toBeVisible();

@@ -315,11 +315,15 @@ export function SingleAnswerReader({ live, request, disabled, audioBlocked, onRe
   const card = cards[index];
   const latest = cards[0]?.id;
   const unread = index > 0 && latestWhenBrowsing !== latest;
+  const lastWheel = useRef(-Infinity);
+  const restoreReadingFocus = useRef(false);
   const nav = useRef({ index, count: cards.length, move: (_direction: number) => {} });
   function select(next: number) {
     if (next < 0 || next >= cards.length || next === index) return;
     if (index === 0 && next > 0) setLatestWhenBrowsing(latest ?? null);
     if (next === 0) setLatestWhenBrowsing(null);
+    // Keep keyboard focus on the reader when the old card's controls unmount.
+    if (document.activeElement?.closest('.b07-answer')) restoreReadingFocus.current = true;
     setSelected(next === 0 ? null : cards[next]!.id);
   }
   useLayoutEffect(() => {
@@ -332,26 +336,32 @@ export function SingleAnswerReader({ live, request, disabled, audioBlocked, onRe
     }
   }, [live, selected]);
   useLayoutEffect(() => {
-    if (viewport.current) viewport.current.scrollTop = 0;
+    if (viewport.current) {
+      viewport.current.scrollTop = 0;
+      if (restoreReadingFocus.current) viewport.current.focus({ preventScroll: true });
+    }
+    restoreReadingFocus.current = false;
   }, [card?.id]);
   useEffect(() => {
     const element = viewport.current;
     if (!element) return;
-    let lastWheel = -Infinity;
     let touch: { y: number; x: number; atTop: boolean; atBottom: boolean } | undefined;
     const atTop = () => element.scrollTop <= 2;
     const atBottom = () => element.scrollHeight - element.clientHeight - element.scrollTop <= 2;
     const move = (direction: number) => {
       const { index: position, count, move: navigate } = nav.current;
       if ((direction < 0 && position === 0) || (direction > 0 && position >= count - 1)) return false;
+      restoreReadingFocus.current = document.activeElement === element;
       navigate(direction);
       return true;
     };
     const wheel = (event: WheelEvent) => {
       if (event.ctrlKey || event.shiftKey || Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return;
+      // Nested code and table scrollers retain their own wheel handling.
+      if (event.target instanceof Element && event.target.closest('pre, .b05-table')) return;
       const now = performance.now();
-      const fresh = now - lastWheel > 220;
-      lastWheel = now;
+      const fresh = now - lastWheel.current > 220;
+      lastWheel.current = now;
       // A fresh gesture at the reading boundary changes exactly one answer.
       if (fresh && ((event.deltaY > 0 && atBottom()) || (event.deltaY < 0 && atTop()))) {
         if (move(Math.sign(event.deltaY))) event.preventDefault();
@@ -412,7 +422,9 @@ export function SingleAnswerReader({ live, request, disabled, audioBlocked, onRe
           onRetry={onRetry}
           reader={{ viewport, navigation: cards.length > 1 ? (
             <div className="b07-navigation" role="group" aria-label="Answer navigation">
-              <span aria-live="polite" aria-label={`Answer ${index + 1} of ${cards.length}`}>{index + 1}/{cards.length}</span>
+              <span aria-live="polite" aria-label={`Answer ${index + 1} of ${cards.length}`}>
+                {index + 1}/{cards.length}
+              </span>
               <div className="b07-nav-buttons">
                 <button type="button" aria-label="Newer answer" title="Newer answer" disabled={index === 0} onClick={() => select(index - 1)}><ConnectedIcon name="up" /></button>
                 <button type="button" aria-label="Older answer" title="Older answer" disabled={index === cards.length - 1} onClick={() => select(index + 1)}><ConnectedIcon name="chevron" /></button>
@@ -425,7 +437,7 @@ export function SingleAnswerReader({ live, request, disabled, audioBlocked, onRe
           <ConnectedEmptyFeed paused={Boolean(disabled)} />
         </div>
       )}
-      {live?.historyTrimmed && <small className="b07-history-note">Older answers may be available in session history.</small>}
+      {live?.historyTrimmed && <small className="b07-history-note">Older answers were trimmed from the live session.</small>}
     </section>
   );
 }
