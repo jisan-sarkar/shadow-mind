@@ -16,6 +16,8 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
     endConfirm: HTMLElement;
     attachmentPreview: HTMLElement;
     setDraft: (text: string) => void;
+    restoreDraft: (text: string) => void;
+    clearSensitive: () => void;
     questionPreview: HTMLElement;
     section: HTMLElement;
     status: HTMLElement;
@@ -73,14 +75,15 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
     scope.shadowMindLastRect = { x, y, width, height };
     scope.shadowMindMaskUntil = performance.now() + 400;
   }
-  if (!data) {
+  if (!data || (panel && panel.current.session !== data.session)) {
     if (panel) {
       maskPrevious(panel.host);
       panel.dispose();
       panel.host.remove();
       delete scope.shadowMindPanel;
+      panel = undefined;
     }
-    return true;
+    if (!data) return true;
   }
   if (!panel) {
     if (!document.documentElement) return false;
@@ -358,16 +361,19 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
       action: unknown,
       complete?: (analysisId?: string) => void,
     ) {
-      if (control.getAttribute('aria-busy') === 'true') return;
+      if (!created.current.visible || !created.current.session || control.disabled || control.getAttribute('aria-busy') === 'true') return;
+      const session = created.current.session;
       control.setAttribute('aria-busy', 'true');
       feedback.textContent = '';
       void chrome.runtime
         .sendMessage({
           target: 'meeting-overlay',
+          session,
           action,
           authorizedUse: created.authorized.checked,
         })
         .then((ok) => {
+          if (!created.current.visible || created.current.session !== session || !host.isConnected) return;
           const analysisId =
             ok && typeof ok === 'object' && typeof ok.analysisId === 'string'
               ? ok.analysisId
@@ -385,7 +391,7 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
             feedback.textContent = 'Authorize capture in the extension.';
         })
         .catch(() => {
-          feedback.textContent = 'Could not reach the extension.';
+          if (created.current.visible && created.current.session === session && host.isConnected) feedback.textContent = 'Could not reach the extension.';
         })
         .finally(() => {
           control.removeAttribute('aria-busy');
@@ -637,17 +643,33 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
     });
     authorized.addEventListener('change', updateSend);
     function publishDraft() {
+      if (!created.current.visible || !created.current.session) return;
       textarea.style.height = 'auto';
       textarea.style.height = Math.min(98, Math.max(26, textarea.scrollHeight)) + 'px';
       updateSend();
       void chrome.runtime
         .sendMessage({
           target: 'meeting-overlay',
+          session: created.current.session,
           action: { type: 'ask-draft', draft: textarea.value },
         })
         .catch(() => {});
     }
     function setDraft(text: string) { textarea.value = text; publishDraft(); }
+    function restoreDraft(text: string) { textarea.value = text; updateSend(); }
+    function clearSensitive() {
+      submitted = undefined;
+      textarea.value = '';
+      authorized.checked = false;
+      summary.textContent = 'Ask AI';
+      questionPreview.textContent = '';
+      questionPreview.hidden = true;
+      status.textContent = '';
+      captureStatus.textContent = '';
+      feedCount.textContent = '';
+      moreInput.open = false;
+      updateSend();
+    }
     textarea.addEventListener('input', publishDraft);
     composer.addEventListener('toggle', () => {
       if (!composer.open) { moreInput.open = false; attachmentPreview.hidden = true; }
@@ -834,7 +856,7 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
       created.dispose();
       delete scope.shadowMindPanel;
       void chrome.runtime
-        .sendMessage({ target: 'meeting-overlay', action: 'close' })
+        .sendMessage({ target: 'meeting-overlay', session: created.current.session, action: 'close' })
         .catch(() => {});
     });
     const openPopup = button('Open popup', (control) => request(control, 'open-popup'));
@@ -867,6 +889,8 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
       endConfirm,
       attachmentPreview,
       setDraft,
+      restoreDraft,
+      clearSensitive,
       questionPreview,
       section,
       status,
@@ -942,6 +966,7 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
   panel.section.dataset.answerSize = data.appearance?.answerSize ?? 'medium';
   if (!data.visible) maskPrevious(panel.host);
   panel.host.style.setProperty('display', data.visible ? 'block' : 'none', 'important');
+  const wasVisible = panel.current.visible;
   panel.current = data;
   if (!data.visible) {
     panel.playback?.stop();
@@ -955,9 +980,10 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
     panel.attachments.replaceChildren();
     delete panel.attachments.dataset.items;
     panel.endConfirm.hidden = true;
-    panel.authorized.checked = false;
+    panel.clearSensitive();
     return true;
   }
+  if (!wasVisible) panel.restoreDraft(data.askDraft ?? '');
   panel.fit();
   panel.settleAsk();
   const audioBlocked = data.audio || data.controls?.audio === 'authorization';
