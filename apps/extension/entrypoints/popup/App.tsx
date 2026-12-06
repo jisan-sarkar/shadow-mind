@@ -864,6 +864,10 @@ export default function App() {
     void chrome.tabs
       .create({ url: chrome.runtime.getURL('options.html') + '#about' })
       .catch(() => setError('Could not open troubleshooting.'));
+  const openAbout = () =>
+    void chrome.tabs
+      .create({ url: chrome.runtime.getURL('options.html') + '#about-help' })
+      .catch(() => setError('Could not open About & Help.'));
   const openSessionHistory = () =>
     void openHistory().catch(() => setError('Could not open session history.'));
   const validProfile = (id: string | null | undefined) =>
@@ -1085,11 +1089,7 @@ export default function App() {
             .create({ url: chrome.runtime.getURL('options.html') + '#about' })
             .catch(() => setError('Could not open troubleshooting.'))
         }
-        onAbout={() =>
-          void chrome.tabs
-            .create({ url: chrome.runtime.getURL('options.html') + '#about' })
-            .catch(() => setError('Could not open About & Help.'))
-        }
+        onAbout={openAbout}
         onHistory={() =>
           void openHistory().catch(() => setError('Could not open session history.'))
         }
@@ -1122,7 +1122,7 @@ export default function App() {
           onHistory={openSessionHistory}
           onQuickCommands={() => setShortcutsOpen((open) => !open)}
           onSupport={openSupport}
-          onAbout={openSupport}
+          onAbout={openAbout}
         />
       ) : (
         <header>
