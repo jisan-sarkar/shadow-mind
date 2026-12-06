@@ -383,7 +383,7 @@ export default function App() {
                 <p role={appearanceLoadFailed || appearanceError ? 'alert' : 'status'}>
                   {!appearanceReady ? appearanceLoadFailed ? 'Could not load appearance. Reload Settings to try again.' : 'Loading appearance…' : appearanceNotice || 'Changes save automatically.'}
                 </p>
-                <button type="button" className="quiet" disabled={!appearanceReady || appearanceSaving}
+                <button type="button" disabled={!appearanceReady || appearanceSaving}
                   onClick={() => void saveAppearance({ answerSize: defaultAppearance.answerSize, overlaySize: defaultAppearance.overlaySize })}>
                   Reset appearance
                 </button>
