@@ -110,6 +110,7 @@ export class SessionManager {
     private readonly readCaption?: (meeting: MeetingDocument) => Promise<CaptionLine[]>,
     private readonly confirmMeeting?: (meeting: MeetingDocument) => Promise<boolean>,
     private readonly platform?: {
+      confirmOverlay?: (meeting: MeetingDocument) => Promise<boolean>;
       render: (meeting: MeetingDocument, data: OverlayRender | null) => Promise<boolean>;
       openCompanion: (code?: string, invitation?: boolean) => Promise<boolean>;
       mask: (meeting: MeetingDocument) => Promise<FrameMask | undefined>;
@@ -897,11 +898,13 @@ export class SessionManager {
     if (this.#liveMeeting && this.#liveMeeting.documentId !== meeting.documentId)
       throw new Error('End capture on the other tab first');
     this.#overlayStarting = true;
+    const confirmOverlay = this.platform.confirmOverlay ?? this.confirmMeeting;
     const token = this.#token;
     const current = () => token === this.#token && this.#state.phase === 'ready';
     try {
-      if (!(await this.confirmMeeting?.(meeting)) || !current()) throw new Error('Meeting changed');
+      if (!(await confirmOverlay?.(meeting)) || !current()) throw new Error('Meeting changed');
       if (this.#overlay?.documentId !== meeting.documentId) {
+        if (this.#overlay) await this.#overlayGone();
         const mounted = await this.platform.render(meeting, {
           visible: false,
           session: this.#state.session,
@@ -912,7 +915,7 @@ export class SessionManager {
           notice: '',
           askDraft: this.#overlayDraft,
         });
-        if (!mounted || !(await this.confirmMeeting?.(meeting)) || !current()) {
+        if (!mounted || !(await confirmOverlay?.(meeting)) || !current()) {
           await this.platform.render(meeting, null);
           throw new Error('Overlay unavailable');
         }
@@ -920,7 +923,9 @@ export class SessionManager {
         const reply = await this.#client.request({ type: 'live.overlay', ready: true });
         if (!current() || this.#overlay !== meeting || reply.type !== 'live.snapshot')
           throw new Error('Overlay closed');
-        this.#liveMeeting = meeting;
+        // Keep media verification independent of the overlay document.
+        if (await this.confirmMeeting?.(meeting)) this.#liveMeeting = meeting;
+        if (!current() || this.#overlay !== meeting) throw new Error('Overlay closed');
         this.#storeFeed(reply.live);
         this.#patch({ overlayReady: true, viewerMode: 'live' });
       }
@@ -1917,6 +1922,7 @@ export class SessionManager {
         return this.status;
       }
       const stopping: Promise<unknown>[] = [];
+      if (this.#overlay?.tabId === command.tabId) stopping.push(this.#overlayGone());
       if (this.#imageMeeting?.tabId === command.tabId && this.#visionActivation) {
         this.#imageMeeting = null;
         stopping.push(this.execute({ type: 'vision', enabled: false }));

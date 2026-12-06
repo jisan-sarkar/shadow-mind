@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { AUDIO_LEVEL_BARS, audioChunk, audioLevels, pcm16 } from '../capture/audio-processor';
-import { allowedTab, openTabStream } from '../capture/tab-capture';
+import { allowedOverlayTab, allowedTab, openTabStream } from '../capture/tab-capture';
 import { CaptureManager } from '../capture/capture-manager';
 import { LiveVideo } from '../capture/live-video';
 import { captureFrame } from '../capture/frame-capture';
@@ -22,6 +22,25 @@ it('displays only measured audio activity and keeps silent intervals flat', () =
 });
 
 describe('authorized media utilities', () => {
+  it('allows ordinary overlay pages without extending capture permissions', () => {
+    for (const url of [
+      'https://example.org/learn',
+      'http://localhost:5173/',
+      'https://meet.google.com/landing',
+    ]) {
+      expect(allowedOverlayTab(url)).toBe(true);
+      expect(allowedTab(url)).toBe(false);
+    }
+    for (const url of [
+      'chrome://extensions',
+      'chrome-extension://abc/popup.html',
+      'https://chromewebstore.google.com/detail/example',
+      'https://chrome.google.com/webstore/detail/example',
+      'file:///tmp/example.html',
+      'https://user:secret@example.org/',
+    ]) expect(allowedOverlayTab(url)).toBe(false);
+    expect(allowedOverlayTab(undefined)).toBe(false);
+  });
   it('restricts capture to the exact Google Meet origin', () => {
     expect(allowedTab('https://meet.google.com/abc-defg-hij')).toBe(true);
     expect(allowedTab('https://meet.google.com/')).toBe(false);

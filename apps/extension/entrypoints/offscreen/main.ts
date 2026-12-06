@@ -65,6 +65,10 @@ const manager = new SessionManager(
     return reply?.ok === true;
   },
   {
+    confirmOverlay: async (meeting) => {
+      const reply = await chrome.runtime.sendMessage({ target: 'confirm-overlay', ...meeting });
+      return reply?.ok === true;
+    },
     render: async (meeting, data) => {
       const nextAnswers = new Map<string, { text: string; nodes: AnswerNode[] }>();
       if (data?.visible && data.live?.cards.length) {

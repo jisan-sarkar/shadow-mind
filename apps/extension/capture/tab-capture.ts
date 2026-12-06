@@ -53,6 +53,25 @@ export function approvedSelectionPatterns(): string[] {
     });
 }
 
+// Overlay presentation is user-initiated and does not grant capture permission.
+export function allowedOverlayTab(url: string | undefined): boolean {
+  if (!url) return false;
+  try {
+    const parsed = new URL(url);
+    if (
+      parsed.username ||
+      parsed.password ||
+      !['http:', 'https:'].includes(parsed.protocol)
+    ) return false;
+    return (
+      parsed.hostname !== 'chromewebstore.google.com' &&
+      !(parsed.hostname === 'chrome.google.com' && /^\/webstore(?:\/|$)/.test(parsed.pathname))
+    );
+  } catch {
+    return false;
+  }
+}
+
 export function allowedTab(url: string | undefined): boolean {
   if (meetingPlatform(url)) return true;
   if (!url) return false;

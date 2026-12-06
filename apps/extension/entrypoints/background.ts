@@ -12,7 +12,7 @@ import {
   readAppearance,
 } from '@shadow-mind/shared';
 import type { VisualFrame } from '@shadow-mind/shared';
-import { allowedTab, approvedSelectionPatterns, meetingPlatform } from '../capture/tab-capture';
+import { allowedOverlayTab, allowedTab, approvedSelectionPatterns, meetingPlatform } from '../capture/tab-capture';
 import { meetingOverlayMask, renderMeetingOverlay } from '../capture/meeting-overlay';
 import { LIVE_VIEWER_URL } from '../lib/api';
 import { sessionInvitationUrl } from '../lib/session-invitation';
@@ -154,17 +154,19 @@ export default defineBackground(() => {
     pendingImage = null;
   }
   class UnsupportedTab extends Error {}
-  async function activeTab() {
+  async function activeTab(overlayOnly = false) {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     if (
       tab?.id === undefined ||
       !tab.url ||
-      !allowedTab(tab.url) ||
+      !(overlayOnly ? allowedOverlayTab(tab.url) : allowedTab(tab.url)) ||
       tab.incognito ||
       tab.status === 'loading'
     )
       throw new UnsupportedTab(
-        'Overlay or capture unavailable on this page. Open an approved meeting or practice webpage.',
+        overlayOnly
+          ? 'Browser-restricted page. Open a regular webpage or use Web Companion.'
+          : 'Capture unavailable on this page. Use an approved meeting or practice webpage.',
       );
     return { id: tab.id, url: tab.url, windowId: tab.windowId };
   }
@@ -245,20 +247,28 @@ export default defineBackground(() => {
       pendingCapture = null;
       if (!command.speechOnly && !command.sourceChange) pendingDemand = null;
     }
-    if (command.type === 'inspect-meeting') {
-      const { id, url } = await activeTab();
+    if (command.type === 'inspect-meeting' || command.type === 'inspect-overlay') {
+      const overlayOnly = command.type === 'inspect-overlay';
+      const { id, url } = await activeTab(overlayOnly);
+      let meeting: MeetingDocument;
+      try {
+        meeting = await identifyDocument(id, url);
+      } catch (error) {
+        if (!overlayOnly) throw error;
+        return failure('Browser-restricted page or tab access unavailable. Open a regular webpage or use Web Companion.');
+      }
       const current = await workerCommand({ type: 'status' });
       return current.ok
         ? {
             ...current,
-            meeting: await identifyDocument(id, url),
+            meeting,
             captionsAvailable: !!meetingPlatform(url),
           }
         : current;
     }
     if (command.type === 'begin') return capture(command);
     if (command.type === 'enable-overlay') {
-      if (!enabled || !(await activeDocument(command.meeting))) return fail();
+      if (!(await activeDocument(command.meeting, true))) return fail();
       return workerCommand({ type: 'overlay-ready', meeting: command.meeting, select: true });
     }
     if (command.type === 'authorize-live') {
@@ -355,8 +365,8 @@ export default defineBackground(() => {
     }
     return workerCommand(command);
   }
-  async function activeDocument(meeting: MeetingDocument): Promise<boolean> {
-    const tab = await activeTab();
+  async function activeDocument(meeting: MeetingDocument, overlayOnly = false): Promise<boolean> {
+    const tab = await activeTab(overlayOnly);
     return (
       tab.id === meeting.tabId &&
       tab.url === meeting.url &&
@@ -437,7 +447,7 @@ export default defineBackground(() => {
   }
 
   async function renderOverlay(meeting: MeetingDocument, data: OverlayRender | null) {
-    if (!allowedTab(meeting.url)) return false;
+    if (!allowedOverlayTab(meeting.url)) return false;
     if (data) {
       const tab = await chrome.tabs.get(meeting.tabId);
       if (tab.incognito || tab.status === 'loading' || tab.url !== meeting.url) return false;
@@ -463,6 +473,7 @@ export default defineBackground(() => {
                   notice: '',
                 }),
             live: data.visible ? data.live : null,
+            captureAvailable: enabled && allowedTab(meeting.url),
             ...(presentation[0] && { shortcut: presentation[0] }),
             appearance: readAppearance((presentation[1] as Record<string, unknown>)[themeKey]),
             overlayReset: overlayResetToken((presentation[1] as Record<string, unknown>)[themeKey]),
@@ -782,7 +793,7 @@ export default defineBackground(() => {
         return;
       }
       if (command === 'toggle-overlay') {
-        const active = await activeTab();
+        const active = await activeTab(true);
         if (tab?.id !== undefined && tab.id !== active.id)
           return await feedback('The approved tab changed.', true);
         const result = await workerCommand({
@@ -950,7 +961,8 @@ export default defineBackground(() => {
         sender.tab.id === undefined ||
         !sender.documentId ||
         !sender.url ||
-        !allowedTab(sender.url) ||
+        sender.tab.incognito ||
+        !allowedOverlayTab(sender.url) ||
         (action !== 'capture' &&
           action !== 'close' &&
           action !== 'open-popup' &&
@@ -965,6 +977,21 @@ export default defineBackground(() => {
           !control.success)
       )
         return false;
+      // General-page overlays may send manual questions, but never acquire
+      // capture or page content through the overlay-only permission.
+      if (
+        (!enabled || !allowedTab(sender.url)) &&
+        (action === 'capture' ||
+          action === 'analyze-visible' ||
+          action === 'ask-attachment' ||
+          action === 'ask-selection' ||
+          (control.success &&
+            (control.data.type === 'audio' || control.data.type === 'vision') &&
+            control.data.enabled))
+      ) {
+        respond('Capture is unavailable on this webpage. Ask AI manually or open an approved capture page.');
+        return false;
+      }
       if (ask.success) {
         if (ask.data.type === 'voice') {
           respond('Record voice questions in the extension popup.');
@@ -1107,19 +1134,21 @@ export default defineBackground(() => {
       }
     }
     if (
-      (message?.target === 'read-visible-caption' || message?.target === 'confirm-meeting') &&
+      (message?.target === 'read-visible-caption' ||
+        message?.target === 'confirm-meeting' ||
+        message?.target === 'confirm-overlay') &&
       sender.url === chrome.runtime.getURL('offscreen.html') &&
       Number.isInteger(message.tabId) &&
       typeof message.url === 'string' &&
       typeof message.documentId === 'string' &&
-      allowedTab(message.url)
+      (message.target === 'confirm-overlay' ? allowedOverlayTab(message.url) : allowedTab(message.url))
     ) {
       void chrome.tabs
         .get(message.tabId)
         .then(async (tab) => {
           if (tab.incognito || tab.status === 'loading' || tab.url !== message.url)
             throw new Error('Meeting changed');
-          if (message.target === 'confirm-meeting') {
+          if (message.target === 'confirm-meeting' || message.target === 'confirm-overlay') {
             const document = await identifyDocument(message.tabId, message.url);
             respond({ ok: document.documentId === message.documentId });
             return;

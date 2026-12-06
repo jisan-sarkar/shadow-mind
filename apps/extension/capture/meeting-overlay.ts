@@ -752,7 +752,8 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
           ),
         ) ||
         !(textarea.value.trim() || material.askAttachments?.length || material.askSelection);
-      selected.disabled = Boolean(material.controls?.paused || busy) || !authorized.checked;
+      selected.disabled =
+        material.captureAvailable === false || Boolean(material.controls?.paused || busy) || !authorized.checked;
       attach.disabled = selected.disabled || (material.askAttachments?.length ?? 0) >= 3;
       for (const control of attachments.querySelectorAll<HTMLButtonElement>('[data-remove]'))
         control.disabled = Boolean(material.controls?.paused || busy);
@@ -1516,12 +1517,17 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
     button.dataset.pending = String(pending);
     button.setAttribute('aria-pressed', String(active));
   }
-  panel.screenshot.disabled = paused || !data.vision || data.capturing;
+  const captureAvailable = data.captureAvailable !== false;
+  panel.audio.disabled ||= !captureAvailable;
+  panel.video.disabled ||= !captureAvailable;
+  panel.screenshot.disabled = !captureAvailable || paused || !data.vision || data.capturing;
   panel.screenshot.textContent = 'Analyze video frame';
   panel.analyze.textContent = data.analysisAllowed
     ? 'Analyze screenshot'
     : 'Authorize screenshot analysis';
-  panel.analyze.disabled = paused || Boolean(data.analyzing);
+  panel.analyze.disabled = !captureAvailable || paused || Boolean(data.analyzing);
+  panel.attach.disabled ||= !captureAvailable;
+  panel.selected.disabled ||= !captureAvailable;
   panel.analyze.title = data.analysisAllowed
     ? (data.shortcut ?? '')
     : 'Review on-demand analysis permission in the popup.';

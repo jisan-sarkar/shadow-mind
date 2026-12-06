@@ -33,6 +33,7 @@ export type OverlayRender = {
   askSelection?: boolean;
   askAttachments?: Attachment[];
   analysisAllowed?: boolean;
+  captureAvailable?: boolean;
 };
 export type MeetingDocument = { tabId: number; url: string; documentId: string };
 type StartSource = Extract<CaptureSource, 'captions' | 'tab_audio' | 'selection' | 'frame'>;
@@ -53,7 +54,7 @@ export type PopupCommand =
   | AskCommand
   | { type: 'analyze-visible'; attachment?: true }
   | { type: 'analyze-selection'; attachment?: true }
-  | Simple<'status' | 'end' | 'renew' | 'inspect-meeting' | 'feed' | 'hide-overlay'>
+  | Simple<'status' | 'end' | 'renew' | 'inspect-meeting' | 'inspect-overlay' | 'feed' | 'hide-overlay'>
   | { type: 'connect'; profileId?: string | null }
   | { type: 'knowledge-profile'; profileId: string | null }
   | { type: 'pause'; sourceChange?: true; speechOnly?: true }

@@ -440,7 +440,7 @@ export default function App() {
     if (status.overlayReady) {
       return Boolean(await run({ type: 'control', action: { type: 'view', view: 'overlay' } }));
     }
-    const reply = await run({ type: 'inspect-meeting' });
+    const reply = await run({ type: 'inspect-overlay' });
     return Boolean(
       reply?.meeting && (await run({ type: 'enable-overlay', meeting: reply.meeting })),
     );
@@ -1102,6 +1102,16 @@ export default function App() {
         {readyLauncher && error && (
           <div className="v617-error" role="alert" style={{ padding: '8px 12px' }}>
             {error}
+            {error.startsWith('Browser-restricted') && (
+              <button
+                type="button"
+                className="quiet"
+                disabled={busy}
+                onClick={() => void run({ type: 'open-companion' })}
+              >
+                Open Web Companion
+              </button>
+            )}
           </div>
         )}
       </main>
