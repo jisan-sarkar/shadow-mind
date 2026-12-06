@@ -39,6 +39,7 @@ import {
   liveQuestionKindSchema,
   liveQuestionSchema,
   maxLiveCards,
+  maxLiveAnswerChars,
   maxLiveQuestionChars,
 } from '@shadow-mind/shared';
 import type {
@@ -771,10 +772,6 @@ export class LiveAnswers {
     if (state.analysisController || this.#running + this.#extracting >= 4)
       throw new AppError('BACKPRESSURE');
     this.#take(id, state);
-    const controller = new AbortController();
-    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(40_000)]);
-    state.analysisController = controller;
-    this.#running++;
     const contextStarted = performance.now();
     const question =
       text.trim() ||
@@ -845,7 +842,11 @@ export class LiveAnswers {
       ...(knowledge.unavailable && { knowledgeUnavailable: true }),
       ...(contextChanged && { knowledgeContextChanged: true }),
     };
+    const controller = new AbortController();
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(40_000)]);
+    state.analysisController = controller;
     state.analysisId = card.id;
+    this.#running++;
     const context = memory.answers.map(({ question, answer, source }) => ({
       question,
       answer,
@@ -862,6 +863,7 @@ export class LiveAnswers {
       try {
         let lastPublished = 0;
         let truncated = false;
+        let received = '';
         const requestKind = ask?.parentId
           ? ask.operation
             ? 'refine'
@@ -919,9 +921,10 @@ export class LiveAnswers {
         )) {
           if (!current()) return;
           signal.throwIfAborted();
-          const combined = card.text + chunk;
-          card.text = combined.slice(0, 2200).replace(/[\uD800-\uDBFF]$/u, '');
-          if (combined.length > 2200) {
+          received += chunk;
+          // Retain a trailing high surrogate privately until the next chunk.
+          card.text = received.slice(0, maxLiveAnswerChars).replace(/[\uD800-\uDBFF]$/u, '');
+          if (received.length > maxLiveAnswerChars) {
             truncated = true;
             break;
           }
@@ -1274,7 +1277,9 @@ export class LiveAnswers {
     const cards = state.snapshot.cards;
     // JSON escapes can expand arbitrary provider text beyond its UTF-8 size.
     while (cards.length > maxLiveCards || Buffer.byteLength(JSON.stringify(cards)) > 768 * 1024) {
-      state.records.delete(cards.pop()!.id);
+      const removed = cards.pop()!;
+      state.records.delete(removed.id);
+      this.#forgetReplay(removed.id);
       state.snapshot.historyTrimmed = true;
     }
   }
@@ -1765,12 +1770,13 @@ export class LiveAnswers {
       if (!answerProvider) throw new AppError('PROVIDER_UNAVAILABLE');
       let lastPublished = performance.now();
       let truncated = false;
+      let received = '';
       for await (const chunk of (
         this.meter?.language(id, 'automatic', answerProvider) ?? answerProvider
       ).stream(answer, signal)) {
         if (!current()) return;
-        const text = card.text + chunk;
-        card.text = text.slice(0, 2200).replace(/[\uD800-\uDBFF]$/u, '');
+        received += chunk;
+        card.text = received.slice(0, maxLiveAnswerChars).replace(/[\uD800-\uDBFF]$/u, '');
         if (firstTextMs === null && card.text.trim()) {
           firstTextMs = Date.now() - (fragment.capturedAt ?? fragment.timestamp);
           this.#publish(id, state);
@@ -1779,14 +1785,15 @@ export class LiveAnswers {
           this.#publish(id, state);
           lastPublished = performance.now();
         }
-        if (text.length > 2200) {
+        if (received.length > maxLiveAnswerChars) {
           truncated = true;
           break;
         }
       }
       if (!current()) return;
-      if (truncated) state.snapshot.notice = 'truncated';
       card.status = card.text.trim() && !truncated ? 'completed' : 'failed';
+      if (truncated) state.snapshot.notice = 'truncated';
+      else if (card.status === 'failed') state.snapshot.notice = 'provider';
       if (card.status === 'completed') applyCitations(card, knowledge.evidence, knowledge.managed);
       failed = card.status === 'failed';
       this.#finish(state, card.id, card.status);

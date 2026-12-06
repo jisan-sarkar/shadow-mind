@@ -9,6 +9,7 @@ import { idSchema, sequenceSchema, timestampSchema } from './schemas.js';
 import { knowledgeSourceSchema, profileReferenceSchema } from './knowledge.js';
 
 export const maxLiveQuestionChars = 600;
+export const maxLiveAnswerChars = 2200;
 export const maxLiveCards = 100;
 export const liveQuestionKindSchema = z.enum([
   'general',
@@ -74,7 +75,7 @@ export type LiveCapabilities = z.infer<typeof liveCapabilitiesSchema>;
 export const liveCardSchema = z.strictObject({
   id: idSchema,
   question: z.string().min(1).max(maxLiveQuestionChars),
-  text: z.string().max(2200),
+  text: z.string().max(maxLiveAnswerChars),
   status: z.enum(['streaming', 'completed', 'cancelled', 'failed']),
   createdAt: timestampSchema,
   source: z
