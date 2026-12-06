@@ -15,6 +15,7 @@ import type { VisualFrame } from '@shadow-mind/shared';
 import { allowedTab, approvedSelectionPatterns, meetingPlatform } from '../capture/tab-capture';
 import { meetingOverlayMask, renderMeetingOverlay } from '../capture/meeting-overlay';
 import { LIVE_VIEWER_URL } from '../lib/api';
+import { sessionInvitationUrl } from '../lib/session-invitation';
 import { knowledgeCredential, readKnowledgeCatalog } from '../lib/knowledge';
 import { readScreenshotQuality } from '../lib/capture-preferences';
 import { normalizeVisibleFrame, screenshotThumbnail } from '../capture/visible-frame';
@@ -489,7 +490,12 @@ export default defineBackground(() => {
       : { ok: false };
   }
 
-  async function openLiveCompanion(code?: string): Promise<boolean> {
+  async function openLiveCompanion(code?: string, invitation = false): Promise<boolean> {
+    if (invitation && code) {
+      const created = await chrome.tabs.create({ url: sessionInvitationUrl(LIVE_VIEWER_URL, code) });
+      companionTabId = created.id;
+      return true;
+    }
     const companion = new URL(LIVE_VIEWER_URL);
     const tabs = await chrome.tabs.query({ url: companion.origin + companion.pathname + '*' });
     const tab =
@@ -1092,7 +1098,9 @@ export default defineBackground(() => {
         return true;
       }
       if (message?.target === 'open-live-companion') {
-        void openLiveCompanion(message.code).then(respond, () => respond(false));
+        void openLiveCompanion(message.code, message.invitation === true).then(respond, () =>
+          respond(false),
+        );
         return true;
       }
     }

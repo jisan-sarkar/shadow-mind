@@ -117,7 +117,7 @@ export default function LivePage() {
       setBehaviorNotice('Could not save the answer preferences.');
     }
   }
-  const overlay = controls?.view === 'overlay';
+  const overlay = !session.invited && controls?.view === 'overlay';
   const controlsDisabled = phase !== 'connected' || session.ending || session.updating;
   const showingFeed = phase === 'connected' || phase === 'reconnecting';
   const providerNotice = live?.providerIssue
@@ -214,11 +214,17 @@ export default function LivePage() {
             type="button"
             disabled={session.ending}
             onClick={() => {
-              if (window.confirm('End the session and clear temporary content?'))
+              if (
+                window.confirm(
+                  session.invited
+                    ? 'Leave this session on this device?'
+                    : 'End the session and clear temporary content?',
+                )
+              )
                 void session.disconnect();
             }}
           >
-            {session.ending ? 'Ending session…' : 'End Session'}
+            {session.invited ? 'Leave session' : session.ending ? 'Ending session…' : 'End Session'}
           </button>
         </div>
       </header>
@@ -236,8 +242,8 @@ export default function LivePage() {
         <label>
           Answer view
           <select
-            value={controls?.view ?? 'companion'}
-            disabled={controlsDisabled}
+            value={session.invited ? 'companion' : (controls?.view ?? 'companion')}
+            disabled={controlsDisabled || session.invited}
             onChange={(event) => {
               void session
                 .setControl({ type: 'view', view: event.target.value as LiveView })
@@ -283,7 +289,7 @@ export default function LivePage() {
             Context profile · {controls.knowledgeProfile.name}
           </p>
         )}
-        {controls?.requestedView && (
+        {!session.invited && controls?.requestedView && (
           <div className="switch-status">
             <p role="status">
               {controls.requestedView === 'overlay'

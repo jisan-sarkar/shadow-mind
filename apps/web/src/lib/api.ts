@@ -11,10 +11,10 @@ import type { ViewerSessionResponse } from '@shadow-mind/shared';
 export async function pairSession(
   code: string,
   signal: AbortSignal,
-  handoff = false,
+  handoff: boolean | 'invitation' = false,
 ): Promise<ViewerSessionResponse> {
   if (!(handoff ? tokenSchema : pairingCodeSchema).safeParse(code).success)
-    throw new Error('Enter a valid six-digit pairing code.');
+    throw new Error(handoff ? 'Invalid session link.' : 'Enter a valid six-digit pairing code.');
   if (
     location.protocol !== 'https:' &&
     !(
@@ -30,7 +30,9 @@ export async function pairSession(
   else signal.addEventListener('abort', abort, { once: true });
   const timeout = setTimeout(abort, 8000);
   try {
-    const response = await fetch(handoff ? API_PATHS.handoff : API_PATHS.pair, {
+    const path =
+      handoff === 'invitation' ? API_PATHS.join : handoff ? API_PATHS.handoff : API_PATHS.pair;
+    const response = await fetch(path, {
       method: 'POST',
       credentials: 'omit',
       cache: 'no-store',

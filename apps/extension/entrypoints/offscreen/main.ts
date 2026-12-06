@@ -95,8 +95,9 @@ const manager = new SessionManager(
         })) === true
       );
     },
-    openCompanion: async (code) =>
-      (await chrome.runtime.sendMessage({ target: 'open-live-companion', code })) === true,
+    openCompanion: async (code, invitation) =>
+      (await chrome.runtime.sendMessage({ target: 'open-live-companion', code, invitation })) ===
+      true,
     mask: async (meeting) => {
       const reply = await chrome.runtime.sendMessage({ target: 'overlay-mask', meeting });
       if (!reply?.ok) throw new Error('Meeting changed');

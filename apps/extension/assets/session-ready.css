@@ -707,3 +707,32 @@ button.v617-destructive.primary:active:not(:disabled) {
     height: 20px;
   }
 }
+
+/* Direct session launch: both destinations use the same active session. */
+.v617-direct-launch {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.v617-direct-launch .v617-continue {
+  grid-column: 1 / -1;
+}
+
+.v617-direct-launch button {
+  gap: 6px;
+}
+
+.v617-direct-launch button:not(.v617-continue) > svg:last-child {
+  display: none;
+}
+
+.v617-inline-link input {
+  min-width: 0;
+  flex: 1;
+  width: 0;
+  height: 38px;
+  font-size: 12px;
+}
+
+.v617-inline-link button {
+  flex: none;
+}

@@ -111,7 +111,7 @@ export class SessionManager {
     private readonly confirmMeeting?: (meeting: MeetingDocument) => Promise<boolean>,
     private readonly platform?: {
       render: (meeting: MeetingDocument, data: OverlayRender | null) => Promise<boolean>;
-      openCompanion: (code?: string) => Promise<boolean>;
+      openCompanion: (code?: string, invitation?: boolean) => Promise<boolean>;
       mask: (meeting: MeetingDocument) => Promise<FrameMask | undefined>;
     },
     private readonly feedChanged?: (
@@ -959,6 +959,11 @@ export class SessionManager {
     this.#companionOpening = true;
     const token = this.#token;
     try {
+      if (this.#state.phase === 'ready' && this.#state.invitationCode) {
+        if (!(await this.platform.openCompanion(this.#state.invitationCode, true)))
+          throw new Error('Could not open Web Companion');
+        return;
+      }
       await this.#client.request({
         type: 'live.controls',
         action: { type: 'view', view: 'companion' },

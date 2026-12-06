@@ -31,6 +31,7 @@ type State = {
   notice: string;
   ending: boolean;
   updating: boolean;
+  invited: boolean;
 };
 const initial: State = {
   phase: 'unpaired',
@@ -40,6 +41,7 @@ const initial: State = {
   notice: '',
   ending: false,
   updating: false,
+  invited: false,
 };
 export const SessionContext = createContext<
   | (State & {
@@ -240,7 +242,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       applyLive(event.live);
       attempts.current = 0;
       patch({ phase: 'connected', notice: '' });
-      if (!current.current.controls?.answerPreferences) {
+      if (!current.current.invited && !current.current.controls?.answerPreferences) {
         try {
           const preferences = answerPreferencesSchema.safeParse(
             JSON.parse(localStorage.getItem(answerPreferencesKey) ?? 'null'),
@@ -262,11 +264,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }
   }
 
-  async function pair(code: string, handoff = false) {
+  async function pair(code: string, handoff: boolean | 'invitation' = false) {
     if (current.current.phase !== 'unpaired') return;
     const controller = new AbortController();
     pairing.current = controller;
-    patch({ phase: 'connecting', notice: '' });
+    patch({ phase: 'connecting', notice: '', invited: handoff === 'invitation' });
     try {
       const issued = await pairSession(code, controller.signal, handoff);
       if (pairing.current !== controller) return;
@@ -282,7 +284,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         error instanceof Error && error.message === 'RATE_LIMITED'
           ? 'Too many attempts. Wait a minute and try again.'
           : error instanceof Error && error.message === 'PAIRING_UNAVAILABLE'
-            ? 'This code is unavailable. Check it or get a new code from the extension.'
+            ? handoff === 'invitation'
+              ? 'This session link is unavailable. Ask the host for an active session link.'
+              : 'This code is unavailable. Check it or get a new code from the extension.'
             : 'Unable to connect. Check your connection and try again.',
       );
     } finally {
@@ -297,9 +301,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       attempt = setTimeout(() => {
         const fragment = new URLSearchParams(location.hash.slice(1));
         const code = fragment.get('handoff');
+        const invitation = fragment.get('join');
         const appearance = fragment.get('appearance');
-        if (!code && !appearance) return;
+        if (!code && !invitation && !appearance) return;
         fragment.delete('handoff');
+        fragment.delete('join');
         fragment.delete('appearance');
         history.replaceState(
           history.state,
@@ -314,7 +320,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
             /* Pairing still works when browser storage is unavailable. */
           }
         }
-        if (code) void pair(code, true);
+        if (invitation) {
+          if (current.current.phase !== 'unpaired') finish();
+          void pair(invitation, 'invitation');
+        } else if (code) void pair(code, true);
       }, 0);
     };
     openHandoff();
@@ -375,6 +384,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   async function disconnect() {
     if (current.current.ending) return;
+    if (current.current.invited) {
+      finish('You left the session on this device.');
+      return;
+    }
     const socket = client.current;
     const issued = credential.current;
     if (!issued) {

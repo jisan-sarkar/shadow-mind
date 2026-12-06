@@ -38,7 +38,7 @@ import {
   providerIssueMessage,
 } from '@shadow-mind/shared';
 import type { KnowledgeCatalog, LiveSnapshot, ProviderIssue } from '@shadow-mind/shared';
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CaptureSource } from '@shadow-mind/shared';
 import { AUDIO_LEVEL_BARS } from '../../capture/audio-processor';
 import { readAiCapabilities } from '../../lib/ai-settings';
@@ -46,6 +46,8 @@ import { readKnowledgeCatalog } from '../../lib/knowledge';
 import { useExtensionTheme } from '../../lib/theme';
 import { openHistory } from '../../lib/history';
 import { checkServerHealth, LIVE_VIEWER_URL } from '../../lib/api';
+import { invitationQr, sessionInvitationUrl } from '../../lib/session-invitation';
+import type { SessionInvitation } from '../../components/SessionReady';
 import { popupCommand } from '../../lib/messaging';
 import { commands, isShortcut } from '../../lib/commands';
 import type { MeetingDocument, PopupCommand, SessionFeed } from '../../lib/messaging';
@@ -88,6 +90,33 @@ export default function App() {
   );
   const [readinessRetry, setReadinessRetry] = useState(0);
   const [status, setStatus] = useState(initialStatus());
+  const invitation = useMemo<SessionInvitation | undefined>(() => {
+    if (status.phase !== 'ready' || !status.invitationCode) return undefined;
+    try {
+      const url = sessionInvitationUrl(LIVE_VIEWER_URL, status.invitationCode);
+      const qr = invitationQr(url);
+      const local = ['localhost', '127.0.0.1', '[::1]'].includes(new URL(url).hostname);
+      return {
+        url,
+        qr: (
+          <svg
+            viewBox={`0 0 ${qr.size} ${qr.size}`}
+            role="img"
+            aria-label="Scan to join the session"
+            shapeRendering="crispEdges"
+          >
+            <rect width={qr.size} height={qr.size} fill="#fff" />
+            <path d={qr.path} fill="#000" />
+          </svg>
+        ),
+        note: local
+          ? 'Local development link: other devices need a reachable HTTPS deployment.'
+          : 'Share only with trusted participants. Viewers can use shared session controls.',
+      };
+    } catch {
+      return undefined;
+    }
+  }, [status.phase, status.invitationCode]);
   const [loading, setLoading] = useState(true);
   const [feed, setFeed] = useState<SessionFeed>();
   const live: LiveSnapshot | null =
@@ -981,8 +1010,6 @@ export default function App() {
     !manual &&
     !consent &&
     (screen === 'ready' || (screen === 'initial' && !status.viewerMode));
-  // A ready owner session exists before any viewer joins. Sharing remains
-  // unavailable until the server can issue a genuine reusable invitation.
   if (createPending || createFailed || readyLauncher || disconnected) {
     const captureStatus = masterPaused
       ? 'Capture suspended'
@@ -1041,6 +1068,8 @@ export default function App() {
           />
         ) : (
           <SessionReady
+            direct
+            invitation={invitation}
             busy={busy}
             captureStatus={captureStatus}
             onOverlay={() => {
@@ -1929,6 +1958,8 @@ export default function App() {
       )}
       {shareOpen && workspaceLayout && (
         <SessionShareDialog
+          inlineLink
+          invitation={invitation}
           onClose={() => {
             setShareOpen(false);
             shareButton.current?.focus();

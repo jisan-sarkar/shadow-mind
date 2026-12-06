@@ -216,9 +216,11 @@ export type SessionInvitation = {
 export function SessionShare({
   invitation,
   heading = 'Share session',
+  inlineLink = false,
 }: {
   invitation?: SessionInvitation | undefined;
   heading?: string;
+  inlineLink?: boolean;
 }) {
   const [qrOpen, setQrOpen] = useState(true);
   const [notice, setNotice] = useState('');
@@ -254,6 +256,29 @@ export function SessionShare({
           <SessionIcon name="qr" />
         </button>
       </div>
+      {inlineLink && (
+        <div className="v617-url v617-inline-link">
+          <input
+            ref={input}
+            aria-label="Session invitation URL"
+            readOnly
+            value={invitation?.url ?? ''}
+            title={invitation?.url}
+            placeholder="Invitation unavailable"
+            onClick={(event) => event.currentTarget.select()}
+          />
+          <button
+            type="button"
+            className="icon"
+            aria-label="Copy session link"
+            title="Copy session link"
+            disabled={!invitation}
+            onClick={() => void copy()}
+          >
+            <SessionIcon name="copy" />
+          </button>
+        </div>
+      )}
       <div className="v617-qr-row">
         <div id={id} className="v617-qr" hidden={!qrOpen}>
           {invitation ? (
@@ -272,30 +297,34 @@ export function SessionShare({
               ? 'Anyone with the link can join until the session ends.'
               : 'Session invitations are not available with the current connection.'}
           </small>
-          <button
-            type="button"
-            className="v617-copy-button"
-            disabled={!invitation}
-            onClick={() => void copy()}
-          >
-            <SessionIcon name="copy" /> Copy session link
-          </button>
+          {!inlineLink && (
+            <button
+              type="button"
+              className="v617-copy-button"
+              disabled={!invitation}
+              onClick={() => void copy()}
+            >
+              <SessionIcon name="copy" /> Copy session link
+            </button>
+          )}
         </div>
       </div>
-      <details className="v617-full-link" ref={details}>
-        <summary>Show full link</summary>
-        <div className="v617-url">
-          <input
-            ref={input}
-            aria-label="Session invitation URL"
-            readOnly
-            value={invitation?.url ?? ''}
-            title={invitation?.url}
-            placeholder="Invitation unavailable"
-            onClick={(event) => event.currentTarget.select()}
-          />
-        </div>
-      </details>
+      {!inlineLink && (
+        <details className="v617-full-link" ref={details}>
+          <summary>Show full link</summary>
+          <div className="v617-url">
+            <input
+              ref={input}
+              aria-label="Session invitation URL"
+              readOnly
+              value={invitation?.url ?? ''}
+              title={invitation?.url}
+              placeholder="Invitation unavailable"
+              onClick={(event) => event.currentTarget.select()}
+            />
+          </div>
+        </details>
+      )}
       <span className="v617-copy-status" role="status">
         {notice}
       </span>
@@ -314,8 +343,10 @@ export function SessionReady({
   onEnd,
   captureStatus,
   busy,
+  direct = false,
 }: {
   invitation?: SessionInvitation | undefined;
+  direct?: boolean;
   onOverlay: () => void;
   onWeb: () => void;
   onContinue: () => void;
@@ -327,22 +358,26 @@ export function SessionReady({
     <>
       <section className="v617-session-content v617-ready">
         <h2>Session ready</h2>
-        <div className="v617-launch-actions">
+        <div className={'v617-launch-actions' + (direct ? ' v617-direct-launch' : '')}>
           <button className="primary" type="button" disabled={busy} onClick={onOverlay}>
             <SessionIcon name="overlay" />
-            <span>Open overlay</span>
+            <span>{direct ? 'Tab Overlay' : 'Open overlay'}</span>
             <SessionIcon name="arrow" />
           </button>
           <button type="button" disabled={busy} onClick={onWeb}>
             <SessionIcon name="monitor" />
-            <span>Open Web Companion</span>
+            <span>{direct ? 'Web Companion' : 'Open Web Companion'}</span>
             <SessionIcon name="external" />
           </button>
           <button className="quiet v617-continue" type="button" onClick={onContinue}>
             Continue in popup <SessionIcon name="arrow" />
           </button>
         </div>
-        <SessionShare invitation={invitation} />
+        <SessionShare
+          invitation={invitation}
+          inlineLink={direct}
+          heading={direct ? 'Session link' : 'Share session'}
+        />
       </section>
       <SessionFooter captureStatus={captureStatus} onEnd={onEnd} />
     </>
@@ -352,9 +387,11 @@ export function SessionReady({
 export function SessionShareDialog({
   onClose,
   invitation,
+  inlineLink = false,
 }: {
   onClose: () => void;
   invitation?: SessionInvitation | undefined;
+  inlineLink?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
@@ -385,7 +422,7 @@ export function SessionShareDialog({
           <SessionIcon name="close" />
         </button>
       </div>
-      <SessionShare invitation={invitation} heading="Invite link" />
+      <SessionShare invitation={invitation} heading="Invite link" inlineLink={inlineLink} />
     </dialog>
   );
 }
