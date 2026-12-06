@@ -1462,13 +1462,26 @@ try {
           await meeting.screenshot({ path: resolve(shots, 'phase5-overlay-transcript.png') });
         const answersButton = await overlayButton(overlay, 'Answers');
         await meeting.mouse.click(answersButton.x, answersButton.y);
+        // The real injected overlay exposes both feed controls and the same capture state.
+        const feedNodes = await overlay.send('DOM.getDocument', { depth: -1, pierce: true });
+        assert(JSON.stringify(feedNodes.root).includes('Answers'));
+        assert(JSON.stringify(feedNodes.root).includes('Transcript'));
+        const endOverlay = await overlayButton(overlay, 'End session');
+        await meeting.mouse.click(endOverlay.x, endOverlay.y);
+        await expect.poll(async () => {
+          const { root } = await overlay.send('DOM.getDocument', { depth: -1, pierce: true });
+          return JSON.stringify(root).includes('Confirm end session');
+        }).toBe(true);
+        const cancelOverlayEnd = await overlayButton(overlay, 'Cancel');
+        await meeting.mouse.click(cancelOverlayEnd.x, cancelOverlayEnd.y);
+        await expect.poll(indicators).toEqual(capturing);
         console.log('Native transcript synchronized between popup, overlay and companion.');
         const initial = await overlayBounds(meeting);
         assert(initial);
         await expect
           .poll(async () => {
             const { root } = await overlay.send('DOM.getDocument', { depth: -1, pierce: true });
-            return JSON.stringify(root).includes('Active · Audio on · Video on');
+            return JSON.stringify(root).includes('Connected · Audio on · Video on');
           })
           .toBe(true);
         const move = await overlayButton(overlay, 'Move overlay');
