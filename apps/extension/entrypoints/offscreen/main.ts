@@ -217,6 +217,9 @@ chrome.runtime.onMessage.addListener((message, sender, respond: (reply: Reply) =
                     'Vision could not start. Check the session connection and try again.',
                     'Vision is busy. Wait briefly and share the image again.',
                     'Vision could not accept the screenshot. Check the tab and try again.',
+                    'Overlay unavailable',
+                    'End capture on the other tab first',
+                    'Meeting changed',
                   ].includes(error.message))
                   ? error.message
                   : 'Could not start the action. Check the connection and permissions before trying again.',

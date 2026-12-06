@@ -925,6 +925,10 @@ try {
       appearance: { theme: 'light', answerSize: 'medium', overlaySize: 'medium' },
     });
   });
+  await expect(settings.getByLabel('Background opacity', { exact: false })).toHaveValue('85');
+  await settings.getByLabel('Background opacity', { exact: false }).selectOption('75');
+  await expect(settings.getByText('Appearance saved.')).toBeVisible();
+  await expect(settings.getByLabel('Background opacity', { exact: false })).toHaveValue('75');
   await expect(settings.getByRole('radio', { name: 'Light' })).toHaveCount(0);
   if (shots) {
     await settings.evaluate(() => {
@@ -973,6 +977,7 @@ try {
     appearance: (await chrome.storage.local.get('appearance')).appearance,
   }));
   expect(afterAppearanceReset.voice === beforeAppearanceReset.voice).toBe(true);
+  expect(afterAppearanceReset.appearance.overlayOpacity).toBe(85);
   expect(typeof afterAppearanceReset.appearance.overlayReset).toBe('string');
   expect(afterAppearanceReset.appearance.overlayReset).not.toBe(
     beforeAppearanceReset.appearance.overlayReset,
@@ -1611,6 +1616,31 @@ try {
       await meeting.bringToFront();
       const overlay = await context.newCDPSession(meeting);
       try {
+        await expect.poll(() => overlayBounds(meeting)).toMatchObject({ width: 360, height: 420 });
+        const overlayDocument = await overlay.send('DOM.getDocument', { depth: -1, pierce: true });
+        function findOverlaySection(node: InspectionNode): InspectionNode | undefined {
+          if (node.nodeName === 'SECTION' && node.attributes?.includes('Shadow Mind Live Answers'))
+            return node;
+          return [...(node.children ?? []), ...(node.shadowRoots ?? [])]
+            .map(findOverlaySection)
+            .find(Boolean);
+        }
+        const section = findOverlaySection(overlayDocument.root);
+        assert(section, 'Overlay section missing');
+        const resolved = await overlay.send('DOM.resolveNode', { nodeId: section.nodeId });
+        const appearance = await overlay.send('Runtime.callFunctionOn', {
+          objectId: resolved.object.objectId!,
+          functionDeclaration: `function () {
+            const style = getComputedStyle(this);
+            return { background: style.backgroundColor, opacity: style.opacity, blur: style.backdropFilter };
+          }`,
+          returnByValue: true,
+        });
+        expect(appearance.result.value).toEqual({
+          background: 'rgba(20, 24, 33, 0.85)',
+          opacity: '1',
+          blur: 'blur(5px)',
+        });
         await pageShot(meeting, 'overlay-default');
         const transcriptButton = await overlayButton(overlay, 'Transcript');
         await meeting.mouse.click(transcriptButton.x, transcriptButton.y);
@@ -1645,7 +1675,8 @@ try {
         await expect
           .poll(async () => {
             const { root } = await overlay.send('DOM.getDocument', { depth: -1, pierce: true });
-            return JSON.stringify(root).includes('Connected · Audio on · Video on');
+            const text = JSON.stringify(root);
+            return text.includes('Listening') && text.includes('Audio on') && text.includes('Video on');
           })
           .toBe(true);
         const move = await overlayButton(overlay, 'Move overlay');
@@ -1654,7 +1685,7 @@ try {
         await expect
           .poll(() => overlayBounds(meeting))
           .toMatchObject({
-            x: initial.x - 12,
+            x: initial.x - 16,
             withinViewport: true,
           });
         await meeting.keyboard.press('ArrowRight');
@@ -1676,7 +1707,7 @@ try {
         await expect
           .poll(() => overlayBounds(meeting))
           .toMatchObject({
-            height: initial.height + 12,
+            height: initial.height + 16,
             withinViewport: true,
           });
         await meeting.keyboard.press('ArrowUp');

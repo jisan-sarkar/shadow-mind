@@ -382,7 +382,7 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
       .capture-status { flex: 1; font-weight: 500; }
       section > .b13-body { padding: 8px 10px; gap: 5px; }
       .b13-feed-panel { background: transparent; border: 0; border-radius: 0; flex: 1 1 100px; min-height: 100px; }
-      .b13-feed-header { background: transparent; padding: 0 0 4px; gap: 4px; }
+      .b13-feed-header { background: transparent; padding: 4px 0 0; gap: 4px; border-top: 1px solid var(--border); }
       .b13-feed-header button { font-size: 11px; min-height: 28px; border-radius: 5px; padding: 3px 6px; }
       .b13-feed-header button[aria-pressed='true'] { box-shadow: none; }
       .b13-feed-header .history-arrow { font-size: 17px; min-width: 30px; }
@@ -667,7 +667,7 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
     const summary = document.createElement('summary');
     summary.textContent = 'Ask AI';
     const textarea = document.createElement('textarea');
-    textarea.placeholder = 'Ask a follow-up…';
+    textarea.placeholder = 'Ask a question or follow-up…';
     textarea.setAttribute('aria-label', 'Ask AI');
     textarea.maxLength = 4000;
     textarea.rows = 2;
@@ -868,6 +868,9 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
       audioStatus.replaceChildren();
       videoStatus.replaceChildren();
       feedCount.textContent = '';
+      selectedAnswer = displayedAnswer = undefined;
+      scroll.answers.top = scroll.transcript.top = 0;
+      scroll.answers.following = scroll.transcript.following = true;
       moreInput.open = false;
       updateSend();
     }
@@ -1017,7 +1020,7 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
         ? feed.scrollHeight - feed.clientHeight - feed.scrollTop < 28
         : !selectedAnswer && feed.scrollTop < 12;
     }
-    const jump = button('Jump to latest', () => {
+    const jump = button('Latest', () => {
       const state = created.showingTranscript ? scroll.transcript : scroll.answers;
       state.following = true;
       if (!created.showingTranscript) {
@@ -1027,6 +1030,8 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
       restoreScroll();
       (created.showingTranscript ? transcript : body).focus({ preventScroll: true });
     });
+    jump.setAttribute('aria-label', 'Jump to latest');
+    jump.title = 'Jump to latest';
     jump.hidden = true;
     for (const [feed, state] of [
       [body, scroll.answers],
@@ -1282,7 +1287,7 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
     openPopup.className = 'quiet';
     openPopup.prepend(makeIcon('overlay'), ' ');
     questionRow.append(questionPreview, generate);
-    feedPanel.append(feedHeader, body, transcript);
+    feedPanel.append(body, transcript, feedHeader);
     content.append(feedback, questionRow, feedPanel, stop, composer, toolsRow, endConfirm);
     section.append(header, statusRow, content, footer);
     header.setAttribute('aria-label', 'Overlay window controls');
