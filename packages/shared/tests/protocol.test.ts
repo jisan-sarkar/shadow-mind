@@ -253,4 +253,6 @@ it('applies consecutive live revisions and requests a snapshot for an unfillable
   expect(applyLiveDelta(updated!, delta)).toBe(updated);
   expect(applyLiveDelta(snapshot, { ...delta, fromRevision: 13, revision: 14 })).toBeUndefined();
   expect(applyLiveDelta(snapshot, { ...delta, cards: [] })).toBeUndefined();
+  expect(applyLiveDelta(snapshot, { ...delta, cards: [card, card] })).toBeUndefined();
+  expect(applyLiveDelta(snapshot, { ...delta, order: [] })).toBeUndefined();
 });

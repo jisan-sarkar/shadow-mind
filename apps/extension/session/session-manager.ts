@@ -69,6 +69,7 @@ export class SessionManager {
   #overlayStarting = false;
   #companionOpening = false;
   #feedRequest: Promise<void> | null = null;
+  #missingFeedRevision = -1;
   #videoTimer: ReturnType<typeof setTimeout> | undefined;
   #videoEpoch = 0;
   #audioNative = false;
@@ -278,6 +279,7 @@ export class SessionManager {
     this.#overlayDraft = '';
     this.#queue.remove();
     this.#feedRequest = null;
+    this.#missingFeedRevision = -1;
     this.feedChanged?.(this.#state.session, null);
     this.#liveMeeting = null;
     this.#companionMode = undefined;
@@ -331,7 +333,10 @@ export class SessionManager {
       else {
         const updated = this.#feed && applyLiveDelta(this.#feed, event.delta);
         if (updated) this.#storeFeed(updated);
-        else void this.#syncFeed();
+        else {
+          this.#missingFeedRevision = Math.max(this.#missingFeedRevision, event.delta.revision);
+          void this.#syncFeed();
+        }
       }
       return;
     }
@@ -758,6 +763,7 @@ export class SessionManager {
   #syncFeed(): Promise<void> {
     if (!this.#feedRequest && this.#state.phase === 'ready') {
       const token = this.#token;
+      const requestedRevision = this.#missingFeedRevision;
       const request = this.#client
         .request({ type: 'live.sync' })
         .then((reply) => {
@@ -766,7 +772,16 @@ export class SessionManager {
         .catch(() => {});
       this.#feedRequest = request;
       void request.finally(() => {
-        if (this.#feedRequest === request) this.#feedRequest = null;
+        if (this.#feedRequest !== request) return;
+        this.#feedRequest = null;
+        // Coalesce gaps, but don't lose a newer gap observed while refreshing.
+        // A failed request alone must not create an unbounded retry loop.
+        if (
+          token === this.#token &&
+          this.#missingFeedRevision > requestedRevision &&
+          this.#missingFeedRevision > (this.#feed?.revision ?? -1)
+        )
+          void this.#syncFeed();
       });
     }
     return this.#feedRequest ?? Promise.resolve();
@@ -776,6 +791,7 @@ export class SessionManager {
     if (this.#feed && live.revision <= this.#feed.revision) return;
     const pending = this.status.analysisPending;
     this.#feed = live;
+    if (live.revision >= this.#missingFeedRevision) this.#missingFeedRevision = -1;
     this.#settleAttachments();
     if (pending !== this.status.analysisPending) {
       if (pending && this.#state.notice === 'Analyzing input…') this.#state.notice = '';
@@ -1541,7 +1557,8 @@ export class SessionManager {
   async execute(command: WorkerCommand): Promise<SessionStatus> {
     if (command.type === 'status') return this.status;
     if (command.type === 'feed') {
-      if (!this.#feed) await this.#syncFeed();
+      if (!this.#feed || this.#missingFeedRevision > this.#feed.revision)
+        await this.#syncFeed();
       return this.status;
     }
     if (command.type === 'validate') {

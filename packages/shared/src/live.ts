@@ -151,8 +151,14 @@ export function applyLiveDelta(live: LiveSnapshot, delta: LiveDelta): LiveSnapsh
   const cardsById = new Map(live.cards.map((card) => [card.id, card]));
   for (const card of delta.cards) cardsById.set(card.id, card);
   const order = delta.order ?? live.cards.map((card) => card.id);
+  const orderedIds = new Set(order);
   const cards = order.map((id) => cardsById.get(id));
-  if (new Set(order).size !== order.length || cards.some((card) => card === undefined))
+  if (
+    orderedIds.size !== order.length ||
+    cards.some((card) => card === undefined) ||
+    new Set(delta.cards.map(({ id }) => id)).size !== delta.cards.length ||
+    delta.cards.some(({ id }) => !orderedIds.has(id))
+  )
     return undefined;
   const conversation = delta.conversation
     ? applyConversationDelta(live.conversation, delta.conversation)

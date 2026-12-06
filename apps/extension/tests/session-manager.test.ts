@@ -1,5 +1,5 @@
 import { PROTOCOL_VERSION } from '@shadow-mind/shared';
-import type { CaptureState, ServerEvent } from '@shadow-mind/shared';
+import type { CaptureState, LiveSnapshot, ServerEvent } from '@shadow-mind/shared';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { SessionManager } from '../session/session-manager';
 import { RealtimeRequestError } from '../lib/realtime-error';
@@ -82,6 +82,80 @@ vi.mock('../lib/websocket', () => ({
 }));
 
 describe('capture session status', () => {
+  it('refreshes again when a newer feed gap arrives during a pending sync', async () => {
+    const manager = new SessionManager(false, vi.fn());
+    const snapshot = (revision: number): LiveSnapshot => ({
+      revision,
+      armed: true,
+      notice: null,
+      cards: [],
+    });
+    try {
+      await manager.execute({ type: 'create' });
+      transport.receive({
+        type: 'live.snapshot',
+        version: PROTOCOL_VERSION,
+        live: snapshot(1),
+      });
+      const delayed = Promise.withResolvers<ServerEvent>();
+      transport.request.mockImplementation((command: { type: string }) =>
+        command.type === 'live.sync'
+          ? delayed.promise
+          : Promise.resolve({ type: 'ack' }),
+      );
+      const gap = (revision: number) =>
+        transport.receive({
+          version: PROTOCOL_VERSION,
+          type: 'live.delta',
+          delta: { ...snapshot(revision), fromRevision: revision - 1 },
+        });
+      gap(3);
+      gap(5);
+      transport.request.mockImplementation(async (command: { type: string }) =>
+        command.type === 'live.sync'
+          ? { type: 'live.snapshot', live: snapshot(5) }
+          : { type: 'ack' },
+      );
+      delayed.resolve({
+        version: PROTOCOL_VERSION,
+        type: 'live.snapshot',
+        live: snapshot(3),
+      });
+      await vi.waitFor(() => expect(manager.feed?.revision).toBe(5));
+      expect(
+        transport.request.mock.calls.filter(([command]) => command.type === 'live.sync'),
+      ).toHaveLength(2);
+    } finally {
+      manager.dispose();
+    }
+  });
+
+  it('refreshes a stale cached feed when the popup reopens after a failed sync', async () => {
+    const manager = new SessionManager(false, vi.fn());
+    try {
+      await manager.execute({ type: 'create' });
+      const live: LiveSnapshot = { revision: 1, armed: true, notice: null, cards: [] };
+      transport.receive({ version: PROTOCOL_VERSION, type: 'live.snapshot', live });
+      transport.request.mockRejectedValueOnce(new Error('Request timed out'));
+      transport.receive({
+        version: PROTOCOL_VERSION,
+        type: 'live.delta',
+        delta: { ...live, fromRevision: 2, revision: 3 },
+      });
+      await vi.waitFor(() =>
+        expect(transport.request).toHaveBeenCalledWith({ type: 'live.sync' }),
+      );
+      transport.request.mockResolvedValueOnce({
+        type: 'live.snapshot',
+        live: { ...live, revision: 3 },
+      });
+      await manager.execute({ type: 'feed' });
+      expect(manager.feed?.revision).toBe(3);
+    } finally {
+      manager.dispose();
+    }
+  });
+
   it('does not route a previous popup draft or Ask request to a new session', async () => {
     const manager = new SessionManager(false, vi.fn());
     try {
