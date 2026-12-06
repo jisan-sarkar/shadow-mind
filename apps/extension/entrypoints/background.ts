@@ -790,6 +790,8 @@ export default defineBackground(() => {
         !allowedTab(sender.url) ||
         (action !== 'capture' &&
           action !== 'close' &&
+          action !== 'open-popup' &&
+          action !== 'end-session' &&
           action !== 'analyze-visible' &&
           action !== 'ask-attachment' &&
           action !== 'ask-selection' &&
@@ -801,6 +803,10 @@ export default defineBackground(() => {
       )
         return false;
       if (ask.success) {
+        if ((ask.data.type === 'submit' || ask.data.type === 'generate' || ask.data.type === 'refine') && message.authorizedUse !== true) {
+          respond('Confirm consent before requesting AI assistance.');
+          return false;
+        }
         void workerCommand({
           type: 'ask',
           action: ask.data,
@@ -860,7 +866,7 @@ export default defineBackground(() => {
         type: 'overlay-action',
         meeting: { tabId: sender.tab.id, documentId: sender.documentId, url: sender.url },
         action:
-          action === 'capture' || action === 'close' || action === 'clear-selection'
+          action === 'capture' || action === 'close' || action === 'clear-selection' || action === 'open-popup' || action === 'end-session'
             ? action
             : draft !== undefined
               ? { type: 'ask-draft', draft }
@@ -868,7 +874,16 @@ export default defineBackground(() => {
                 ? { type: 'remove-ask-attachment', id: removal.data }
                 : control.data!,
       }).then(
-        (reply) => respond(reply?.ok === true),
+        async (reply) => {
+          if (!reply?.ok) { respond(reply?.message ?? false); return; }
+          if (action === 'open-popup') {
+            try {
+              if (!chrome.action.openPopup) throw new Error('Popup unavailable');
+              await chrome.action.openPopup();
+            } catch { respond('Open Shadow Mind using its browser toolbar icon.'); return; }
+          }
+          respond(true);
+        },
         () => respond(false),
       );
       return true;
