@@ -1,8 +1,12 @@
 /* Batch 08 — scoped extension capture settings. */
-.b08-capture.capture-settings {
+.options-content > section.b08-capture.capture-settings {
   display: grid;
   gap: 20px;
   min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
 }
 .b08-capture .capture-page-heading h2 {
   font-size: 24px;
@@ -30,6 +34,7 @@
 }
 .b08-capture .capture-quality-options {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
 }
 .b08-capture .capture-quality-option {
@@ -41,6 +46,8 @@
   padding: 12px;
   min-width: 0;
   min-height: 68px;
+  font-weight: 400;
+  box-shadow: none;
   background: var(--panel);
   cursor: pointer;
 }
@@ -92,6 +99,7 @@
 .b08-capture .capture-quality-option-title strong {
   font-size: 14px;
   font-weight: 600;
+  line-height: 1.4;
 }
 .b08-capture .capture-quality-option-description,
 .b08-capture .capture-recommended {
@@ -100,7 +108,9 @@
   line-height: 1.5;
 }
 .b08-capture .capture-sampling-control {
+  width: min(100%, 440px);
   max-width: 440px;
+  gap: 8px;
 }
 .b08-capture .capture-sampling-control select {
   height: 42px;
@@ -111,6 +121,7 @@
   align-items: flex-start;
   gap: 10px;
   padding: 0 2px;
+  border: 0;
 }
 .b08-note > svg {
   flex: none;
@@ -133,7 +144,7 @@
   margin: 0;
 }
 @media (max-width: 520px) {
-  .b08-capture.capture-settings {
+  .options-content > section.b08-capture.capture-settings {
     gap: 16px;
   }
   .b08-capture .capture-setting-section {
@@ -169,8 +180,22 @@
   line-height: 1.5;
   margin: 0;
 }
-.b08-capture .capture-quality-fieldset > .capture-setting-description {
-  margin: 4px 0 16px;
+.b08-capture .capture-setting-heading {
+  display: grid;
+  gap: 4px;
+}
+.b08-capture .capture-setting-heading > p {
+  font-size: 14px;
+}
+.b08-capture .capture-sampling-control > small {
+  font-size: 12px;
+  line-height: 1.5;
+}
+.b08-capture .capture-page-heading p {
+  font-size: 14px;
+}
+.b08-capture .capture-quality-option[data-selected='true'] {
+  box-shadow: none;
 }
 .b08-capture .b08-save {
   display: flex;
@@ -190,22 +215,33 @@
   gap: 8px;
   min-width: 0;
 }
-.b08-save > span > span {
-  font-size: 16px;
-  line-height: 18px;
+.b08-save > span > svg {
+  width: 16px;
+  height: 16px;
   flex: none;
 }
-.b08-save[data-state='saved'] > span > span {
+.b08-save[data-state='saved'] svg {
   color: var(--success);
 }
 .b08-save[data-state='error'] {
   color: var(--danger);
 }
-.b08-save[data-state='loading'] > span > span,
-.b08-save[data-state='saving'] > span > span {
+.b08-save[data-state='loading'] svg,
+.b08-save[data-state='saving'] svg {
   color: var(--accent);
 }
 .b08-save button {
   font-size: 12px;
   min-height: 32px;
+}
+
+/* Avoid legacy options typography and field widths overriding Batch 08. */
+.options-content .b08-capture .b08-note p {
+  font-size: 12px;
+}
+.b08-capture .capture-quality-option input[type='radio'] {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  margin: 0;
 }

@@ -35,13 +35,37 @@ const qualityOptions: {
   },
 ];
 
+function SaveStatusIcon({ status }: { status: string }) {
+  const path =
+    status === 'saved'
+      ? 'm5 12 4 4L19 6'
+      : status === 'saving' || status === 'loading'
+        ? 'M20 7v5h-5M20 12a8 8 0 0 0-14-5L4 9M4 17v-5h5M4 12a8 8 0 0 0 14 5l2-2'
+        : 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20ZM12 11v5M12 7h.01';
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d={path} />
+    </svg>
+  );
+}
+
 function QualityIcon({ quality }: { quality: ScreenshotQuality }) {
   const path =
     quality === 'compact'
       ? 'M4 9h5V4m11 5h-5V4M4 15h5v5m11-5h-5v5'
       : quality === 'detailed'
         ? 'M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5M9 12h6m-3-3v6'
-        : 'M4 6h16M4 12h16M4 18h16M8 3v6m8 0v6m-6 0v6';
+        : 'M4 7h16M4 17h16M8 4v6M16 14v6';
   return (
     <svg
       viewBox="0 0 24 24"
@@ -185,12 +209,12 @@ export function CaptureSettings({
     status === 'loading'
       ? 'Loading preferences…'
       : status === 'saving'
-        ? 'Saving preferences…'
+        ? 'Saving…'
         : status === 'error'
           ? messages.join(' ')
           : status === 'saved'
             ? 'Preferences saved.'
-            : 'Changes save automatically.';
+            : 'Changes save automatically';
   return (
     <section className="capture-settings b08-capture" aria-labelledby="capture">
       <div className="capture-page-heading">
@@ -199,15 +223,18 @@ export function CaptureSettings({
       </div>
 
       <div className="capture-setting-section">
-        <fieldset
-          className="capture-quality-fieldset"
-          aria-describedby="screenshot-quality-help"
-          disabled={blocked || quality === undefined}
-        >
-          <legend>Screenshot quality</legend>
+        <div className="capture-setting-heading">
+          <h3 id="screenshot-quality-heading">Screenshot quality</h3>
           <p id="screenshot-quality-help" className="capture-setting-description">
             Choose the image quality for captured screenshots and screenshot attachments.
           </p>
+        </div>
+        <fieldset
+          className="capture-quality-fieldset"
+          aria-labelledby="screenshot-quality-heading"
+          aria-describedby="screenshot-quality-help"
+          disabled={blocked || quality === undefined}
+        >
           <div className="capture-quality-options">
             {qualityOptions.map((option) => (
               <label
@@ -261,7 +288,7 @@ export function CaptureSettings({
             <option value={3000}>Every 3 seconds</option>
             <option value={5000}>Every 5 seconds</option>
           </select>
-          <p id="sample-interval-help" className="capture-setting-description">
+          <small id="sample-interval-help" className="capture-setting-description">
             {!preferencesReady
               ? 'Load the saved preference to choose an interval.'
               : sampleInterval === 1800
@@ -269,7 +296,7 @@ export function CaptureSettings({
                 : sampleInterval === 3000
                   ? 'A middle ground between update frequency and data usage.'
                   : 'Fewer visual samples, suitable for relatively static content.'}
-          </p>
+          </small>
         </div>
       </div>
 
@@ -281,6 +308,8 @@ export function CaptureSettings({
           fill="none"
           stroke="currentColor"
           strokeWidth="1.75"
+          strokeLinecap="round"
+          strokeLinejoin="round"
           aria-hidden="true"
         >
           <path d="M12 3l8 3v6c0 5-8 9-8 9s-8-4-8-9V6z" />
@@ -295,10 +324,8 @@ export function CaptureSettings({
       </div>
       <div className="b08-save" data-state={status}>
         <span role={status === 'error' ? 'alert' : 'status'} aria-live="polite">
-          <span aria-hidden="true">
-            {status === 'saved' ? '✓' : status === 'saving' || status === 'loading' ? '↻' : 'ⓘ'}
-          </span>{' '}
-          {feedback}
+          <SaveStatusIcon status={status} />
+          <span>{feedback}</span>
         </span>
         {phase === 'load-error' && (
           <button type="button" disabled={blocked} onClick={retry}>
