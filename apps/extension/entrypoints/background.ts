@@ -163,7 +163,9 @@ export default defineBackground(() => {
       tab.incognito ||
       tab.status === 'loading'
     )
-      throw new UnsupportedTab('Unsupported webpage. Switch to an eligible, approved webpage.');
+      throw new UnsupportedTab(
+        'Overlay or capture unavailable on this page. Open an approved meeting or practice webpage.',
+      );
     return { id: tab.id, url: tab.url, windowId: tab.windowId };
   }
   async function identifyDocument(tabId: number, url: string): Promise<MeetingDocument> {
@@ -1160,7 +1162,8 @@ export default defineBackground(() => {
           await feedback(reply.message).catch(() => {});
         respond(reply);
       },
-      () => respond(fail()),
+      (error) =>
+        respond(error instanceof UnsupportedTab ? failure(error.message) : fail()),
     );
     return true;
   });

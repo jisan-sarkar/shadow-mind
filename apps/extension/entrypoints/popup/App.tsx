@@ -1100,9 +1100,9 @@ export default function App() {
           />
         )}
         {readyLauncher && error && (
-          <p className="v617-error" role="alert">
+          <div className="v617-error" role="alert" style={{ padding: '8px 12px' }}>
             {error}
-          </p>
+          </div>
         )}
       </main>
     );

@@ -9,6 +9,10 @@ it('upgrades a saved theme and validates appearance preferences independently', 
     answerSize: 'large',
   });
   expect(readAppearance(null)).toEqual(defaultAppearance);
+  expect(readAppearance({ overlayOpacity: 75 }).overlayOpacity).toBe(75);
+  expect(readAppearance({ overlayOpacity: 100 }).overlayOpacity).toBe(100);
+  expect(readAppearance({ overlayOpacity: 20 }).overlayOpacity).toBe(85);
+  expect(readAppearance({ overlayOpacity: '90' }).overlayOpacity).toBe(85);
 });
 
 it('builds safe Markdown for complete and streaming answers', () => {

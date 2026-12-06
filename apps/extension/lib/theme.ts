@@ -18,7 +18,7 @@ export function overlayResetToken(value: unknown): string | undefined {
 
 export const overlayDimensions = {
   compact: [300, 340],
-  medium: [380, 450],
+  medium: [360, 420],
   large: [480, 540],
 } as const;
 
@@ -83,7 +83,7 @@ export function useExtensionTheme() {
   }, [appearance]);
 
   function selectAppearance(
-    patch: Partial<Pick<Appearance, 'answerSize' | 'overlaySize'>>,
+    patch: Partial<Pick<Appearance, 'answerSize' | 'overlaySize' | 'overlayOpacity'>>,
     resetGeometry = false,
   ) {
     const write = writes.current

@@ -6,17 +6,19 @@ export type Appearance = {
   theme: (typeof themes)[number];
   answerSize: (typeof answerSizes)[number];
   overlaySize: (typeof overlaySizes)[number];
+  overlayOpacity?: number;
 };
 export const defaultAppearance: Appearance = {
   theme: 'system',
   answerSize: 'medium',
   overlaySize: 'medium',
+  overlayOpacity: 85,
 };
 
 export function readAppearance(value: unknown): Appearance {
   const saved =
     typeof value === 'object' && value !== null ? (value as Partial<Appearance>) : { theme: value };
-  const { theme, answerSize, overlaySize } = saved as Partial<Appearance>;
+  const { theme, answerSize, overlaySize, overlayOpacity } = saved as Partial<Appearance>;
   return {
     theme: theme === 'light' || theme === 'dark' ? theme : defaultAppearance.theme,
     answerSize:
@@ -25,5 +27,12 @@ export function readAppearance(value: unknown): Appearance {
       overlaySize === 'compact' || overlaySize === 'large'
         ? overlaySize
         : defaultAppearance.overlaySize,
+    overlayOpacity:
+      typeof overlayOpacity === 'number' &&
+      Number.isFinite(overlayOpacity) &&
+      overlayOpacity >= 75 &&
+      overlayOpacity <= 100
+        ? Math.round(overlayOpacity)
+        : 85,
   };
 }

@@ -362,7 +362,7 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [appearanceNotice]);
   async function saveAppearance(
-    patch: Partial<Pick<Appearance, 'answerSize' | 'overlaySize'>>,
+    patch: Partial<Pick<Appearance, 'answerSize' | 'overlaySize' | 'overlayOpacity'>>,
     resetGeometry = false,
   ) {
     if (!appearanceReady || appearanceSaving) return;
@@ -609,6 +609,27 @@ export default function App() {
                   </div>
                   <small>You can still move and resize the overlay during a session.</small>
                 </fieldset>
+                <div className="b11-divider" />
+                <fieldset disabled={!appearanceReady || appearanceSaving || appearanceResetOpen}>
+                  <legend>Overlay background opacity</legend>
+                  <label htmlFor="overlay-opacity">
+                    Background opacity · {appearance.overlayOpacity ?? 85}%
+                  </label>
+                  <select
+                    id="overlay-opacity"
+                    value={appearance.overlayOpacity ?? 85}
+                    onChange={(event) =>
+                      void saveAppearance({ overlayOpacity: Number(event.target.value) })
+                    }
+                  >
+                    {[75, 80, 85, 90, 95, 100].map((opacity) => (
+                      <option key={opacity} value={opacity}>
+                        {opacity}%{opacity === 85 ? ' (default)' : opacity === 100 ? ' (solid)' : ''}
+                      </option>
+                    ))}
+                  </select>
+                  <small>Only the background changes. Text and capture indicators stay readable.</small>
+                </fieldset>
               </section>
               <AnswerVoice
                 id="voice"
@@ -682,7 +703,7 @@ export default function App() {
                 >
                   <h2 id="b11-reset-title">Restore appearance defaults?</h2>
                   <p>
-                    Reset answer size, overlay size and saved overlay positioning. Voice and other
+                    Reset answer size, overlay size, background opacity and saved overlay positioning. Voice and other
                     preferences will remain unchanged.
                   </p>
                   <div className="actions">
@@ -698,6 +719,7 @@ export default function App() {
                           {
                             answerSize: defaultAppearance.answerSize,
                             overlaySize: defaultAppearance.overlaySize,
+                            overlayOpacity: 85,
                           },
                           true,
                         );
