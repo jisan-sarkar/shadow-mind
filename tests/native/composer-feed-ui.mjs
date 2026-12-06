@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { Buffer } from 'node:buffer';
 import { spawn } from 'node:child_process';
 import { log } from 'node:console';
 import { createHash } from 'node:crypto';
@@ -194,6 +195,69 @@ try {
   await actual.getByRole('button', { name: 'Answers', exact: true }).click();
   await expect(actual.getByRole('region', { name: 'Live answers' })).toBeVisible();
   interactions.push('Answers and Transcript switch');
+  await composer.getByRole('checkbox').uncheck();
+  await composer.locator('textarea').press('Enter');
+  await expect(composer.locator('textarea')).toHaveValue('Check consent before sending.');
+  await expect(composer.getByRole('button', { name: 'Record question' })).toBeDisabled();
+  await expect(
+    composer.getByText('Isolated fixture: provider requests are unavailable.'),
+  ).toHaveCount(0);
+  interactions.push('Keyboard submission and microphone are blocked without consent');
+
+  const picker = composer.locator('input[type="file"]');
+  const document = (name, value) => ({
+    name,
+    mimeType: 'text/plain',
+    buffer: Buffer.from(value),
+  });
+  await picker.setInputFiles(document('notes.txt', 'Synthetic attachment preview.'));
+  const files = composer.getByRole('list', { name: 'Attached files' });
+  await expect(files).toContainText('notes.txt');
+  await files.getByRole('button', { name: 'notes.txt · 1 KiB' }).click();
+  const preview = composer.getByRole('region', { name: 'notes.txt' });
+  await expect(preview).toContainText('Synthetic attachment preview.');
+  await preview.getByRole('button', { name: 'Close preview' }).click();
+  await expect(preview).toHaveCount(0);
+  await files.getByRole('button', { name: 'notes.txt · 1 KiB' }).click();
+  await preview.getByRole('button', { name: 'Close preview' }).focus();
+  await actual.keyboard.press('Escape');
+  await expect(preview).toHaveCount(0);
+  await picker.setInputFiles(document('second.txt', 'Second document.'));
+  await picker.setInputFiles(document('third.txt', 'Third document.'));
+  await expect(composer.getByRole('status')).toContainText(
+    'Attach up to three images and two documents.',
+  );
+  await expect(files).not.toContainText('third.txt');
+  await picker.setInputFiles(document('unsupported.exe', 'Unsupported format.'));
+  await expect(composer.getByRole('status')).toContainText('Choose a PDF, DOCX');
+  await picker.setInputFiles(document('empty.txt', ''));
+  await expect(composer.getByRole('status')).toContainText('Choose a document under 96 KiB.');
+  await files.getByRole('button', { name: 'Remove notes.txt' }).click();
+  await expect(files).not.toContainText('notes.txt');
+  await files.getByRole('button', { name: 'Clear files' }).click();
+  await expect(files).toHaveCount(0);
+  interactions.push('Document preview, Escape, limits, invalid files, removal and clear');
+
+  await composer.getByRole('checkbox').check();
+  await composer.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(composer.getByRole('status')).toHaveText(
+    'Isolated fixture: provider requests are unavailable.',
+  );
+  await expect(composer.locator('textarea')).toHaveValue('Check consent before sending.');
+  await expect(composer.getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
+  interactions.push('Rejected request retains the draft and permits retry');
+
+  await actual.getByRole('button', { name: 'paused', exact: true }).click();
+  await composer.locator('textarea').fill('Paused question');
+  await composer.getByRole('checkbox').check();
+  await expect(composer.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
+  await expect(composer.getByRole('button', { name: 'Record question' })).toBeDisabled();
+  await expect(composer.getByRole('button', { name: 'Attach file' })).toBeDisabled();
+  await composer.locator('textarea').press('Enter');
+  await expect(
+    composer.getByText('Isolated fixture: provider requests are unavailable.'),
+  ).toHaveCount(0);
+  interactions.push('Paused session prevents submission, attachment and recording');
   assert.deepEqual(pageErrors, []);
   assert.equal(comparisons.length, 45);
   const failures = comparisons.filter(
