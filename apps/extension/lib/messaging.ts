@@ -93,6 +93,8 @@ export type WorkerCommand =
       action:
         | 'capture'
         | 'close'
+        | 'open-popup'
+        | 'end-session'
         | 'allow-analysis'
         | 'clear-selection'
         | { type: 'ask-draft'; draft: string }
