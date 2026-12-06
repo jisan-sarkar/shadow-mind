@@ -64,17 +64,24 @@ function CompanionLink({
   page,
   label,
   behaviorTile = false,
+  privacyRow,
 }: {
   page: Parameters<typeof openHistory>[0];
   label: string;
   behaviorTile?: boolean;
+  privacyRow?: { title: string; description: string; icon: 'database' | 'history' | 'folder' };
 }) {
   const [state, setState] = useState<'idle' | 'opening' | 'failed'>('idle');
   return (
-    <div className={behaviorTile ? 'b09-context-link' : 'companion-link'}>
+    <div
+      className={
+        privacyRow ? 'b12-nav-row' : behaviorTile ? 'b09-context-link' : 'companion-link'
+      }
+    >
       <button
         type="button"
-        className={behaviorTile ? 'b09-link' : undefined}
+        className={privacyRow ? 'b12-row b12-link' : behaviorTile ? 'b09-link' : undefined}
+        aria-label={privacyRow ? label : undefined}
         disabled={state === 'opening'}
         onClick={async () => {
           setState('opening');
@@ -86,7 +93,16 @@ function CompanionLink({
           }
         }}
       >
-        {behaviorTile ? (
+        {privacyRow ? (
+          <>
+            <SupportIcon name={privacyRow.icon} />
+            <span className="b12-row-copy">
+              <strong>{state === 'opening' ? 'Opening Web Companion…' : privacyRow.title}</strong>
+              <small>{privacyRow.description}</small>
+            </span>
+            <SupportIcon name="external" />
+          </>
+        ) : behaviorTile ? (
           <>
             <svg
               viewBox="0 0 24 24"
@@ -813,7 +829,7 @@ export default function App() {
             <section className="b12-support" aria-labelledby="history-heading">
               <header className="b12-heading">
                 <span className="b12-mark">
-                  <SettingsNavIcon section="data" />
+                  <SupportIcon name="shield" />
                 </span>
                 <div>
                   <h2 id="history-heading">Privacy</h2>
@@ -853,14 +869,12 @@ export default function App() {
                       ],
                     ] as const
                   ).map(([title, description, page, label, icon]) => (
-                    <div className="b12-row" key={page}>
-                      <SupportIcon name={icon} />
-                      <div className="b12-row-copy">
-                        <strong>{title}</strong>
-                        <small>{description}</small>
-                      </div>
-                      <CompanionLink page={page} label={label} />
-                    </div>
+                    <CompanionLink
+                      key={page}
+                      page={page}
+                      label={label}
+                      privacyRow={{ title, description, icon }}
+                    />
                   ))}
                 </div>
               </section>
@@ -906,20 +920,24 @@ export default function App() {
                   ))}
                 </div>
                 <a
-                  className="b12-link"
+                  className="b12-row b12-link"
                   href="https://github.com/jisan-sarkar/shadow-mind/blob/dev/docs/privacy.md"
                   target="_blank"
                   rel="noreferrer noopener"
                 >
-                  <SupportIcon name="book" />{' '}
-                  <span className="b12-row-copy">Read privacy documentation</span>
+                  <SupportIcon name="book" />
+                  <span className="b12-row-copy">
+                    <strong>Read privacy documentation</strong>
+                  </span>
                   <SupportIcon name="external" />
                 </a>
               </section>
               <p className="b12-note">
-                <span aria-hidden="true">ⓘ</span> Review your AI provider’s data policies before
-                sharing sensitive information. Ending a session cannot recall information already
-                sent to a provider.
+                <SupportIcon name="info" />
+                <span>
+                  Review your AI provider’s data policies before sharing sensitive information.
+                  Ending a session cannot recall information already sent to a provider.
+                </span>
               </p>
             </section>
           )}

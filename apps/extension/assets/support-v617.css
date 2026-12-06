@@ -363,3 +363,119 @@
     animation: none;
   }
 }
+
+/* Batch 12: match the approved full-width navigation rows and support geometry. */
+.options-content > section.b12-support {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.b12-support .b12-heading {
+  padding: 0;
+  border: 0;
+}
+.options-content .b12-support .b12-hint,
+.options-content .b12-support .b12-note {
+  font-size: 12px;
+}
+.b12-nav-row {
+  min-width: 0;
+}
+.b12-nav-row + .b12-nav-row {
+  border-top: 1px solid var(--border);
+}
+.b12-support .b12-link,
+.b12-about-dialog .b12-link {
+  width: 100%;
+  min-height: 42px;
+  justify-content: flex-start;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink);
+  white-space: normal;
+  text-decoration: none;
+}
+.b12-support .b12-link:hover:not(:disabled),
+.b12-about-dialog .b12-link:hover {
+  background: var(--soft);
+  color: var(--ink);
+}
+.b12-nav-row > button {
+  font-weight: 400;
+}
+.b12-nav-row > p {
+  padding-bottom: 8px;
+}
+.b12-address input {
+  padding: 0;
+  min-height: 0;
+}
+.options-content .b12-support .b12-diagnostics > summary {
+  padding: 20px;
+}
+.options-content .b12-support .b12-diagnostic-body {
+  margin: 0;
+}
+.b12-diagnostics summary small {
+  font-weight: 400;
+}
+.b12-feedback {
+  min-height: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.b12-about-dialog {
+  width: min(440px, calc(100vw - 32px));
+  padding: 24px;
+}
+.b12-about-brand {
+  padding: 6px 0 14px;
+  margin-top: 12px;
+}
+.b12-about-brand small {
+  font-size: 12px;
+  color: var(--muted);
+}
+.b12-about-dialog .b12-about-links {
+  margin-top: 12px;
+}
+.b12-about-dialog .b12-link {
+  min-height: 38px;
+  padding: 10px 0;
+  gap: 10px;
+  font-size: 14px;
+}
+@media (max-width: 600px) {
+  .b12-support .b12-panel {
+    padding: 16px;
+  }
+  .b12-support details.b12-panel {
+    padding: 0;
+  }
+  .options-content .b12-support .b12-diagnostics > summary,
+  .b12-support .b12-diagnostic-body {
+    padding: 16px;
+  }
+  .b12-support .b12-test,
+  .b12-diagnostic-body button {
+    justify-self: stretch;
+  }
+  .b12-address {
+    flex-wrap: wrap;
+    padding: 8px 10px;
+  }
+  .b12-address input {
+    flex-basis: 100%;
+    width: 100%;
+  }
+  .b12-diagnostic-fields > div {
+    flex-wrap: wrap;
+  }
+}
+@media (max-width: 460px) {
+  .b12-about-dialog {
+    padding: 16px;
+  }
+}

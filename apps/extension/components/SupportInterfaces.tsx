@@ -18,7 +18,11 @@ const icons = {
   clock: 'M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18M12 7v5l4 2',
   loader: 'M12 3a9 9 0 1 1-9 9',
   refresh: 'M20 8a9 9 0 0 0-15-2L3 9m0-6v6h6M4 16a9 9 0 0 0 15 2l2-3m0 6v-6h-6',
-  file: 'M5 3h9l5 5v13H5zM14 3v6h5',
+  file: 'M5 3h9l5 5v13H5zM14 3v6h5M10 12l-2 2 2 2m4-4 2 2-2 2',
+  github: 'M12 3a9 9 0 1 0 0 18M8 20v-3c-3 0-4-2-4-3m12 6v-4c0-1-1-2-2-2 4-1 5-3 4-6l-1-3-3 1h-4L7 5 6 8c-1 3 0 5 4 6-1 0-2 1-2 2',
+  package: 'M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10M7 5l10 5',
+  bug: 'M8 8h8l2 4v5a6 6 0 0 1-12 0v-5zM9 8l-2-4m8 4 2-4M3 10l3 3m15-3-3 3M3 17h3m12 0h3M12 12v8',
+  info: 'M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18M12 11v5m0-9h.01',
   download: 'M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5',
   book: 'M3 5h5a4 4 0 0 1 4 4v12a4 4 0 0 0-4-4H3zM21 5h-5a4 4 0 0 0-4 4v12a4 4 0 0 1 4-4h5z',
   external: 'M14 3h7v7m0-7L10 14M10 3H3v18h18v-7',
@@ -49,16 +53,19 @@ function SupportLink({
   path,
   label,
   icon = 'book',
+  description,
 }: {
   path: string;
   label: string;
   icon?: keyof typeof icons;
+  description?: string;
 }) {
   return (
     <a className="b12-row b12-link" href={root + path} target="_blank" rel="noopener noreferrer">
       <SupportIcon name={icon} />
       <span className="b12-row-copy">
         <strong>{label}</strong>
+        {description && <small>{description}</small>}
       </span>
       <SupportIcon name="external" />
     </a>
@@ -207,7 +214,9 @@ export function Troubleshooting({
             </button>
           </div>
           <small>Configured at build time · read-only</small>
-          {copyNotice && <small role="status">{copyNotice}</small>}
+          <span className="b12-feedback" role="status">
+            {copyNotice}
+          </span>
         </div>
         <div className="b12-status" data-state={status} data-connection={status} role="status">
           <SupportIcon name={icon} />
@@ -280,7 +289,11 @@ export function Troubleshooting({
           {downloadNotice && <small role="status">{downloadNotice}</small>}
         </div>
       </details>
-      <SupportLink path="/blob/dev/docs/integration.md" label="Server setup guide" />
+      <SupportLink
+        path="/blob/dev/docs/integration.md"
+        label="Server setup guide"
+        description="Configuration and integration help"
+      />
       {about}
     </section>
   );
@@ -333,14 +346,14 @@ export function AboutHelp({
         </div>
         <div className="b12-about-links">
           <SupportLink path="/blob/dev/docs/extension.md" label="User documentation" />
-          <SupportLink path="" label="Project repository" icon="folder" />
-          <SupportLink path="/releases" label="Release notes" icon="file" />
+          <SupportLink path="" label="Project repository" icon="github" />
+          <SupportLink path="/releases" label="Release notes" icon="package" />
           <SupportLink
             path="/blob/dev/docs/privacy.md"
             label="Privacy documentation"
             icon="shield"
           />
-          <SupportLink path="/issues" label="Report an issue" icon="alert" />
+          <SupportLink path="/issues" label="Report an issue" icon="bug" />
         </div>
       </dialog>
     </>
