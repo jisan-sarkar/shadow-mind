@@ -191,10 +191,19 @@ try {
   const popup = actual.locator('.v617-session');
   await expect(popup.getByRole('heading', { name: 'Session ready', exact: true })).toBeVisible();
 
-  for (const width of [420, 320]) {
-    const viewport = { width: width === 420 ? 1440 : 344, height: 1000 };
-    for (const page of [original, approved, actual, captured]) await page.setViewportSize(viewport);
+  // The desktop preview has a 420px frame but does not trigger the compact
+  // media query. Also exercise the actual toolbar-width terminal popup.
+  for (const [width, viewportWidth, terminalOnly] of [
+    [420, 1440, false],
+    [320, 344, false],
+    [420, 444, true],
+  ]) {
+    const viewport = { width: viewportWidth, height: 1000 };
+    for (const page of [original, approved]) await page.setViewportSize(viewport);
+    for (const page of [actual, captured])
+      await page.setViewportSize(terminalOnly ? { width, height: 1000 } : viewport);
     for (const [state, referenceState] of states) {
+      if (terminalOnly && state !== 'ended') continue;
       await actual.reload();
       await actual.evaluate((value) => {
         globalThis.document.body.style.width = value + 'px';
@@ -351,7 +360,7 @@ try {
         if (JSON.stringify(left) !== JSON.stringify(right))
           differences.push({ selector: leftSelector, reference: left, actual: right });
       }
-      const prefix = `v617-session-${state}-${width}`;
+      const prefix = `v617-session-${state}-${width}${terminalOnly ? '-compact' : ''}`;
       const images = await Promise.all(
         [referenceFrame, actualFrame, liveFrame].map((locator, index) =>
           locator.screenshot({
@@ -369,7 +378,7 @@ try {
         ),
       );
       const pixelMatch = images[0].equals(images[1]);
-      results.push({ state, width, pixelMatch, differences });
+      results.push({ state, width, viewportWidth, pixelMatch, differences });
       if (!pixelMatch || differences.length)
         failures.push(
           `${prefix}: ${differences.length} style/geometry differences; pixel match: ${pixelMatch}`,

@@ -679,21 +679,31 @@ button.v617-destructive.primary:active:not(:disabled) {
   padding: 12px 12px 8px;
 }
 
-@media (max-width: 360px) {
-  .v617-lifecycle-header .pre-brand {
-    gap: 5px;
+/* The frozen HTML applies compact idle/terminal spacing at 460px.
+   The 420px toolbar popup must use this layout, not the desktop preview. */
+@media (max-width: 460px) {
+  .popup.v617-session .pre-header.v617-lifecycle-header {
+    padding: 8px;
+    gap: 4px;
   }
 
-  .v617-lifecycle-header .pre-brand-mark {
-    width: 20px;
-    height: 20px;
+  .v617-lifecycle-header .pre-brand {
+    gap: 5px;
   }
 
   .v617-lifecycle-header .pre-brand strong {
     font-size: 13px;
   }
 
-  .v617-terminal-content {
+  .v617-session-content.v617-terminal-content {
+    padding: 12px;
     gap: 12px;
+  }
+}
+
+@media (max-width: 360px) {
+  .v617-lifecycle-header .pre-brand-mark {
+    width: 20px;
+    height: 20px;
   }
 }
