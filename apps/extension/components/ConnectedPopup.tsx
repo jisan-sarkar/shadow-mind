@@ -558,14 +558,14 @@ export function ManualCaptureStrip({
   );
 }
 
-export function ConnectedEmptyFeed() {
+export function ConnectedEmptyFeed({ paused = false }: { paused?: boolean } = {}) {
   return (
     <div className="b04-feed-empty">
       <span>
         <ConnectedIcon name="spark" />
       </span>
       <strong>No answers yet</strong>
-      <p>Ask AI or turn on an authorized input.</p>
+      <p>{paused ? 'Resume the session to ask AI or enable capture.' : 'Ask AI or turn on an authorized input.'}</p>
     </div>
   );
 }
