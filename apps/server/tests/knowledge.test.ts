@@ -33,7 +33,9 @@ it('enforces the decoded knowledge upload limit including base64 padding', () =>
     data: Buffer.alloc(length).toString('base64'),
   });
   expect(knowledgeUploadSchema.safeParse(document(maxKnowledgeDocumentBytes)).success).toBe(true);
-  expect(knowledgeUploadSchema.safeParse(document(maxKnowledgeDocumentBytes + 1)).success).toBe(false);
+  expect(knowledgeUploadSchema.safeParse(document(maxKnowledgeDocumentBytes + 1)).success).toBe(
+    false,
+  );
 });
 
 it('persists encrypted isolated libraries and tracks revision, ingestion, deduplication and deletion', async () => {

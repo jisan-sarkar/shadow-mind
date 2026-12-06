@@ -16,8 +16,7 @@ export function validateFile(file: File) {
   if (!file.size || file.size > (image ? 8 * 1024 * 1024 : maxDocumentBytes))
     throw new Error(image ? 'Choose an image under 8 MiB.' : 'Choose a document under 96 KiB.');
   if (file.name.length > 120) throw new Error('Choose a file with a shorter name.');
-  if (/[\p{C}/\\]/u.test(file.name))
-    throw new Error('Choose a file with a valid filename.');
+  if (/[\p{C}/\\]/u.test(file.name)) throw new Error('Choose a file with a valid filename.');
 }
 
 export async function encodeDocument(file: File): Promise<AskDocument> {

@@ -210,8 +210,7 @@ export class Archive {
     this.write(owner, {
       id,
       title:
-        previous?.title ??
-        titleOf(update?.live.cards.at(-1)?.question ?? newTranscript[0]?.text),
+        previous?.title ?? titleOf(update?.live.cards.at(-1)?.question ?? newTranscript[0]?.text),
       startedAt: capture.started,
       endedAt: ended ? now : null,
       durationMs: capture.duration + (capture.status === 'active' ? now - capture.at : 0),

@@ -337,9 +337,7 @@ export function AnswerVoice({
               >
                 <PreviewIcon
                   name={
-                    ['failed', 'blocked', 'unavailable', 'no-voices', 'load-error'].includes(
-                      status,
-                    )
+                    ['failed', 'blocked', 'unavailable', 'no-voices', 'load-error'].includes(status)
                       ? 'alert'
                       : status === 'playing'
                         ? 'audio'

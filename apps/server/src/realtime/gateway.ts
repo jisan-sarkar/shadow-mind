@@ -1334,11 +1334,7 @@ export class RealtimeGateway {
     for (const peer of this.#connections.forSession(id)) this.#send(peer, event);
   }
 
-  #end(
-    id: string,
-    reason: EndReason,
-    acknowledgement?: { peer: Peer; requestId: string },
-  ): void {
+  #end(id: string, reason: EndReason, acknowledgement?: { peer: Peer; requestId: string }): void {
     const state = this.#states.get(id);
     const snapshot = this.sessions.snapshotById(id);
     const revision = Math.max(state?.revision ?? 0, snapshot?.revision ?? 0) + 1;

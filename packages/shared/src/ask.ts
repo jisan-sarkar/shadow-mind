@@ -44,8 +44,7 @@ const encoded = (budget: number) =>
     .max(Math.ceil(budget / 3) * 4)
     .refine(
       (data) =>
-        (data.length * 3) / 4 - (data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0) <=
-        budget,
+        (data.length * 3) / 4 - (data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0) <= budget,
     );
 export const askDocumentSchema = z.strictObject({
   name: z

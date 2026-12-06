@@ -110,7 +110,8 @@ export function ConversationFeed({
                   className="quiet b05-jump"
                   aria-label="Jump to latest"
                   onClick={() => {
-                    const scroll = answersPanel.current?.querySelector<HTMLElement>('.recent-scroll');
+                    const scroll =
+                      answersPanel.current?.querySelector<HTMLElement>('.recent-scroll');
                     if (scroll) {
                       scroll.scrollTop = 0;
                       scroll.focus({ preventScroll: true });
