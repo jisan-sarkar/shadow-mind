@@ -2094,18 +2094,13 @@ try {
   await expect
     .poll(() => answerViewport.evaluate((element) => element.scrollHeight > element.clientHeight))
     .toBe(true);
+  // Batch 05 displays newest answers first. Read older content, then return to the top.
   await answerViewport.evaluate((element) => {
-    element.scrollTop = 0;
+    element.scrollTop = element.scrollHeight;
   });
   await expect(compactPopup.getByRole('button', { name: 'Jump to latest' })).toBeVisible();
   await compactPopup.getByRole('button', { name: 'Jump to latest' }).click();
-  await expect
-    .poll(() =>
-      answerViewport.evaluate(
-        (element) => element.scrollHeight - element.clientHeight - element.scrollTop,
-      ),
-    )
-    .toBeLessThan(28);
+  await expect.poll(() => answerViewport.evaluate((element) => element.scrollTop)).toBeLessThan(12);
   await compactPopup.getByRole('button', { name: 'More actions' }).click();
   await compactPopup.getByRole('button', { name: 'Quick commands' }).click();
   await expect(compactPopup.getByRole('region', { name: 'Quick commands' })).toBeVisible();
