@@ -164,7 +164,7 @@ export function AiConfiguration({
     const controller = new AbortController();
     void client
       .readAiCapabilities(controller.signal)
-      .then(setCapabilities)
+      .then((value) => { if (!controller.signal.aborted) setCapabilities(value); })
       .catch((cause: Error) => {
         if (!controller.signal.aborted)
           setFeedback({ area: 'configuration', text: cause.message, error: true });
@@ -490,7 +490,7 @@ export function AiConfiguration({
                 autoComplete="off"
                 spellCheck={false}
                 value={token}
-                onChange={(event) => setToken(event.currentTarget.value.trim())}
+                onChange={(event) => { const value = event.currentTarget.value.trim(); setToken(value); if (!value) setTokenVisible(false); }}
                 disabled={busy}
                 maxLength={128}
                 aria-describedby="admin-token-help"
