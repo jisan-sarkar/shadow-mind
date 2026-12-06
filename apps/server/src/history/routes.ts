@@ -80,7 +80,12 @@ export function registerHistoryRoutes(
     switch (value.type) {
       case 'list': {
         const query = value.query.toLocaleLowerCase();
-        const rows = previous.filter((entry) => entry.title.toLocaleLowerCase().includes(query))
+        const rows = previous.filter((entry) => {
+          if (entry.title.toLocaleLowerCase().includes(query)) return true;
+          try {
+            return archive.read(owner, entry.id).cards.some((card) => (card.question + ' ' + card.text).toLocaleLowerCase().includes(query));
+          } catch { return false; }
+        })
           .sort((a, b) => b.startedAt - a.startedAt);
         return { rows: rows.slice(value.page * 15, value.page * 15 + 15).map(({ id, title, startedAt, answers }) => ({ id, title, startedAt, answers })), more: rows.length > (value.page + 1) * 15 };
       }

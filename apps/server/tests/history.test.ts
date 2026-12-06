@@ -44,6 +44,8 @@ it('opts in, retains encrypted text across restart, searches it and isolates das
   let archive = new Archive(directory);
   try {
     const owner = account(archive, key);
+    expect(archive.installation(key)).toBe(owner);
+    expect(archive.entries(archive.installation(secret()))).toEqual([]);
     const ticket = archive.access(key);
     archive.redeem(ticket);
     expect(() => archive.redeem(ticket)).toThrow('UNAUTHENTICATED');

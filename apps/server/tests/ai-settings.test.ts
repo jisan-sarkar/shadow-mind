@@ -126,6 +126,21 @@ function mockProviders() {
   return requests;
 }
 
+it('restricts the popup history surface to each installation and validates retention', async () => {
+  app = buildApp({ ...config(), knowledgeDirectory: join(directory, 'knowledge') });
+  const first = randomBytes(32).toString('hex');
+  const second = randomBytes(32).toString('hex');
+  const route = '/api/history/popup';
+  expect((await post(route, { type: 'settings' }, first)).json()).toEqual({ days: 0, count: 0 });
+  expect((await post(route, { type: 'retention', days: 7 }, first)).json()).toEqual({ days: 7, count: 0 });
+  expect((await post(route, { type: 'settings' }, second)).json()).toEqual({ days: 0, count: 0 });
+  expect((await post(route, { type: 'list', query: '', page: 0 }, first)).json()).toEqual({ rows: [], more: false });
+  expect((await post(route, { type: 'retention', days: 1 }, first)).statusCode).toBe(400);
+  expect((await post(route, { type: 'settings' }, first, 'https://untrusted.example')).statusCode).toBe(403);
+  expect((await post(route, { type: 'settings' }, '')).statusCode).toBe(401);
+  expect((await post(route, { type: 'clear' }, first)).json()).toEqual({ ok: true });
+});
+
 it('uses a personal key only in its own session and keeps shared administration protected', async () => {
   const requests = mockProviders();
   app = buildApp(config());

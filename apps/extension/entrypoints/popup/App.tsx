@@ -47,7 +47,6 @@ import { PopupPages } from '../../components/PopupPages';
 import type { PopupPage } from '../../components/PopupPages';
 import { readKnowledgeCatalog } from '../../lib/knowledge';
 import { useExtensionTheme } from '../../lib/theme';
-import { openHistory } from '../../lib/history';
 import { checkServerHealth, LIVE_VIEWER_URL } from '../../lib/api';
 import { invitationQr, sessionInvitationUrl } from '../../lib/session-invitation';
 import type { SessionInvitation } from '../../components/SessionReady';
@@ -127,6 +126,11 @@ export default function App() {
   const live: LiveSnapshot | null =
     status.phase === 'ready' && feed?.session === status.session ? (feed?.live ?? null) : null;
   const [nestedPage, setNestedPage] = useState<PopupPage>();
+  const nestedTrigger = useRef<HTMLElement | null>(null);
+  function openNested(page: PopupPage) {
+    nestedTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setNestedPage(page);
+  }
   const [screen, setScreen] = useState<'initial' | 'session' | 'actions' | 'ready'>('initial');
   const [retryQuestion, setRetryQuestion] = useState<{ session: string; text: string }>();
   const [shareOpen, setShareOpen] = useState(false);
@@ -251,7 +255,7 @@ export default function App() {
       window.removeEventListener('keydown', closeOnEscape);
     };
   }, [shortcutsOpen]);
-  const openSettings = () => setNestedPage('settings');
+  const openSettings = () => openNested('settings');
 
   useEffect(() => {
     let active = true;
@@ -418,7 +422,7 @@ export default function App() {
     <button
       className="quiet"
       type="button"
-      onClick={() => setNestedPage('history')}
+      onClick={() => openNested('history')}
     >
       Session history
     </button>
@@ -699,15 +703,6 @@ export default function App() {
     <div className="b06-profile-field">
       <div className="pre-profile-label">
         <label htmlFor="b06-profile">Context profile</label>
-        <button
-          type="button"
-          className="pre-manage"
-          onClick={() =>
-            void openHistory('context').catch(() => setError('Could not open context profiles.'))
-          }
-        >
-          Manage profiles <SessionIcon name="external" />
-        </button>
       </div>
       <div className="v617-ended-select">
         <span aria-hidden="true">
@@ -1034,7 +1029,7 @@ export default function App() {
     void chrome.tabs
       .create({ url: chrome.runtime.getURL('options.html') + '#about-help' })
       .catch(() => setError('Could not open About & Help.'));
-  const openSessionHistory = () => setNestedPage('history');
+  const openSessionHistory = () => openNested('history');
   const validProfile = (id: string | null | undefined) =>
     id === null ||
     (typeof id === 'string' && library?.profiles.some((profile) => profile.id === id));
@@ -1081,10 +1076,16 @@ export default function App() {
       initialPage={nestedPage}
       onClose={() => {
         setNestedPage(undefined);
+        requestAnimationFrame(() => {
+          const target = nestedTrigger.current;
+          if (target?.isConnected && target.getClientRects().length) target.focus();
+          else document.querySelector<HTMLButtonElement>('button[aria-label="Settings"]')?.focus();
+        });
         setReadinessRetry((value) => value + 1);
       }}
       active={status.phase === 'ready'}
       paused={Boolean(masterPaused)}
+      captureActive={audioState === 'active' || visionState === 'active' || active}
       busy={busy}
       permissions={inputPermissions}
       revokeAll={revokeAllPermissions}
@@ -1234,9 +1235,6 @@ export default function App() {
             onCreate={() => {
               if (!creationDisabled) void run({ type: 'connect', profileId: selectedProfile });
             }}
-            onManageProfiles={() =>
-              void openHistory('context').catch(() => setError('Could not open context profiles.'))
-            }
             onCompanion={() =>
               void chrome.tabs
                 .create({ url: LIVE_VIEWER_URL })
@@ -1283,7 +1281,7 @@ export default function App() {
           void run({ type: 'connect', profileId: selectedProfile });
         }}
         onSettings={openSettings}
-        onConfigure={() => setNestedPage('ai')}
+        onConfigure={() => openNested('ai')}
         onTroubleshooting={() =>
           void chrome.tabs
             .create({ url: chrome.runtime.getURL('options.html') + '#about' })
@@ -1291,9 +1289,6 @@ export default function App() {
         }
         onAbout={openAbout}
         onHistory={openSessionHistory}
-        onManageProfiles={() =>
-          void openHistory('context').catch(() => setError('Could not open context profiles.'))
-        }
         onRetry={() => {
           setError('');
           setProviderIssue(undefined);
@@ -1325,7 +1320,7 @@ export default function App() {
         <ConnectedHeader
           shareButton={shareButton}
           moreButton={shortcutsButton}
-          onShare={() => connectedLayout ? setNestedPage('share') : setShareOpen(true)}
+          onShare={() => connectedLayout ? openNested('share') : setShareOpen(true)}
           showShare={!optionsLayout && !connectedLayout}
           shareInMenu={connectedLayout}
           compactMenu={connectedLayout}
@@ -1333,7 +1328,7 @@ export default function App() {
           statusTone={masterPaused ? 'warn' : 'good'}
           onSettings={openSettings}
           onHistory={openSessionHistory}
-          onQuickCommands={() => connectedLayout ? setNestedPage('shortcuts') : setShortcutsOpen((open) => !open)}
+          onQuickCommands={() => connectedLayout ? openNested('shortcuts') : setShortcutsOpen((open) => !open)}
           onSupport={openSupport}
           onAbout={openAbout}
         />
@@ -1891,7 +1886,7 @@ export default function App() {
                     {...(candidate?.id && { onDismiss: dismissCandidate })}
                     onOverlay={() => void selectOverlay()}
                     onCompanion={() => void run({ type: 'open-companion' })}
-                    onOptions={() => setNestedPage('instructions')}
+                    onOptions={() => openNested('instructions')}
                     overlayVisible={Boolean(overlayVisible)}
                     optionsButton={sessionActionsButton}
                   />
@@ -1916,7 +1911,7 @@ export default function App() {
               <button
                 className="quiet"
                 type="button"
-                onClick={() => setNestedPage('ai')}
+                onClick={() => openNested('ai')}
               >
                 Open AI Configuration
               </button>

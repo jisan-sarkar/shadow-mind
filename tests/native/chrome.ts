@@ -712,10 +712,15 @@ try {
       createGate = undefined;
     }
   }
-  let settingsTab = context.waitForEvent('page');
   await click('Settings');
-  const settings = await settingsTab;
-  await settings.waitForURL(`chrome-extension://${extensionId}/options.html#ai`);
+  await expect.poll(popupText).toContain('AI Configuration');
+  await click('AI Configuration');
+  await expect.poll(popupText).toContain('AI provider');
+  await expect.poll(popupText).not.toContain('Backend admin token');
+  await click('Return to workspace');
+  // Keep coverage of the separately protected legacy server administration page.
+  const settings = await context.newPage();
+  await settings.goto(`chrome-extension://${extensionId}/options.html#ai`);
   await expect(settings.getByRole('heading', { name: 'AI Configuration' })).toBeVisible();
   const settingsNav = settings.getByRole('navigation', { name: 'Settings categories' });
   if (shots) {
@@ -1417,12 +1422,10 @@ try {
   await expect
     .poll(() => sessions.snapshot(viewer.token).transcripts.length, { timeout: 10000 })
     .toBeGreaterThan(0);
-  settingsTab = context.waitForEvent('page');
   await click('Settings');
-  const activeSettings = await settingsTab;
-  await activeSettings.waitForURL(`chrome-extension://${extensionId}/options.html`);
+  await expect.poll(popupText).toContain('AI Configuration');
   await expect.poll(indicators).toEqual(capturing);
-  await activeSettings.close();
+  await click('Return to workspace');
   popup = await openPopup();
   const openPopupTarget = (await targets()).targetInfos.find(
     (entry) => entry.url === `chrome-extension://${extensionId}/popup.html`,
@@ -2168,15 +2171,15 @@ try {
   // Wait for the real menu action and page together, so a failed click cannot
   // leave an unhandled page-event rejection during browser cleanup.
   await click('More actions');
-  const [history] = await Promise.all([context.waitForEvent('page'), click('Session history')]);
-  await history.getByRole('searchbox', { name: 'Search sessions' }).fill(askText);
-  const match = history.locator('li').filter({ hasText: askText });
-  await match.getByRole('link').click();
-  await expect(history.getByRole('heading', { name: askText, exact: true })).toBeVisible();
+  await click('Session history');
+  await expect.poll(popupText).toContain('Session history');
+  await popup(`(() => { const input = document.querySelector('input[aria-label="Search saved sessions"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input, ${JSON.stringify(askText)}); input.dispatchEvent(new Event('input',{bubbles:true})); })()`);
+  await expect.poll(() => popup<boolean>("Boolean(document.querySelector('.nested-body button.nested-link'))")).toBe(true);
+  await popup("document.querySelector('.nested-body button.nested-link').click()");
+  await expect.poll(popupText).toContain('Session details');
   await expect.poll(indicators).toEqual(stopped);
-  if (shots)
-    await history.screenshot({ path: resolve(shots, 'phase7-native-session.png'), fullPage: true });
-  await history.close();
+  await toolbarShot('phase7-native-session');
+  await click('Return to workspace');
   console.log(
     'Native History retained a session, opened it with owner access, and kept capture stopped.',
   );
@@ -2378,22 +2381,22 @@ try {
   await compactPopup.setViewportSize({ width: 420, height: 598 });
   await compactPopup.getByRole('button', { name: 'More actions', exact: true }).click();
   await compactPopup.getByRole('button', { name: 'Share session', exact: true }).click();
-  const shareDialog = compactPopup.getByRole('dialog', { name: 'Share session' });
+  const shareDialog = compactPopup.getByRole('main', { name: 'Share session' });
   await expect(shareDialog).toBeVisible();
   await expect(shareDialog.getByRole('button', { name: 'Copy session link' })).toBeDisabled();
   await expect(shareDialog.getByLabel('QR code unavailable')).toBeVisible();
   await pageShot(compactPopup, 'v617-production-share-unavailable');
   await compactPopup.keyboard.press('Escape');
   await expect(shareDialog).toBeHidden();
-  await compactPopup.getByRole('button', { name: 'Session options' }).click();
-  await compactPopup.getByRole('button', { name: 'Session link & QR' }).click();
-  await expect(compactPopup.getByRole('heading', { name: 'Open session' })).toBeVisible();
-  await expect(compactPopup.getByRole('button', { name: 'Copy session link' })).toBeDisabled();
-  await pageShot(compactPopup, 'v617-production-session-ready');
-  await compactPopup.getByRole('button', { name: 'Session controls' }).click();
-  await expect(
-    compactPopup.getByRole('button', { name: 'In-Tab Overlay', exact: true }),
-  ).toBeVisible();
+  await compactPopup.getByRole('button', { name: 'Settings', exact: true }).click();
+  const nestedSettings = compactPopup.getByRole('main', { name: 'Settings' });
+  await expect(nestedSettings).toBeVisible();
+  await nestedSettings.getByRole('button', { name: 'Appearance' }).click();
+  await expect(compactPopup.getByRole('main', { name: 'Appearance' })).toBeVisible();
+  await compactPopup.getByRole('button', { name: 'Back', exact: true }).click();
+  await expect(nestedSettings).toBeVisible();
+  await compactPopup.getByRole('button', { name: 'Return to workspace' }).click();
+  await expect(compactPopup.getByRole('button', { name: 'In-Tab Overlay', exact: true })).toBeVisible();
   await compactPopup.setViewportSize({ width: 320, height: 230 });
   await compactPopup.evaluate(() => {
     const settings = new BroadcastChannel('shadow-mind-settings');
@@ -2482,12 +2485,11 @@ try {
   await expect(compactPopup.getByText('Synthetic question 0', { exact: true })).toBeVisible();
   await compactPopup.getByRole('button', { name: 'Newer answer' }).click();
   await compactPopup.getByRole('button', { name: 'More actions' }).click();
-  await compactPopup.getByRole('button', { name: 'Quick commands' }).click();
-  await expect(compactPopup.getByRole('dialog', { name: 'Quick commands' })).toBeVisible();
+  await compactPopup.getByRole('button', { name: 'Keyboard shortcuts' }).click();
+  await expect(compactPopup.getByRole('main', { name: 'Keyboard shortcuts' })).toBeVisible();
   await pageShot(compactPopup, 'fixture-popup-quick-commands');
   await compactPopup.keyboard.press('Escape');
-  await expect(compactPopup.getByRole('dialog', { name: 'Quick commands' })).toHaveCount(0);
-  await expect(compactPopup.getByRole('button', { name: 'More actions' })).toBeFocused();
+  await expect(compactPopup.getByRole('main', { name: 'Keyboard shortcuts' })).toHaveCount(0);
   for (const width of [320, 360, 380, 420, 440]) {
     await compactPopup.setViewportSize({ width, height: 598 });
     await expectNoHorizontalOverflow(compactPopup);
@@ -2584,20 +2586,18 @@ try {
     await expectNoHorizontalOverflow(compactPopup);
   }
   await compactPopup.getByRole('button', { name: 'Session options' }).click();
-  const options = compactPopup.getByRole('region', { name: 'Session actions' });
-  await expect(options.getByRole('heading', { name: 'Session options' })).toBeVisible();
-  await options.getByText('Additional context', { exact: true }).click();
-  await expect(options.getByLabel('Role and résumé context')).toBeVisible();
-  await expect(options.getByRole('combobox', { name: 'Context profile' })).toBeVisible();
-  await options.getByLabel('Role and résumé context').fill('Temporary synthetic context');
-  await expect(options.getByRole('button', { name: 'Apply context' })).toBeEnabled();
-  await options.getByRole('button', { name: 'Discard changes' }).last().click();
-  await expect(options.getByLabel('Role and résumé context')).toHaveValue('');
-  await options.getByText('Input permissions', { exact: true }).click();
-  await expect(options.getByText('Ask AI input', { exact: true })).toBeVisible();
-  await expect(options.getByText('On-demand analysis', { exact: true })).toBeVisible();
+  const instructions = compactPopup.getByRole('main', { name: 'Session instructions' });
+  await expect(instructions).toBeVisible();
+  await instructions.getByLabel('Instructions for this session').fill('Temporary synthetic context');
+  await expect(instructions.getByRole('button', { name: 'Apply instructions' })).toBeEnabled();
+  await instructions.getByRole('button', { name: 'Return to workspace' }).click();
+  await compactPopup.getByRole('button', { name: 'Settings', exact: true }).click();
+  await compactPopup.getByRole('button', { name: 'Privacy & Permissions' }).click();
+  const privacy = compactPopup.getByRole('main', { name: 'Privacy & Permissions' });
+  await expect(privacy.getByText('Ask AI input', { exact: true })).toBeVisible();
+  await expect(privacy.getByText('On-demand analysis', { exact: true })).toBeVisible();
   await expectNoHorizontalOverflow(compactPopup);
-  await options.getByRole('button', { name: 'Back to session' }).click();
+  await privacy.getByRole('button', { name: 'Return to workspace' }).click();
   await compactPopup.getByRole('button', { name: 'More input tools' }).click();
   await compactPopup.getByRole('button', { name: 'Analyze video frame' }).click();
   if (await compactPopup.getByRole('dialog', { name: 'Authorize Ask AI' }).isVisible())

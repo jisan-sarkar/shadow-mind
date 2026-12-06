@@ -24,7 +24,7 @@ const labels: Record<Page, string> = {
 };
 const providers = { groq: 'GroqCloud', openai: 'OpenAI', gemini: 'Google Gemini', claude: 'Anthropic Claude' } as const;
 type Props = {
-  initialPage: PopupPage; onClose: () => void; active: boolean; paused: boolean; busy: boolean;
+  initialPage: PopupPage; onClose: () => void; active: boolean; paused: boolean; captureActive: boolean; busy: boolean;
   permissions: SessionPermission[]; revokeAll: () => Promise<boolean>;
   invitation?: SessionInvitation | undefined; instructions: string;
   onInstructions: (text: string) => void; saveInstructions: (text: string) => Promise<boolean>;
@@ -250,6 +250,16 @@ export function PopupPages(props: Props) {
   const go=(next:Page)=>{setNotice('');setStack(old=>[...old,next]);};
   const back=()=>{setNotice('');if(stack.length===1)props.onClose();else setStack(old=>old.slice(0,-1));};
   useEffect(()=>{header.current?.focus({preventScroll:true});},[page]);
+  useEffect(() => {
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.defaultPrevented) {
+        event.preventDefault();
+        props.onClose();
+      }
+    };
+    window.addEventListener('keydown', escape);
+    return () => window.removeEventListener('keydown', escape);
+  }, [props.onClose]);
   return <main className="popup connected-popup b04-popup nested-popup" aria-label={labels[page]}>
     <header className="nested-header"><button className="icon" type="button" aria-label="Back" onClick={back}><SessionIcon name="back"/></button><h1 ref={header} tabIndex={-1}>{labels[page]}</h1><button type="button" className="icon" aria-label="Return to workspace" onClick={props.onClose}><SessionIcon name="close"/></button></header>
     <div className="nested-body">
@@ -264,6 +274,6 @@ export function PopupPages(props: Props) {
       {page==='shortcuts'&&<ShortcutsPage/>}
       {page==='instructions'&&<><label className="nested-field">Instructions for this session<textarea rows={5} maxLength={maxKnowledgeInstructions} value={props.instructions} onChange={e=>props.onInstructions(e.target.value)}/></label><button type="button" className="primary" disabled={!props.active||props.busy||props.paused} onClick={()=>void props.saveInstructions(props.instructions).then(ok=>{if(ok)props.onClose();else setNotice('Could not apply instructions.');})}>Apply instructions</button>{notice&&<p role="alert">{notice}</p>}</>}
     </div>
-    <footer className="nested-footer"><span data-connected={props.active} data-paused={props.paused}>{props.active?props.paused?'Session paused':'Session connected':'No active session'}</span><button type="button" className="quiet" onClick={props.onClose}>Workspace</button></footer>
+    <footer className="nested-footer"><span data-connected={props.active} data-paused={props.paused}>{props.active?props.paused?'Session paused':props.captureActive?'Capture active':'Session connected':'No active session'}</span><button type="button" className="quiet" onClick={props.onClose}>Workspace</button></footer>
   </main>;
 }

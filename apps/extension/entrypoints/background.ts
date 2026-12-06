@@ -1266,11 +1266,22 @@ export default defineBackground(() => {
           ? defaultAnswerPreferences
           : changes[answerPreferencesKey].newValue,
       );
-      if (preferences.success)
-        void workerCommand({
-          type: 'control',
-          action: { type: 'answer-preferences', preferences: preferences.data },
-        }).catch(() => {});
+      if (preferences.success) {
+        const prior = answerPreferencesSchema.safeParse(
+          changes[answerPreferencesKey].oldValue ?? defaultAnswerPreferences,
+        );
+        void (async () => {
+          const current = await currentSession();
+          if (!current.ok || current.status.phase !== 'ready') return;
+          const mode = prior.success && prior.data.mode === preferences.data.mode
+            ? current.status.controls?.answerPreferences?.mode ?? preferences.data.mode
+            : preferences.data.mode;
+          await workerCommand({
+            type: 'control',
+            action: { type: 'answer-preferences', preferences: { ...preferences.data, mode } },
+          });
+        })().catch(() => {});
+      }
     }
     if (area === 'local' && changes[themeKey])
       void workerCommand({ type: 'refresh-overlay' }).catch(() => {});

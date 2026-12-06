@@ -116,7 +116,7 @@ export function BeforeConnection({
   onTroubleshooting: () => void;
   onAbout: () => void;
   onHistory: () => void;
-  onManageProfiles: () => void;
+  onManageProfiles?: () => void;
   onRetry: () => void;
   onCompanion: () => void;
   error: string;
@@ -392,9 +392,11 @@ export function BeforeConnection({
                 <label id="pre-profile-label" htmlFor="pre-profile-trigger">
                   Context profile
                 </label>
-                <button type="button" className="pre-manage" onClick={onManageProfiles}>
-                  Manage profiles <Icon name="external" />
-                </button>
+                {onManageProfiles && (
+                  <button type="button" className="pre-manage" onClick={onManageProfiles}>
+                    Manage profiles <Icon name="external" />
+                  </button>
+                )}
               </div>
               <button
                 type="button"

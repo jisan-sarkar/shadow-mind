@@ -726,7 +726,7 @@ export function SessionEnded({
   profileId: string | null;
   onProfile: (id: string | null) => void;
   onCreate: () => void;
-  onManageProfiles: () => void;
+  onManageProfiles?: () => void;
   onCompanion: () => void;
   disabled: boolean;
   error?: string;
@@ -749,9 +749,11 @@ export function SessionEnded({
       <div className="v617-ended-profile">
         <div className="pre-profile-label">
           <label htmlFor={id}>Context profile</label>
-          <button className="pre-manage" type="button" onClick={onManageProfiles}>
-            Manage profiles <SessionIcon name="external" />
-          </button>
+          {onManageProfiles && (
+            <button className="pre-manage" type="button" onClick={onManageProfiles}>
+              Manage profiles <SessionIcon name="external" />
+            </button>
+          )}
         </div>
         <div className="v617-ended-select">
           <span aria-hidden="true">
