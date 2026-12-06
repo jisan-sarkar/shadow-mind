@@ -763,7 +763,12 @@ try {
   }
   await settings.setViewportSize(shortcutViewport);
   const shortcutPageOpening = context.waitForEvent('page');
-  await shortcutSettings.getByRole('button', { name: 'Manage Shortcuts' }).click();
+  await shortcutSettings.getByRole('button', { name: 'Manage shortcuts' }).click();
+  const shortcutDialog = shortcutSettings.getByRole('dialog', { name: 'Manage browser shortcuts' });
+  await expect(shortcutDialog.getByLabel('Browser settings address')).toHaveValue(
+    'chrome://extensions/shortcuts',
+  );
+  await shortcutDialog.getByRole('button', { name: 'Open browser settings' }).click();
   const shortcutPage = await shortcutPageOpening;
   await shortcutPage.waitForURL('chrome://extensions/shortcuts');
   await shortcutPage.close();
@@ -809,7 +814,7 @@ try {
   await expect(shortcutSettings.locator('.b10-assignment small[role="status"]')).toContainText(
     'commands assigned',
   );
-  await expect(shortcutSettings.getByRole('button', { name: 'Manage Shortcuts' })).toBeFocused();
+  await expect(shortcutSettings.getByRole('button', { name: 'Manage shortcuts' })).toBeFocused();
   if (shots) await shortcutSettings.screenshot({ path: resolve(shots, 'phase3-shortcuts.png') });
 
   await settingsNav.getByRole('link', { name: 'AI configuration' }).click();

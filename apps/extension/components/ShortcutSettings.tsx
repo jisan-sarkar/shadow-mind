@@ -57,11 +57,8 @@ const iconPaths: Record<string, string[]> = {
     'M8 21H5a2 2 0 0 1-2-2v-3',
   ],
   attachment: ['m8 12.5 6.7-6.7a3.2 3.2 0 0 1 4.5 4.5l-8.5 8.5a5 5 0 0 1-7.1-7.1l8.1-8.1'],
-  selection: ['M5 4v16', 'M5 7h13', 'M5 12h10', 'M5 17h13'],
-  ask: [
-    'M20 11.5a7.5 7.5 0 0 1-7.5 7.5H7l-4 2v-5.5A7.5 7.5 0 1 1 20 11.5Z',
-    'M9 10h.01M15 10h.01M9 14h6',
-  ],
+  selection: ['M4 5h16M12 5v14M8 19h8'],
+  ask: ['M4 4h16v13H9l-5 4z'],
   overlay: ['M4 4h16v16H4z', 'M4 9h16', 'M9 9v11'],
   companion: ['M3 5h18v12H3z', 'M8 21h8', 'M12 17v4'],
   info: ['M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20Z', 'M12 11v5', 'M12 7h.01'],
@@ -74,7 +71,7 @@ function ShortcutIcon({ name }: { name: string }) {
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth="1.8"
+      strokeWidth="1.75"
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
@@ -95,7 +92,9 @@ type AssignmentState =
 export function ShortcutSettings() {
   const [state, setState] = useState<AssignmentState>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
+  const [managerOpen, setManagerOpen] = useState(false);
   const [openError, setOpenError] = useState(false);
+  const managerDialog = useRef<HTMLDialogElement>(null);
   const [opening, setOpening] = useState(false);
   const [copyNotice, setCopyNotice] = useState('');
   const manage = useRef<HTMLButtonElement>(null);
@@ -142,6 +141,22 @@ export function ShortcutSettings() {
     manage.current?.focus();
   }, [state.status]);
 
+  useEffect(() => {
+    if (!managerOpen) return;
+    const dialog = managerDialog.current;
+    if (!dialog) return;
+    dialog.showModal();
+    return () => {
+      if (dialog.open) dialog.close();
+    };
+  }, [managerOpen]);
+
+  function showShortcutManager() {
+    setCopyNotice('');
+    setOpenError(false);
+    setManagerOpen(true);
+  }
+
   async function openShortcutManager() {
     if (opening) return;
     setOpening(true);
@@ -149,6 +164,7 @@ export function ShortcutSettings() {
     setCopyNotice('');
     try {
       await chrome.tabs.create({ url: managerAddress });
+      setManagerOpen(false);
     } catch {
       setOpenError(true);
     } finally {
@@ -252,9 +268,9 @@ export function ShortcutSettings() {
             className="primary shortcut-manage-button"
             type="button"
             disabled={opening}
-            onClick={() => void openShortcutManager()}
+            onClick={showShortcutManager}
           >
-            {opening ? 'Opening…' : 'Manage Shortcuts'} <ShortcutIcon name="external" />
+            Manage shortcuts <ShortcutIcon name="external" />
           </button>
         </div>
         <small>Change key assignments in your browser.</small>
@@ -301,23 +317,7 @@ export function ShortcutSettings() {
             )}
           </div>
         )}
-        {openError && (
-          <div className="b10-address">
-            <p role="alert">Could not open Chrome shortcuts. Open this address manually.</p>
-            <label htmlFor="shortcut-manager-address">Browser settings address</label>
-            <input
-              ref={address}
-              id="shortcut-manager-address"
-              readOnly
-              value={managerAddress}
-              onClick={(event) => event.currentTarget.select()}
-            />
-            <button type="button" onClick={() => void copyAddress()}>
-              <ShortcutIcon name="copy" /> Copy address
-            </button>
-            {copyNotice && <small role="status">{copyNotice}</small>}
-          </div>
-        )}
+
       </section>
       <section className="shortcut-essential-card" aria-labelledby="shortcut-essential-heading">
         <h3 id="shortcut-essential-heading">Essential shortcuts</h3>
@@ -373,13 +373,60 @@ export function ShortcutSettings() {
             type="button"
             className="shortcut-inline-link"
             disabled={opening}
-            onClick={() => void openShortcutManager()}
+            onClick={showShortcutManager}
           >
             browser settings
           </button>
           .
         </p>
       </details>
+      {managerOpen && (
+        <dialog
+          ref={managerDialog}
+          className="b10-manager-dialog"
+          aria-labelledby="b10-manager-title"
+          onCancel={(event) => {
+            event.preventDefault();
+            if (!opening) setManagerOpen(false);
+          }}
+        >
+          <h2 id="b10-manager-title">Manage browser shortcuts</h2>
+          <p>
+            Open this address in Chrome to assign or change Shadow Mind shortcuts. The installed
+            extension can read updated browser assignments when you return.
+          </p>
+          <div className="b10-address">
+            <label htmlFor="shortcut-manager-address">Browser settings address</label>
+            <input
+              ref={address}
+              id="shortcut-manager-address"
+              readOnly
+              value={managerAddress}
+              onClick={(event) => event.currentTarget.select()}
+            />
+            <button type="button" onClick={() => void copyAddress()}>
+              <ShortcutIcon name="copy" /> Copy address
+            </button>
+            {copyNotice && <small role="status">{copyNotice}</small>}
+            {openError && (
+              <p role="alert">Could not open Chrome shortcuts. Open this address manually.</p>
+            )}
+          </div>
+          <div className="b10-manager-actions">
+            <button type="button" disabled={opening} onClick={() => void openShortcutManager()}>
+              {opening ? 'Opening…' : 'Open browser settings'}
+            </button>
+            <button
+              className="primary"
+              type="button"
+              disabled={opening}
+              onClick={() => setManagerOpen(false)}
+            >
+              Close
+            </button>
+          </div>
+        </dialog>
+      )}
     </section>
   );
 }
