@@ -68,6 +68,11 @@ async function setup(url = meeting.url) {
   });
   const { default: background } = await import('../entrypoints/background');
   (background as unknown as () => void)();
+  // The worker reconciles the toolbar presentation once on startup. Verify that
+  // initial read before isolating each test's command assertions.
+  await vi.waitFor(() => expect(chrome.action.setTitle).toHaveBeenCalledOnce());
+  expect(messaging.workerCommand).toHaveBeenCalledExactlyOnceWith({ type: 'status' });
+  messaging.workerCommand.mockClear();
   const send = (command: PopupCommand, documentId = 'popup-document', inTab = false) =>
     new Promise<Reply>((resolve) => {
       listeners.mock.calls[0]?.[0](
@@ -367,11 +372,14 @@ it('restricts selection menu visibility and sends the current approved document 
   await vi.waitFor(() =>
     expect(messaging.workerCommand).toHaveBeenCalledWith({
       type: 'analysis-notice',
-      message: 'Select text on the main approved page.',
+      message: 'Unsupported selection. Select text outside editable fields.',
     }),
   );
   expect(executeScript).not.toHaveBeenCalled();
-  click({ menuItemId: menu.id }, { id: meeting.tabId, url: meeting.url });
+  click(
+    { menuItemId: menu.id, pageUrl: meeting.url },
+    { id: meeting.tabId, url: meeting.url },
+  );
   await vi.waitFor(() =>
     expect(messaging.workerCommand).toHaveBeenCalledWith({
       type: 'analysis-selection',

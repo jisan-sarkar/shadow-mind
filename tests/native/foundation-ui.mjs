@@ -25,12 +25,23 @@ async function bundledStyles(entrypoint) {
   ).join('\n');
 }
 
-const [reference, popup, settings, overlaySource] = await Promise.all([
+const [approvedHtml, reference, popup, settings, overlaySource] = await Promise.all([
+  read('tests/native/fixtures/v617-approved-html.txt'),
   read('tests/native/fixtures/v617-approved-style.txt'),
   bundledStyles('popup'),
   bundledStyles('options'),
   read('apps/extension/capture/meeting-overlay.ts'),
 ]);
+assert.equal(
+  createHash('sha256').update(approvedHtml).digest('hex'),
+  '5a132da1fc6c8c5d9945f0da9bf15c7a14ac8b7fd65d7b8a9a0fa81b2d79f72d',
+  'The approved V6.17 HTML changed',
+);
+assert.equal(
+  approvedHtml.match(/<style>([\s\S]*?)<\/style>/)?.[1],
+  reference,
+  'The foundation stylesheet must be the exact embedded approved HTML style',
+);
 const overlay = overlaySource.match(/style\.textContent = `([\s\S]*?)`;/)?.[1];
 assert(overlay, 'Missing production overlay shadow stylesheet');
 assert.equal(
@@ -169,6 +180,7 @@ if (shots) await mkdir(shots, { recursive: true });
 
 const browser = await chromium.launch();
 const records = [];
+const defaultSheets = [];
 const contracts = [];
 const mismatches = [];
 async function compareContract(pages, name, selector, keys) {
@@ -264,6 +276,7 @@ try {
         'flexShrink',
       ]);
       const pixelMatch = images[0].equals(images[1]);
+      defaultSheets.push({ surface, width, pixelMatch });
       if (!pixelMatch) mismatches.push(prefix + ': default screenshot differs');
       for (const id of controls) {
         const states = interactive.includes(id)
@@ -273,6 +286,7 @@ try {
             : ['default'];
         for (const state of states) {
           const values = [];
+          const interactionImages = [];
           for (const page of pages) {
             const control = page.locator('#' + id);
             await page.mouse.move(0, 690);
@@ -289,6 +303,10 @@ try {
             } else if (state === 'focus') {
               await page.keyboard.press('Tab');
               await control.focus();
+              assert(
+                await control.evaluate((element) => element.matches(':focus-visible')),
+                prefix + ' ' + id + ': keyboard focus was not visible',
+              );
             }
             values.push(
               await control.evaluate((element, keys) => {
@@ -296,6 +314,10 @@ try {
                 return Object.fromEntries(keys.map((key) => [key, style[key]]));
               }, properties),
             );
+            if (state !== 'default')
+              interactionImages.push(
+                await page.locator('#fixture').screenshot({ animations: 'disabled' }),
+              );
             if (state === 'active') await page.mouse.up();
           }
           const differences = Object.fromEntries(
@@ -303,7 +325,25 @@ try {
               .filter((key) => values[0][key] !== values[1][key])
               .map((key) => [key, [values[0][key], values[1][key]]]),
           );
-          records.push({ surface, width, id, state, pixelMatch, differences });
+          const interactionPixelMatch =
+            state === 'default' ? null : interactionImages[0].equals(interactionImages[1]);
+          records.push({
+            surface,
+            width,
+            id,
+            state,
+            pixelMatch: interactionPixelMatch,
+            differences,
+          });
+          if (interactionPixelMatch === false) {
+            const name = prefix + '-' + id + '-' + state;
+            mismatches.push(name + ': interaction screenshot differs');
+            if (shots)
+              await Promise.all([
+                writeFile(resolve(shots, name + '-reference.png'), interactionImages[0]),
+                writeFile(resolve(shots, name + '-actual.png'), interactionImages[1]),
+              ]);
+          }
           if (Object.keys(differences).length)
             mismatches.push(`${prefix} ${id} ${state}: ${JSON.stringify(differences)}`);
         }
@@ -378,10 +418,10 @@ try {
   if (shots)
     await writeFile(
       resolve(shots, 'v617-foundation-measurements.json'),
-      JSON.stringify({ records, contracts }, null, 2),
+      JSON.stringify({ defaultSheets, records, contracts }, null, 2),
     );
   assert.equal(mismatches.length, 0, mismatches.join('\n'));
-  log('V6.17 foundation: shared control cascade and default control-sheet screenshots match.');
+  log('V6.17 foundation: shared control cascade and default/interaction screenshots match.');
 } finally {
   await browser.close();
 }
