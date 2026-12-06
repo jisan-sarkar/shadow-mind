@@ -647,7 +647,6 @@ export class LiveAnswers {
       state.controller?.abort();
       this.#cancelAutomatic(state);
       this.#clearWaiting(state);
-      if (state.preferences.mode !== preferences.mode) this.#resetDetected(state);
     }
     if (detectionChanged) {
       // A candidate classified under an older policy is not a fresh detection.
