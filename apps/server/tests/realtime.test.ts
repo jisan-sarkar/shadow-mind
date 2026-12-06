@@ -1170,13 +1170,15 @@ describe('realtime gateway', () => {
 
   it('ends both roles and invalidates their credentials', async () => {
     const { server, created, viewer, captureClient, viewerClient } = await pair();
-    viewerClient.send({ ...request(), type: 'session.end' });
-    expect(await viewerClient.next()).toMatchObject({ type: 'ack' });
+    const ending = request();
+    viewerClient.send({ ...ending, type: 'session.end' });
+    expect(await viewerClient.next()).toEqual({ ...ending, type: 'ack' });
+    // Both credentials must already be invalid when the acknowledgement arrives.
+    expect(() => server.sessions.authenticate(created.token)).toThrow('UNAUTHENTICATED');
+    expect(() => server.sessions.authenticate(viewer.token)).toThrow('UNAUTHENTICATED');
     const ended = { version, type: 'session.ended', reason: 'requested', revision: 1 };
     expect(await viewerClient.next()).toEqual(ended);
     expect(await captureClient.next()).toEqual(ended);
-    expect(() => server.sessions.authenticate(created.token)).toThrow('UNAUTHENTICATED');
-    expect(() => server.sessions.authenticate(viewer.token)).toThrow('UNAUTHENTICATED');
   });
 
   it('closes a connection that exceeds its message-rate limit', async () => {

@@ -222,6 +222,57 @@ describe('capture session status', () => {
     }
   });
 
+  it('accepts a renewed pairing code after revoking the previous viewer', async () => {
+    const manager = new SessionManager(false, vi.fn());
+    try {
+      const original = await manager.execute({ type: 'create' });
+      transport.receive({
+        version: PROTOCOL_VERSION,
+        type: 'pairing.status',
+        paired: true,
+        mode: 'live',
+      });
+      transport.request.mockImplementationOnce(async () => {
+        transport.receive({ version: PROTOCOL_VERSION, type: 'pairing.status', paired: false });
+        return {
+          type: 'pairing.issued',
+          pairingCode: '654321',
+          pairingExpiresAt: Date.now() + 60_000,
+        };
+      });
+      await expect(manager.execute({ type: 'renew' })).resolves.toMatchObject({
+        phase: 'ready',
+        session: original.session,
+        viewerPaired: false,
+        pairingCode: '654321',
+      });
+    } finally {
+      manager.dispose();
+    }
+  });
+
+  it.each([
+    ['requested', 'ended', 'Session ended.'],
+    ['expired', 'expired', 'Session expired.'],
+    ['disconnected', 'failed', 'Connection lost'],
+    ['server_shutdown', 'failed', 'The backend stopped'],
+  ] as const)('reflects server termination reason %s', async (reason, outcome, notice) => {
+    const manager = new SessionManager(false, vi.fn());
+    try {
+      await manager.execute({ type: 'create' });
+      transport.receive({ version: PROTOCOL_VERSION, type: 'session.ended', revision: 2, reason });
+      expect(manager.status).toMatchObject({
+        phase: 'idle',
+        capture: 'idle',
+        pairingCode: null,
+        outcome,
+        notice: expect.stringContaining(notice),
+      });
+    } finally {
+      manager.dispose();
+    }
+  });
+
   it('returns to idle when both session termination requests fail', async () => {
     const changed = vi.fn();
     const manager = new SessionManager(false, changed);

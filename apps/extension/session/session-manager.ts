@@ -367,10 +367,20 @@ export class SessionManager {
       return;
     }
     if (event.type === 'session.ended') {
-      this.#reset(
-        event.reason === 'expired' ? 'Session expired.' : 'Session ended.',
-        event.reason === 'expired' ? 'expired' : 'ended',
-      );
+      switch (event.reason) {
+        case 'expired':
+          this.#reset('Session expired.', 'expired');
+          break;
+        case 'disconnected':
+          this.#reset('Connection lost. Create a session when the backend is reachable.', 'failed');
+          break;
+        case 'server_shutdown':
+          this.#reset('The backend stopped. Create a session when it is reachable again.', 'failed');
+          break;
+        case 'requested':
+          this.#reset('Session ended.', 'ended');
+          break;
+      }
       return;
     }
     if (event.type === 'error' && !event.requestId && event.error.providerIssue) {
@@ -589,13 +599,22 @@ export class SessionManager {
       this.#visionActivation
     )
       throw new Error('Pause capture before reconnecting the companion');
-    const epoch = this.#epoch;
+    const token = this.#token;
     const reply = await this.#client.request({ type: 'pairing.renew' });
-    if (epoch !== this.#epoch || reply.type !== 'pairing.issued')
+    // Revoking the old viewer can stop local input and advance the capture
+    // epoch before the server returns the replacement code.
+    if (
+      !token ||
+      token !== this.#token ||
+      this.#state.phase !== 'ready' ||
+      this.#ending ||
+      !this.#client.ready ||
+      reply.type !== 'pairing.issued'
+    )
       throw new Error('Pairing cancelled');
     this.#patch({
       viewerPaired: false,
-      viewerMode: undefined,
+      viewerMode: this.#overlay || this.#liveMeeting ? 'live' : undefined,
       pairingCode: reply.pairingCode,
       pairingExpiresAt: reply.pairingExpiresAt,
       notice: '',
