@@ -510,7 +510,11 @@ try {
     await expect.poll(consentState).toBe(false);
     await popup(`document.querySelector(${JSON.stringify(consentCheckbox)}).click()`);
     await expect.poll(consentState).toBe(true);
-    await click('Start capture');
+    const confirmation = await popup<string>(
+      `document.querySelector('section[aria-label="Capture authorization"] button.primary').textContent.trim()`,
+    );
+    assert.match(confirmation, /^(Enable audio|Enable captions|Enable video|Allow selected text|Allow frame analysis|Resume capture)$/);
+    await click(confirmation);
   }
   async function pairManual(code: string) {
     const paired = await fetch(`${base}/api/sessions/pair`, {
@@ -1055,7 +1059,10 @@ try {
   assert.equal(await popup('document.querySelector("output") === null'), true);
   await click('Session actions');
   await expectPopupFits();
-  await authorize('Use tab audio');
+  await click('Capture sources');
+  await popup(`document.querySelector('input[name="b06-audio"]:not(:checked)').click()`);
+  await expect.poll(popupText).toContain('Tab audio preferred');
+  await authorize('Enable selected source');
   await expect.poll(indicators).toEqual(capturing);
   await startFixtureAudio(meeting);
   await expect
@@ -2196,9 +2203,18 @@ try {
     await expectNoHorizontalOverflow(compactPopup);
   }
   await compactPopup.getByRole('button', { name: 'Session options' }).click();
-  await expect(compactPopup.getByLabel('Role and résumé context')).toBeVisible();
-  await compactPopup.getByText('Context profile and instructions', { exact: true }).click();
-  await expect(compactPopup.getByRole('combobox', { name: 'Context profile' })).toBeVisible();
+  const options = compactPopup.getByRole('region', { name: 'Session actions' });
+  await expect(options.getByRole('heading', { name: 'Session options' })).toBeVisible();
+  await options.getByText('Additional context', { exact: true }).click();
+  await expect(options.getByLabel('Role and résumé context')).toBeVisible();
+  await expect(options.getByRole('combobox', { name: 'Context profile' })).toBeVisible();
+  await options.getByLabel('Role and résumé context').fill('Temporary synthetic context');
+  await expect(options.getByRole('button', { name: 'Apply context' })).toBeEnabled();
+  await options.getByRole('button', { name: 'Discard changes' }).last().click();
+  await expect(options.getByLabel('Role and résumé context')).toHaveValue('');
+  await options.getByText('Input permissions', { exact: true }).click();
+  await expect(options.getByText('Ask AI input', { exact: true })).toBeVisible();
+  await expect(options.getByText('On-demand analysis', { exact: true })).toBeVisible();
   await expectNoHorizontalOverflow(compactPopup);
   await compactPopup.getByRole('button', { name: 'Back to session' }).click();
   await compactPopup.getByRole('button', { name: 'Analyze video frame' }).click();
