@@ -1786,3 +1786,35 @@ button kbd {
   gap: 10px;
   background: var(--panel);
 }
+
+/* Batch 06 authorization and permission dialog. */
+.popup .b06-modal-auth {
+  display: grid;
+  gap: 12px;
+}
+.b06-modal-auth h3 {
+  font-size: 16px;
+  margin: 0;
+}
+.b06-modal-auth .consent-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.b06-permission-dialog {
+  max-width: min(390px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  overflow: auto;
+}
+.b06-permission-dialog .danger-text {
+  color: var(--danger);
+}
+.b06-permission-dialog .v617-dialog-head {
+  margin-bottom: 12px;
+}
+.b06-permission-dialog > .muted {
+  margin: 0 0 12px;
+  line-height: 1.5;
+}
