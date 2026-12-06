@@ -1606,6 +1606,11 @@ export class SessionManager {
         )
           throw new Error('Overlay unavailable');
         if (command.action === 'close') await this.#overlayGone();
+        else if (command.action === 'open-popup') {
+          // The background opens the popup only after this document-bound check.
+          if (this.#state.phase !== 'ready' || !this.#client.ready || this.#ending)
+            throw new Error('Session unavailable');
+        } else if (command.action === 'end-session') await this.#end();
         else if (command.action === 'capture') await this.#takeLiveFrame(true);
         else if (command.action === 'allow-analysis') {
           if (this.#state.controls?.paused) throw new Error('Resume the session first.');
