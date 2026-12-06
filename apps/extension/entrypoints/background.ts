@@ -876,7 +876,7 @@ export default defineBackground(() => {
       }).then(
         async (reply) => {
           if (!reply?.ok) { respond(reply?.message ?? false); return; }
-          if (action === 'open-popup') {
+          if (action === 'open-popup' || (control.success && ((control.data.type === 'resume' && reply.status.resumePrompt) || ((control.data.type === 'audio' || control.data.type === 'vision') && control.data.enabled)))) {
             try {
               if (!chrome.action.openPopup) throw new Error('Popup unavailable');
               await chrome.action.openPopup();
