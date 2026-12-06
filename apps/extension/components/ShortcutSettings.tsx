@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { commands } from '../lib/commands';
+import '../assets/shortcuts-v617.css';
 
 type ShortcutId = keyof typeof commands;
 type ShortcutItem = { id: ShortcutId; icon: string };
@@ -166,7 +167,7 @@ export function ShortcutSettings() {
   );
 
   return (
-    <section className="shortcut-settings" aria-labelledby="shortcut-heading">
+    <section className="shortcut-settings b10-shortcuts" aria-labelledby="shortcut-heading">
       <header className="shortcut-page-heading">
         <div className="shortcut-heading-main">
           <span className="shortcut-heading-icon">
@@ -174,18 +175,22 @@ export function ShortcutSettings() {
           </span>
           <div className="shortcut-heading-copy">
             <h2 id="shortcut-heading">Keyboard Shortcuts</h2>
-            <p>Quick access to the actions you use most.</p>
+            <p>Quick access to session actions.</p>
           </div>
         </div>
-        <button
-          className="primary shortcut-manage-button"
-          type="button"
-          onClick={openShortcutManager}
-        >
-          <ShortcutIcon name="external" />
-          Manage Shortcuts
-        </button>
       </header>
+      <section className="b10-assignment" aria-label="Browser assignments">
+        <div className="b10-assignment-top">
+          <div className="b10-assignment-copy">
+            <strong>Browser assignments</strong>
+            <small role="status">{unavailable ? 'Could not read assignments' : assignments === null ? 'Reading browser shortcuts…' : Object.keys(commands).filter((id) => Boolean(assignments[id])).length + ' of ' + Object.keys(commands).length + ' commands assigned'}</small>
+          </div>
+          <button className="primary shortcut-manage-button" type="button" onClick={openShortcutManager}>
+            Manage Shortcuts <ShortcutIcon name="external" />
+          </button>
+        </div>
+        <small>Change key assignments in your browser.</small>
+      </section>
 
       {unavailable && (
         <p className="shortcut-feedback" role="alert">
@@ -201,7 +206,8 @@ export function ShortcutSettings() {
 
       <div className="shortcut-essential-card">
         <h3>Essential shortcuts</h3>
-        {renderRows(essentialShortcuts)}
+        <section className="b10-group" aria-label="Session"><h4>Session</h4>{renderRows(essentialShortcuts.slice(0, 5))}</section>
+        <section className="b10-group" aria-label="Capture"><h4>Capture</h4>{renderRows(essentialShortcuts.slice(5))}</section>
       </div>
 
       <details className="shortcut-more-card">
@@ -211,7 +217,10 @@ export function ShortcutSettings() {
             <small>5 additional commands</small>
           </span>
         </summary>
-        <div className="shortcut-more-content">{renderRows(moreShortcuts)}</div>
+        <div className="shortcut-more-content">
+          <section className="b10-group" aria-label="Capture"><h4>Capture</h4>{renderRows(moreShortcuts.slice(0, 2))}</section>
+          <section className="b10-group" aria-label="Interface"><h4>Interface</h4>{renderRows(moreShortcuts.slice(2))}</section>
+        </div>
       </details>
 
       <div className="shortcut-page-note">
