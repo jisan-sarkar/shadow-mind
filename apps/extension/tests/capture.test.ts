@@ -106,7 +106,10 @@ describe('capture resource cleanup', () => {
     const destination = {};
     const sourceConnect = vi.fn();
     const worklet = {
-      port: { onmessage: null, close: portClose },
+      port: {
+        onmessage: null as ((event: { data: Float32Array }) => void) | null,
+        close: portClose,
+      },
       connect: vi.fn(),
       disconnect: vi.fn(() => {
         throw new Error('Already disconnected');
@@ -142,18 +145,19 @@ describe('capture resource cleanup', () => {
     );
     const manager = new CaptureManager();
     try {
-      await manager.start(
-        'synthetic-stream',
-        async () => {},
-        () => {},
-      );
+      const submit = vi.fn(async () => {});
+      await manager.start('synthetic-stream', submit, () => {});
       expect(getUserMedia).toHaveBeenCalledExactlyOnceWith({
         audio: { mandatory: { chromeMediaSource: 'tab', chromeMediaSourceId: 'synthetic-stream' } },
         video: false,
       });
       expect(sourceConnect.mock.calls).toEqual([[destination], [worklet]]);
       expect(worklet.connect).toHaveBeenCalledExactlyOnceWith(destination);
+      // Stop before the queued submission microtask runs.
+      worklet.port.onmessage?.({ data: new Float32Array(3200) });
       expect(() => manager.stop()).not.toThrow();
+      await Promise.resolve();
+      expect(submit).not.toHaveBeenCalled();
       expect(stop).toHaveBeenCalledOnce();
       expect(worklet.port.onmessage).toBeNull();
       expect(portClose).toHaveBeenCalledOnce();

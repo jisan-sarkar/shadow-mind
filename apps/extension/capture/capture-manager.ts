@@ -47,7 +47,10 @@ export class CaptureManager {
         const samples = event.data as Float32Array;
         if (activity) activity(audioLevels(samples));
         void Promise.resolve()
-          .then(() => submit(audioChunk(samples, chunkSequence)))
+          .then(() => {
+            if (epoch !== this.#epoch) return;
+            return submit(audioChunk(samples, chunkSequence));
+          })
           .catch((error: unknown) => {
             if (epoch === this.#epoch) {
               this.stop();

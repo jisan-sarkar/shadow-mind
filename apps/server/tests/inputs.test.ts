@@ -256,6 +256,25 @@ describe('bounded input handling', () => {
     segment.clear();
     expect(segment.push(chunk(0))).toBeNull();
   });
+  it('preserves contiguous PCM when a valid chunk crosses the segment boundary', () => {
+    const segment = new AudioSegment();
+    const short = (sequence: number, fill: number) => ({
+      ...chunk(sequence),
+      data: Buffer.alloc(3200, fill).toString('base64'),
+    });
+    for (let i = 0; i < 19; i++) expect(segment.push(chunk(i))).toBeNull();
+    expect(segment.push(short(19, 1))).toBeNull();
+    const first = segment.push(chunk(20, 2))!;
+    expect(first.length).toBe(SEGMENT_BYTES + 44);
+    expect(first.subarray(44, -3200).every((byte) => byte === 1)).toBe(true);
+    expect(first.subarray(-3200).every((byte) => byte === 2)).toBe(true);
+    for (let i = 21; i < 40; i++) expect(segment.push(chunk(i, 3))).toBeNull();
+    const second = segment.push(short(40, 3))!;
+    expect(second.length).toBe(SEGMENT_BYTES + 44);
+    expect(second.subarray(44, 44 + 3200).every((byte) => byte === 2)).toBe(true);
+    expect(second.subarray(44 + 3200).every((byte) => byte === 3)).toBe(true);
+    segment.clear();
+  });
   it('discards incomplete audio on a sequence gap', () => {
     const segment = new AudioSegment();
     for (let i = 0; i < 19; i++) segment.push(chunk(i));
