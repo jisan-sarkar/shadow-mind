@@ -166,7 +166,7 @@ export function BeforeConnection({
     if (!panel) return;
     const trigger =
       panel === 'details' ? detailsButton : panel === 'menu' ? menuButton : profileButton;
-    const outside = (event: PointerEvent) => {
+    const outside = (event: Event) => {
       if (!(event.target instanceof Node)) return;
       if (
         !trigger.current?.contains(event.target) &&
@@ -184,9 +184,11 @@ export function BeforeConnection({
       }
     };
     document.addEventListener('pointerdown', outside);
+    document.addEventListener('focusin', outside);
     document.addEventListener('keydown', escape);
     return () => {
       document.removeEventListener('pointerdown', outside);
+      document.removeEventListener('focusin', outside);
       document.removeEventListener('keydown', escape);
     };
   }, [panel]);
