@@ -9,6 +9,31 @@ import {
 import type { Appearance } from '@shadow-mind/shared';
 
 export const themeKey = 'appearance';
+export const overlayGeometryKey = 'overlayGeometry';
+
+export function readOverlayGeometry(value: unknown, appearance: unknown) {
+  if (!value || typeof value !== 'object') return undefined;
+  const saved = value as Record<string, unknown>;
+  const { x, y, width } = saved;
+  if (
+    typeof x !== 'number' ||
+    !Number.isFinite(x) ||
+    x < 0 ||
+    x > 100000 ||
+    typeof y !== 'number' ||
+    !Number.isFinite(y) ||
+    y < 0 ||
+    y > 100000 ||
+    typeof width !== 'number' ||
+    !Number.isFinite(width) ||
+    width < 280 ||
+    width > 600 ||
+    saved.overlaySize !== readAppearance(appearance).overlaySize ||
+    saved.overlayReset !== overlayResetToken(appearance)
+  )
+    return undefined;
+  return { x: Math.round(x), y: Math.round(y), width: Math.round(width) };
+}
 
 // Local overlay reset generation, carried with the appearance record in one write.
 export function overlayResetToken(value: unknown): string | undefined {

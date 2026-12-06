@@ -540,7 +540,7 @@ export default function App() {
                           key={size}
                           aria-label={size + ' overlay size'}
                           aria-pressed={selected}
-                          onClick={() => void saveAppearance({ overlaySize: size })}
+                          onClick={() => void saveAppearance({ overlaySize: size }, true)}
                         >
                           <svg viewBox="0 0 100 76" aria-hidden="true">
                             <rect
@@ -607,7 +607,10 @@ export default function App() {
                       );
                     })}
                   </div>
-                  <small>Height adapts to the answer. Drag the header or resize the width during a session.</small>
+                  <small>
+                    Height adapts to the answer. Drag the header or resize the width during a
+                    session.
+                  </small>
                 </fieldset>
                 <div className="b11-divider" />
                 <fieldset disabled={!appearanceReady || appearanceSaving || appearanceResetOpen}>

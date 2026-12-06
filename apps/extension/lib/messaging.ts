@@ -26,6 +26,7 @@ export type OverlayRender = {
   shortcut?: string;
   appearance?: Appearance;
   overlayReset?: string | undefined;
+  overlayGeometry?: { x: number; y: number; width: number } | undefined;
   formattedAnswers?: Record<string, AnswerNode[]>;
   sourceLabels?: Record<string, string>;
   askFocus?: number;
@@ -98,6 +99,7 @@ export type WorkerCommand =
         | 'capture'
         | 'close'
         | 'open-popup'
+        | 'save-geometry'
         | 'end-session'
         | 'clear-selection'
         | { type: 'ask-draft'; draft: string }

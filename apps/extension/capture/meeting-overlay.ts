@@ -412,8 +412,8 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
       header { padding: 4px 10px; gap: 4px; touch-action: none; cursor: move; }
       header strong { flex: 0 1 auto; margin-inline-end: 0; }
       header .capture-status {
-        flex: 1; min-width: 0; font-size: 11px; white-space: nowrap;
-        overflow: hidden; text-overflow: ellipsis; margin-left: 4px;
+        flex: 1 0 auto; min-width: 0; font-size: 11px; white-space: nowrap;
+        margin-left: 4px;
       }
       header .capture-status::before { width: 6px; height: 6px; }
       header button.icon { cursor: pointer; width: 28px; min-width: 28px; }
@@ -442,6 +442,7 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
       .empty-feed { padding: 4px 0 8px; text-align: center; font-size: 12px; }
       .b13-body > .notice { margin: 0; padding: 0; }
       .b13-question { background: transparent; padding: 0; }
+      .b13-question:has(> .question-preview:not([hidden])) { display: flex; }
       .b13-question .question-preview { white-space: normal; overflow-wrap: anywhere; }
       .b13-stop { font-size: 11px; min-height: 28px; padding: 3px 6px; }
       .adaptive-resize {
@@ -465,7 +466,7 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
     const captureStatus = document.createElement('span');
     captureStatus.className = 'capture-status';
     captureStatus.setAttribute('role', 'status');
-     const audioStatus = document.createElement('span');
+    const audioStatus = document.createElement('span');
     audioStatus.className = 'b13-input-status';
     const videoStatus = document.createElement('span');
     videoStatus.className = 'b13-input-status';
@@ -1052,7 +1053,7 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
       answersButton.hidden = transcriptButton.hidden = true;
       previous.hidden = next.hidden = feedCount.hidden = isTranscript || cards.length < 2;
       copyCurrent.hidden = isTranscript || !card?.text;
-      feedHeader.hidden = !cards.length;
+      feedHeader.hidden = cards.length < 2 && !card?.text;
       previous.disabled = index >= cards.length - 1;
       next.disabled = index === 0;
       copyCurrent.disabled = !card?.text;
@@ -1117,7 +1118,10 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
     function bounds(): Bounds {
       const screen = viewport();
       const size = created.prefs?.overlaySize;
-      const width = Math.max(1, Math.min(screen.width - 24, size === 'compact' ? 300 : size === 'large' ? 480 : 360));
+      const width = Math.max(
+        1,
+        Math.min(screen.width - 24, size === 'compact' ? 300 : size === 'large' ? 480 : 360),
+      );
       return scope.shadowMindGeometry ?? {
         x: screen.x + screen.width - width - 12,
         y: screen.y + 12,
@@ -1128,8 +1132,8 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
     function clamp(box: Bounds): Bounds {
       const screen = viewport();
       const width = Math.min(Math.max(Math.min(screen.width, 280), box.width), 600, screen.width);
-      // Leave room for the idle state even when the panel is dragged down.
-      const minHeight = Math.min(88, screen.height);
+      // Keep enough room for an answer even when the panel is dragged down.
+      const minHeight = Math.min(180, screen.height);
       return {
         x: Math.max(screen.x, Math.min(screen.x + screen.width - width, box.x)),
         y: Math.max(screen.y, Math.min(screen.y + screen.height - minHeight, box.y)),
@@ -1155,11 +1159,31 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
       host.style.setProperty('max-height', `${cap}px`, 'important');
       section.style.maxHeight = `${cap}px`;
     }
+    function saveGeometry() {
+      if (!created.current.visible || !created.current.session || !scope.shadowMindGeometry) return;
+      const { x, y, width } = scope.shadowMindGeometry;
+      // Persist presentation preferences only, never session content or page URL.
+      void chrome.runtime
+        .sendMessage({
+          target: 'meeting-overlay',
+          session: created.current.session,
+          action: 'save-geometry',
+          geometry: {
+            x,
+            y,
+            width: Math.max(280, width),
+            overlaySize: created.prefs?.overlaySize ?? 'medium',
+            overlayReset: created.current.overlayReset,
+          },
+        })
+        .catch(() => {});
+    }
     function adjust(control: HTMLElement, mode: 'move' | 'resize') {
       control.classList.add(mode);
-      control.title = mode === 'move'
-        ? 'Drag header to move, or focus and use arrow keys'
-        : 'Resize width using the pointer or left and right arrow keys';
+      control.title =
+        mode === 'move'
+          ? 'Drag header to move, or focus and use arrow keys'
+          : 'Resize width using the pointer or left and right arrow keys';
       function update(start: Bounds, dx: number, dy: number) {
         maskPrevious(host);
         scope.shadowMindGeometry = clamp(
@@ -1173,7 +1197,8 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
       let pointer: { id: number; x: number; y: number; box: Bounds } | undefined;
       control.addEventListener('pointerdown', (event) => {
         if (event.button !== 0 || !event.isPrimary) return;
-        if (mode === 'move' && event.target instanceof Element && event.target.closest('button')) return;
+        if (mode === 'move' && event.target instanceof Element && event.target.closest('button'))
+          return;
         pointer = { id: event.pointerId, x: event.clientX, y: event.clientY, box: clamp(bounds()) };
         control.setPointerCapture(event.pointerId);
         control.focus({ preventScroll: true });
@@ -1184,16 +1209,25 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
           update(pointer.box, event.clientX - pointer.x, event.clientY - pointer.y);
       });
       control.addEventListener('lostpointercapture', () => {
+        if (pointer) saveGeometry();
         pointer = undefined;
       });
       control.addEventListener('keydown', (event) => {
         if (event.target !== control) return;
         const dx = event.key === 'ArrowLeft' ? -16 : event.key === 'ArrowRight' ? 16 : 0;
-        const dy = mode === 'move' ? event.key === 'ArrowUp' ? -16 : event.key === 'ArrowDown' ? 16 : 0 : 0;
+        const dy =
+          mode === 'move'
+            ? event.key === 'ArrowUp'
+              ? -16
+              : event.key === 'ArrowDown'
+                ? 16
+                : 0
+            : 0;
         if (!dx && !dy) return;
         event.preventDefault();
         event.stopPropagation();
         update(clamp(bounds()), dx, dy);
+        saveGeometry();
       });
     }
 
@@ -1358,6 +1392,8 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
   }
   scope.shadowMindOverlayReset = data.overlayReset;
   scope.shadowMindOverlaySize = data.appearance?.overlaySize;
+  if (!scope.shadowMindGeometry && data.overlayGeometry)
+    scope.shadowMindGeometry = { ...data.overlayGeometry, height: 440 };
   panel.prefs = data.appearance;
   panel.section.dataset.theme = 'dark';
   panel.section.dataset.answerSize = data.appearance?.answerSize ?? 'medium';
@@ -1461,11 +1497,10 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
   // Ask AI lives in the toolbar popup; focus requests must not expand this reader.
   const conversation = data.live?.conversation;
   const candidate = panel.mode.value === 'on-demand' ? conversation?.candidate?.text : undefined;
-  panel.questionPreview.textContent =
-    panel.mode.value === 'on-demand'
-      ? `Latest detected question · ${candidate || 'Waiting for a question…'}`
-      : '';
-  panel.questionPreview.hidden = panel.mode.value !== 'on-demand';
+  panel.questionPreview.textContent = candidate
+    ? `${candidate} · Generate from the extension popup.`
+    : '';
+  panel.questionPreview.hidden = !candidate;
   const transcriptEntries = conversation?.entries ?? [];
   const transcript = panel.transcript;
   const rows = new Map(
@@ -1533,7 +1568,9 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
   const captureStatus = paused
     ? 'Paused'
     : data.audio
-      ? data.vision ? 'Audio + video' : 'Listening'
+      ? data.vision
+        ? 'Audio + video'
+        : 'Listening'
       : data.vision
         ? 'Video on'
         : 'Ready';
@@ -1549,21 +1586,27 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
     ? 'Capture paused'
     : `Audio ${data.audio ? 'on' : 'off'} · Video ${data.vision ? 'on' : 'off'}`;
   panel.captureStatus.setAttribute('aria-label', panel.captureStatus.title);
-  panel.pause.hidden = !paused && !data.audio && !data.vision &&
-    data.controls?.audio !== 'authorization' && data.controls?.vision !== 'authorization';
-  panel.pause.replaceChildren();
-  const pauseIcon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  pauseIcon.setAttribute('viewBox', '0 0 24 24');
-  pauseIcon.setAttribute('fill', 'none');
-  pauseIcon.setAttribute('stroke', 'currentColor');
-  pauseIcon.setAttribute('stroke-width', '1.75');
-  pauseIcon.setAttribute('aria-hidden', 'true');
-  const pausePath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-  pausePath.setAttribute('d', paused ? 'M8 5v14l11-7z' : 'M8 5v14M16 5v14');
-  pauseIcon.append(pausePath);
-  panel.pause.append(pauseIcon);
-  panel.pause.setAttribute('aria-label', paused ? 'Resume session' : 'Pause session');
-  panel.pause.title = paused ? 'Resume session' : 'Pause session';
+  panel.pause.hidden =
+    !paused &&
+    !data.audio &&
+    !data.vision &&
+    data.controls?.audio !== 'authorization' &&
+    data.controls?.vision !== 'authorization';
+  if (panel.pause.dataset.action !== (paused ? 'resume' : 'pause')) {
+    panel.pause.replaceChildren();
+    const pauseIcon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    pauseIcon.setAttribute('viewBox', '0 0 24 24');
+    pauseIcon.setAttribute('fill', 'none');
+    pauseIcon.setAttribute('stroke', 'currentColor');
+    pauseIcon.setAttribute('stroke-width', '1.75');
+    pauseIcon.setAttribute('aria-hidden', 'true');
+    const pausePath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    pausePath.setAttribute('d', paused ? 'M8 5v14l11-7z' : 'M8 5v14M16 5v14');
+    pauseIcon.append(pausePath);
+    panel.pause.append(pauseIcon);
+    panel.pause.setAttribute('aria-label', paused ? 'Resume session' : 'Pause session');
+    panel.pause.title = paused ? 'Resume session' : 'Pause session';
+  }
   panel.section.dataset.paused = String(paused);
   panel.pause.dataset.action = paused ? 'resume' : 'pause';
   for (const { button, label, active, state } of [

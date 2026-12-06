@@ -154,14 +154,14 @@ it('restores session status in a top-level extension popup tab', async () => {
   expect(messaging.workerCommand).toHaveBeenCalledWith({ type: 'validate' });
 });
 
-it('focuses Ask AI in the popup if the previously selected overlay was closed', async () => {
+it.each([false, true])('focuses Ask AI in the popup with overlayReady=%s', async (overlayReady) => {
   const { onCommand } = await setup();
   messaging.workerCommand.mockResolvedValue({
     ok: true,
     status: {
       ...initialStatus(true),
       phase: 'ready',
-      overlayReady: false,
+      overlayReady,
       controls: { view: 'overlay' },
     },
   });

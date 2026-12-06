@@ -1627,7 +1627,9 @@ try {
       await meeting.bringToFront();
       const overlay = await context.newCDPSession(meeting);
       try {
-        await expect.poll(() => overlayBounds(meeting)).toMatchObject({ width: 360, withinViewport: true });
+        await expect
+          .poll(() => overlayBounds(meeting))
+          .toMatchObject({ width: 360, withinViewport: true });
         await expect.poll(async () => (await overlayBounds(meeting))?.height).toBeLessThanOrEqual(440);
         const overlayDocument = await overlay.send('DOM.getDocument', { depth: -1, pierce: true });
         function findOverlaySection(node: InspectionNode): InspectionNode | undefined {
@@ -1678,10 +1680,12 @@ try {
         expect(sizes.duplicateControls).toBe(false);
         const initial = await overlayBounds(meeting);
         assert(initial);
-        await expect.poll(async () => {
-          const { root } = await overlay.send('DOM.getDocument', { depth: -1, pierce: true });
-          return JSON.stringify(root).includes('Audio on · Video on');
-        }).toBe(true);
+        await expect
+          .poll(async () => {
+            const { root } = await overlay.send('DOM.getDocument', { depth: -1, pierce: true });
+            return JSON.stringify(root).includes('Audio on · Video on');
+          })
+          .toBe(true);
         const header = await overlay.send('Runtime.callFunctionOn', {
           objectId: resolved.object.objectId!,
           functionDeclaration: `function () {
@@ -1695,18 +1699,22 @@ try {
         await meeting.mouse.down();
         await meeting.mouse.move(move.x - 100, move.y + 55, { steps: 8 });
         await meeting.mouse.up();
-        await expect.poll(() => overlayBounds(meeting)).toMatchObject({
-          x: initial.x - 100,
-          y: initial.y + 55,
-          withinViewport: true,
-        });
+        await expect
+          .poll(() => overlayBounds(meeting))
+          .toMatchObject({
+            x: initial.x - 100,
+            y: initial.y + 55,
+            withinViewport: true,
+          });
         const resize = await overlayButton(overlay, 'Resize overlay width');
         await overlay.send('DOM.focus', { nodeId: resize.nodeId });
         await meeting.keyboard.press('ArrowRight');
-        await expect.poll(() => overlayBounds(meeting)).toMatchObject({
-          width: initial.width + 16,
-          withinViewport: true,
-        });
+        await expect
+          .poll(() => overlayBounds(meeting))
+          .toMatchObject({
+            width: initial.width + 16,
+            withinViewport: true,
+          });
         await meeting.keyboard.press('ArrowLeft');
         await expect.poll(() => overlayBounds(meeting)).toMatchObject({ width: initial.width });
         await pageShot(meeting, 'overlay-resized');
@@ -1719,7 +1727,9 @@ try {
         await pageShot(meeting, 'overlay-minimized');
         const expand = await overlayButton(overlay, 'Restore overlay');
         await meeting.mouse.click(expand.x, expand.y);
-        await expect.poll(() => overlayBounds(meeting)).toMatchObject({ width: initial.width, withinViewport: true });
+        await expect
+          .poll(() => overlayBounds(meeting))
+          .toMatchObject({ width: initial.width, withinViewport: true });
         await expect.poll(indicators).toEqual(capturing);
         for (const size of [
           { width: 360, height: 480 },
@@ -1848,6 +1858,9 @@ try {
         answerSize: 'small',
       }),
     );
+  });
+  await themeSetup.evaluate(async () => {
+    await chrome.storage.local.remove('overlayGeometry');
   });
   await themeSetup.close();
   await meeting.goto(genericFixture);

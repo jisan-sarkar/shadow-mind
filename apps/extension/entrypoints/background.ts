@@ -29,7 +29,7 @@ import { readVisibleCaption } from '../captions/visible-captions';
 import { ensureOffscreen, hasOffscreen } from '../lib/offscreen';
 import { workerCommand } from '../lib/messaging';
 import type { MeetingDocument, OverlayRender, PopupCommand, Reply } from '../lib/messaging';
-import { overlayResetToken, themeKey } from '../lib/theme';
+import { overlayGeometryKey, overlayResetToken, readOverlayGeometry, themeKey } from '../lib/theme';
 import { isShortcut, screenshotCommand } from '../lib/commands';
 import type { Shortcut } from '../lib/commands';
 import { initialStatus } from '../session/session-state';
@@ -463,7 +463,7 @@ export default defineBackground(() => {
       data &&
       (await Promise.all([
         currentShortcut(),
-        chrome.storage.local.get(themeKey).catch(() => ({})),
+        chrome.storage.local.get([themeKey, overlayGeometryKey]).catch(() => ({})),
       ]));
     const args: OverlayRender | null =
       data && presentation
@@ -484,6 +484,10 @@ export default defineBackground(() => {
             ...(presentation[0] && { shortcut: presentation[0] }),
             appearance: readAppearance((presentation[1] as Record<string, unknown>)[themeKey]),
             overlayReset: overlayResetToken((presentation[1] as Record<string, unknown>)[themeKey]),
+            overlayGeometry: readOverlayGeometry(
+              (presentation[1] as Record<string, unknown>)[overlayGeometryKey],
+              (presentation[1] as Record<string, unknown>)[themeKey],
+            ),
           }
         : null;
     const [frame] = await chrome.scripting.executeScript({
@@ -973,6 +977,7 @@ export default defineBackground(() => {
         (action !== 'capture' &&
           action !== 'close' &&
           action !== 'open-popup' &&
+          action !== 'save-geometry' &&
           action !== 'end-session' &&
           action !== 'analyze-visible' &&
           action !== 'ask-attachment' &&
@@ -984,6 +989,32 @@ export default defineBackground(() => {
           !control.success)
       )
         return false;
+      if (action === 'save-geometry') {
+        const meeting = { tabId: sender.tab.id, documentId: sender.documentId, url: sender.url };
+        void (async () => {
+          const checked = await workerCommand({
+            type: 'overlay-action',
+            action: 'save-geometry',
+            meeting,
+            session,
+          });
+          if (!checked.ok) return false;
+          const stored = await chrome.storage.local.get(themeKey);
+          const appearance = stored[themeKey];
+          const geometry = readOverlayGeometry(message.geometry, appearance);
+          if (!geometry) return false;
+          const reset = overlayResetToken(appearance);
+          await chrome.storage.local.set({
+            [overlayGeometryKey]: {
+              ...geometry,
+              overlaySize: readAppearance(appearance).overlaySize,
+              ...(reset && { overlayReset: reset }),
+            },
+          });
+          return true;
+        })().then(respond, () => respond(false));
+        return true;
+      }
       // General-page overlays may send manual questions, but never acquire
       // capture or page content through the overlay-only permission.
       if (
