@@ -2,7 +2,6 @@ import {
   AiConfiguration,
   AnswerBehavior,
   AnswerVoice,
-  ServerStatus,
   settingsSections,
   SettingsNavIcon,
 } from '@shadow-mind/ui';
@@ -13,6 +12,7 @@ import '../../assets/preferences-v617.css';
 import '../../assets/support-v617.css';
 import { CaptureSettings, useCaptureQuality } from '../../components/CaptureSettings';
 import { ShortcutSettings } from '../../components/ShortcutSettings';
+import { AboutHelp, SupportIcon, Troubleshooting } from '../../components/SupportInterfaces';
 import { openHistory } from '../../lib/history';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -51,6 +51,7 @@ function selectedCategory(): Category {
   const hash = location.hash.slice(1);
   if (['context', 'knowledge-heading'].includes(hash)) return 'behavior';
   if (hash === 'voice') return 'appearance';
+  if (hash === 'about-help') return 'server';
   return categories.find(([key]) => key === hash || anchors[key] === hash)?.[0] ?? 'ai';
 }
 
@@ -90,9 +91,11 @@ function CompanionLink({
 
 export default function App() {
   const [category, setCategory] = useState(selectedCategory);
+  const [aboutRequested, setAboutRequested] = useState(location.hash === '#about-help');
   useEffect(() => {
     const navigate = () => {
       setCategory(selectedCategory());
+      setAboutRequested(location.hash === '#about-help');
       setBehaviorResetOpen(false);
       setAppearanceResetOpen(false);
       window.scrollTo(0, 0);
@@ -489,11 +492,12 @@ export default function App() {
                 <div><h3 id="b12-your-data">Your data</h3><p className="b12-hint">Manage retained information through your authorized Web Companion account.</p></div>
                 <div className="b12-list">
                   {([
-                    ['Retention and deletion', 'Review retention policies and deletion controls.', 'data', 'Manage data and privacy'],
-                    ['Session history and exports', 'Review, export or delete retained sessions without starting capture.', 'history', 'Open session history'],
-                    ['Context documents', 'Manage documents and reusable profiles.', 'context', 'Manage context documents'],
-                  ] as const).map(([title, description, page, label]) => (
+                    ['Retention and deletion', 'Review retention policies and deletion controls.', 'data', 'Manage data and privacy', 'database'],
+                    ['Session history and exports', 'Review, export or delete retained sessions without starting capture.', 'history', 'Open session history', 'history'],
+                    ['Context documents', 'Manage documents and reusable profiles.', 'context', 'Manage context documents', 'folder'],
+                  ] as const).map(([title, description, page, label, icon]) => (
                     <div className="b12-row" key={page}>
+                      <SupportIcon name={icon} />
                       <div className="b12-row-copy"><strong>{title}</strong><small>{description}</small></div>
                       <CompanionLink page={page} label={label} />
                     </div>
@@ -503,58 +507,28 @@ export default function App() {
               <section className="b12-panel" aria-labelledby="b12-processing">
                 <h3 id="b12-processing">Privacy and processing</h3>
                 <div className="b12-facts">
-                  {[
-                    ['Authorized capture', 'Media collection requires explicit authorization and appropriate participant consent.'],
-                    ['Shared sessions', 'Share invitation links and QR codes only with intended participants.'],
-                    ['AI provider processing', 'Authorized inputs and relevant context may be sent to your configured provider.'],
-                    ['Local preferences', 'Appearance, screenshot quality, answer behavior and voice playback preferences stay in your browser profile.'],
-                    ['Provider credentials', 'Managed API credentials are encrypted in the backend store.'],
-                  ].map(([title, description]) => (
+                  {([
+                    ['Authorized capture', 'Media collection requires explicit authorization and appropriate participant consent.', 'shield'],
+                    ['Shared sessions', 'People with an active invitation may see shared answers and session context. Share invitation links and QR codes only with intended participants; guests do not receive provider credentials or capture control.', 'shield'],
+                    ['AI provider processing', 'Authorized inputs and relevant context may be sent to your configured provider.', 'cpu'],
+                    ['Local preferences', 'Appearance, screenshot quality, answer behavior and voice playback preferences stay in your browser profile.', 'drive'],
+                    ['Provider credentials', 'Managed API credentials are encrypted in the backend store.', 'key'],
+                  ] as const).map(([title, description, icon]) => (
                     <div className="b12-row" key={title}>
-                      <span className="b12-fact-icon" aria-hidden="true">ⓘ</span>
+                      <SupportIcon name={icon} />
                       <div className="b12-row-copy"><strong>{title}</strong><small>{description}</small></div>
                     </div>
                   ))}
                 </div>
-                <a className="b12-link" href="https://github.com/jisan-sarkar/shadow-mind/blob/dev/docs/privacy.md" target="_blank" rel="noreferrer noopener">Read privacy documentation</a>
+                <a className="b12-link" href="https://github.com/jisan-sarkar/shadow-mind/blob/dev/docs/privacy.md" target="_blank" rel="noreferrer noopener"><SupportIcon name="book" /> <span className="b12-row-copy">Read privacy documentation</span><SupportIcon name="external" /></a>
               </section>
               <p className="b12-note"><span aria-hidden="true">ⓘ</span> Review your AI provider’s data policies before sharing sensitive information. Ending a session cannot recall information already sent to a provider.</p>
             </section>
           )}
           {category === 'shortcuts' && <ShortcutSettings />}
           {category === 'server' && (
-            <section aria-labelledby="about">
-              <h2 id="about">Server and about</h2>
-              <p>
-                The backend address is configured when building the extension. Test connectivity
-                without starting a session.
-              </p>
-              <ServerStatus endpoint={SERVER_URL} version={chrome.runtime.getManifest().version}>
-                <div className="actions">
-                  <a
-                    href="https://github.com/jisan-sarkar/shadow-mind"
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    GitHub repository
-                  </a>
-                  <a
-                    href="https://github.com/jisan-sarkar/shadow-mind/releases"
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    Releases
-                  </a>
-                  <a
-                    href="https://github.com/jisan-sarkar/shadow-mind/blob/dev/docs/privacy.md"
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    Privacy documentation
-                  </a>
-                </div>
-              </ServerStatus>
-            </section>
+            <Troubleshooting endpoint={SERVER_URL} version={chrome.runtime.getManifest().version}
+              about={<AboutHelp version={chrome.runtime.getManifest().version} initiallyOpen={aboutRequested} />} />
           )}
         </div>
       </div>
