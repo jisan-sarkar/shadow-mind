@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { AskComposer, ConversationFeed } from '@shadow-mind/ui';
+import type { LiveSnapshot } from '@shadow-mind/shared';
 import RecentAnswers from '../../components/RecentAnswers';
 import {
   CaptureTile,
@@ -25,20 +26,46 @@ const drafts = {
   multiline: 'Compare cache strategies.\nInclude invalidation and consistency.',
   paused: '',
   transcript: '',
+  completed: '',
+  streaming: '',
+  interrupted: '',
+  failed: '',
+  'mixed-transcript': '',
 };
-const states = ['empty', 'typed', 'multiline', 'paused', 'transcript'] as const;
-type State = (typeof states)[number];
+const states = Object.keys(drafts) as (keyof typeof drafts)[];
+type State = keyof typeof drafts;
+const question = 'What are the trade-offs of a distributed cache?';
+const answer = [
+  'Caching reduces latency and repeated computation.',
+  '## Example in JavaScript',
+  '\x60\x60\x60javascript\nconst cache = new Map();\ncache.set("key", result);\n\x60\x60\x60',
+  '## Trade-offs\n- Freshness and invalidation\n- Memory usage',
+  '| Factor | Effect |\n| --- | --- |\n| Reads | Faster |\n| Storage | Higher |',
+].join('\n\n');
 function Fixture() {
   const [state, setState] = useState<State>('empty');
   const [mode, setMode] = useState<'automatic' | 'on-demand'>('automatic');
   const [action, setAction] = useState('');
   const [allowed, setAllowed] = useState(false);
+  const [retryQuestion, setRetryQuestion] = useState<{ text: string }>();
   const share = useRef<HTMLButtonElement>(null);
   const paused = state === 'paused';
   const status = { ...initialStatus(true), analysisAllowed: allowed };
+  const cardStatus = state === 'interrupted' ? 'cancelled' : state;
+  const live: LiveSnapshot | null =
+    cardStatus === 'completed' || cardStatus === 'streaming' || cardStatus === 'cancelled' || cardStatus === 'failed'
+      ? { revision: 1, armed: true, notice: null, cards: [{ id: 'fixture-answer', question, text: cardStatus === 'failed' ? '' : cardStatus === 'completed' ? answer : 'Caching reduces latency.', status: cardStatus, source: 'ask', createdAt: Date.UTC(2026, 0, 1, 10, 42) }] }
+      : state === 'mixed-transcript'
+        ? { revision: 1, armed: true, notice: null, cards: [], conversation: { entries: [
+            { id: 'fixture-caption', text: question, source: 'caption', speaker: 'unknown', final: true, timestamp: Date.UTC(2026, 0, 1, 10, 42) },
+            { id: 'fixture-audio', text: 'What are the trade-offs?', source: 'remote_audio', speaker: 'unknown', final: true, timestamp: Date.UTC(2026, 0, 1, 10, 43) },
+            { id: 'fixture-voice', text: 'Can you provide an example?', source: 'voice', speaker: 'you', final: true, timestamp: Date.UTC(2026, 0, 1, 10, 44) },
+          ] } }
+        : null;
+  const request = async () => { throw new Error('Isolated fixture: provider requests are unavailable.'); };
   const readingArea = (
-    <ConversationFeed id="fixture-session">
-      <RecentAnswers live={null} />
+    <ConversationFeed key={state} id="fixture-session" popupStyle answerCount={live?.cards.length ?? 0} paused={paused} conversation={live?.conversation}>
+      <RecentAnswers live={live} request={request} disabled={paused} onRetry={(text) => setRetryQuestion({ text })} />
     </ConversationFeed>
   );
   const toolbarTail = (
@@ -122,12 +149,12 @@ function Fixture() {
             <AskComposer
               key={state}
               compact
-              live={null}
+              popupStyle
+              live={live}
+              retryQuestion={retryQuestion}
               disabled={paused}
               initialDraft={drafts[state]}
-              request={async () => {
-                throw new Error('Isolated fixture: provider requests are unavailable.');
-              }}
+              request={request}
             />
           </div>
           <ConnectedFooter profile="General assistance" onEnd={() => setAction('End session')} />
@@ -140,6 +167,7 @@ function Fixture() {
             key={value}
             onClick={() => {
               setState(value);
+              setRetryQuestion(undefined);
               setMode('automatic');
             }}
           >
