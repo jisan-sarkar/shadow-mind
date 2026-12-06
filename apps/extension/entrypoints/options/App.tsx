@@ -90,6 +90,7 @@ export default function App() {
   useEffect(() => {
     const navigate = () => {
       setCategory(selectedCategory());
+      setBehaviorResetOpen(false);
       window.scrollTo(0, 0);
     };
     window.addEventListener('hashchange', navigate);
@@ -437,7 +438,7 @@ export default function App() {
                   data-state={preferencesSaving ? 'saving' : preferencesError ? 'error' : !preferencesReady ? 'loading' : behaviorSavedVisible ? 'saved' : 'idle'}
                   aria-live="polite">
                   <span aria-hidden="true">{preferencesSaving || (!preferencesReady && !preferencesError) ? '↻' : behaviorSavedVisible ? '✓' : 'ⓘ'}</span>
-                  {preferencesError || preferencesSaving ? answerSettingsNotice : !preferencesReady ? 'Loading preferences…' : behaviorSavedVisible ? 'Preferences saved.' : 'Changes save automatically.'}
+                  <span>{preferencesError || preferencesSaving ? answerSettingsNotice : !preferencesReady ? 'Loading preferences…' : behaviorSavedVisible ? 'Preferences saved.' : 'Changes save automatically.'}</span>
                 </p>
                 {!preferencesReady && preferencesError && <button type="button" onClick={() => setPreferenceReadAttempt((n) => n + 1)}>Retry preferences</button>}
                 <button className="quiet" type="button" disabled={!preferencesReady || preferencesSaving} onClick={() => setBehaviorResetOpen(true)}>Restore defaults</button>
