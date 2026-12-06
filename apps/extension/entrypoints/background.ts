@@ -735,7 +735,7 @@ export default defineBackground(() => {
       }
       const reply = await currentSession();
       if (!reply.ok) return await feedback(reply.message, true);
-      const { phase, controls, viewerMode, overlayReady } = reply.status;
+      const { phase, controls, viewerMode } = reply.status;
       if (command === 'end-session' || command === 'open-companion') {
         const result = await handle({ type: command === 'end-session' ? 'end' : 'open-companion' });
         if (!result.ok) await feedback(result.message, true);
@@ -770,7 +770,7 @@ export default defineBackground(() => {
       if (command === 'focus-ask') {
         const result = await workerCommand({ type: 'ask-focus' });
         if (!result.ok) await feedback(result.message, true);
-        else if (!overlayReady || controls?.view !== 'overlay') {
+        else {
           try {
             if (!chrome.action.openPopup) throw new Error('Popup unavailable');
             await chrome.action.openPopup();

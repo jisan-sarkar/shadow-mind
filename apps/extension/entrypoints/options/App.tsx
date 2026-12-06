@@ -601,13 +601,13 @@ export default function App() {
                                 : 'Large'}
                           </strong>
                           <small>
-                            {width} × {height} px
+                            {width} px wide · {height} px max height
                           </small>
                         </button>
                       );
                     })}
                   </div>
-                  <small>You can still move and resize the overlay during a session.</small>
+                  <small>Height adapts to the answer. Drag the header or resize the width during a session.</small>
                 </fieldset>
                 <div className="b11-divider" />
                 <fieldset disabled={!appearanceReady || appearanceSaving || appearanceResetOpen}>

@@ -403,6 +403,56 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
       footer { padding: 2px 6px; }
       footer button { min-height: 28px; font-size: 11px; }
       section[data-collapsed='true'] .status-row { border-bottom: 0; }
+
+      /* Adaptive answer reader: natural content height, with an internal scroll cap. */
+      section {
+        position: relative; block-size: auto; min-height: 0; border-radius: 10px;
+        overflow: hidden;
+      }
+      header { padding: 4px 10px; gap: 4px; touch-action: none; cursor: move; }
+      header strong { flex: 0 1 auto; margin-inline-end: 0; }
+      header .capture-status {
+        flex: 1; min-width: 0; font-size: 11px; white-space: nowrap;
+        overflow: hidden; text-overflow: ellipsis; margin-left: 4px;
+      }
+      header .capture-status::before { width: 6px; height: 6px; }
+      header button.icon { cursor: pointer; width: 28px; min-width: 28px; }
+      header .capture-pause { padding: 4px; }
+      section > .b13-body {
+        flex: 0 1 auto; min-height: 0; overflow: hidden; padding: 8px 12px 10px; gap: 4px;
+      }
+      .b13-feed-panel { flex: 0 1 auto; min-height: 0; }
+      .b13-feed-panel .feed { flex: 0 1 auto; min-height: 0; padding: 0; }
+      .b13-answer { margin: 0; padding: 0; }
+      .b13-answer h2 {
+        font-size: var(--answer-size); padding: 0; background: transparent;
+        color: var(--accent); margin: 0 0 8px; white-space: normal; overflow-wrap: anywhere;
+      }
+      .b13-answer .meta { display: none; }
+      .b13-answer[data-state='failed'] .meta,
+      .b13-answer[data-state='cancelled'] .meta,
+      .b13-answer[data-state='streaming'] .meta { display: block; }
+      .b13-answer .answer-actions, .b13-answer .b13-retry { display: none; }
+      .b13-answer .markdown > :last-child { margin-bottom: 0; }
+      .b13-feed-header { flex: none; margin-top: 6px; padding: 3px 18px 0 0; }
+      .b13-feed-header .copy-current { width: 28px; min-width: 28px; margin-left: auto; }
+      .b13-feed-header .copy-current svg { width: 15px; height: 15px; }
+      .b13-feed-header .history-arrow { min-width: 28px; }
+      .b13-feed-header .b13-count { display: inline; }
+      .empty-feed { padding: 4px 0 8px; text-align: center; font-size: 12px; }
+      .b13-body > .notice { margin: 0; padding: 0; }
+      .b13-question { background: transparent; padding: 0; }
+      .b13-question .question-preview { white-space: normal; overflow-wrap: anywhere; }
+      .b13-stop { font-size: 11px; min-height: 28px; padding: 3px 6px; }
+      .adaptive-resize {
+        position: absolute; right: 2px; bottom: 2px;
+        width: 20px !important; min-width: 20px !important;
+        height: 20px; min-height: 20px !important; padding: 1px;
+      }
+      .adaptive-resize svg { width: 13px; height: 13px; }
+      section[data-collapsed='true'] .adaptive-resize { display: none; }
+      section[data-collapsed='true'] header { border-bottom: 0; }
+      section[data-narrow='true'] header { padding-inline: 6px; gap: 2px; }
     `;
     const section = document.createElement('section');
     section.setAttribute('aria-label', 'Shadow Mind Live Answers');
@@ -411,17 +461,15 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
     title.textContent = 'Shadow Mind';
     const status = document.createElement('span');
     status.setAttribute('role', 'status');
+    status.className = 'notice';
     const captureStatus = document.createElement('span');
     captureStatus.className = 'capture-status';
     captureStatus.setAttribute('role', 'status');
-    const statusRow = document.createElement('div');
-    statusRow.className = 'status-row';
-    const audioStatus = document.createElement('span');
+     const audioStatus = document.createElement('span');
     audioStatus.className = 'b13-input-status';
     const videoStatus = document.createElement('span');
     videoStatus.className = 'b13-input-status';
-    statusRow.append(captureStatus, audioStatus, videoStatus, status);
-    const content = document.createElement('div');
+     const content = document.createElement('div');
     content.className = 'b13-body';
     const feedPanel = document.createElement('div');
     feedPanel.className = 'b13-feed-panel';
@@ -537,6 +585,7 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
       minimize.setAttribute('aria-expanded', String(!collapsed));
       section.dataset.collapsed = String(collapsed);
       content.hidden = footer.hidden = collapsed;
+      resize.hidden = collapsed;
       if (collapsed) {
         endConfirm.hidden = true;
         attachmentPreview.hidden = true;
@@ -564,6 +613,8 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
       pause: 'M8 5v14M16 5v14',
       play: 'M8 5v14l11-7z',
       resize: 'M20 4v16H4M20 10 10 20M20 16l-4 4',
+      copy: 'M8 8h12v12H8zM16 8V4H4v12h4',
+      check: 'M5 12l4 4L19 6',
       overlay: 'M3 4h18v16H3zM12 10h9v10',
       message: 'M4 4h16v13H9l-5 4z',
       screenshot: 'M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5',
@@ -590,12 +641,11 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
       control.setAttribute('aria-label', label);
       control.title = label;
     }
-    const move = button('Move');
-    setIcon(move, 'move', 'Move overlay');
-    setIcon(close, 'close', 'Close overlay');
+     setIcon(close, 'close', 'Close overlay');
     setIcon(minimize, 'minus', 'Minimize overlay');
     const resize = button('Resize');
-    setIcon(resize, 'resize', 'Resize overlay');
+    setIcon(resize, 'resize', 'Resize overlay width');
+    resize.classList.add('adaptive-resize');
     toolsLabel.replaceChildren(makeIcon('sliders'), 'Session controls', makeIcon('chevron'));
     const expand = button('Expand overlay', () => {
       maskPrevious(host);
@@ -637,7 +687,8 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
     const pause = button('Pause', (control) =>
       request(control, { type: created.pause.dataset.action }),
     );
-    pause.className = 'capture-pause';
+    setIcon(pause, 'pause', 'Pause session');
+    pause.classList.add('capture-pause');
     const audio = button('Audio', (control) =>
       request(control, {
         type: 'audio',
@@ -796,9 +847,7 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
       if (card) request(control, { type: 'stop', answerId: card.id });
     });
     function reviewConsent() {
-      composer.open = true;
-      authorized.focus({ preventScroll: true });
-      feedback.textContent = 'Confirm consent in Ask AI before requesting AI assistance.';
+      feedback.textContent = 'Open the extension popup to review consent and generate an answer.';
     }
     const generate = button('Generate Answer', (control) => {
       if (!authorized.checked) {
@@ -808,6 +857,7 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
       request(control, { type: 'generate', authorizedUse: true });
     });
     generate.className = 'primary';
+    stop.className = 'quiet b13-stop';
     const modeLabel = document.createElement('label');
     modeLabel.textContent = 'Answer mode';
     modeLabel.htmlFor = 'b13-answer-mode';
@@ -964,20 +1014,23 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
     next.className = 'history-arrow';
     next.setAttribute('aria-label', 'Next answer');
     next.title = 'Next answer';
+    let copyTimer: ReturnType<typeof setTimeout> | undefined;
     const copyCurrent = button('Copy', () => {
       const card = orderedCards().find(({ id }) => id === displayedAnswer);
       if (!card?.text) return;
       void navigator.clipboard.writeText(card.text).then(
         () => {
-          feedback.textContent = 'Answer copied.';
+          setIcon(copyCurrent, 'check', 'Answer copied');
+          clearTimeout(copyTimer);
+          copyTimer = setTimeout(() => setIcon(copyCurrent, 'copy', 'Copy current answer'), 1500);
         },
         () => {
           feedback.textContent = 'Could not copy this answer.';
         },
       );
     });
-    copyCurrent.className = 'copy-current';
-    copyCurrent.setAttribute('aria-label', 'Copy current answer');
+    setIcon(copyCurrent, 'copy', 'Copy current answer');
+    copyCurrent.classList.add('copy-current');
     function refreshNavigation() {
       const cards = orderedCards();
       if (selectedAnswer && !cards.some(({ id }) => id === selectedAnswer))
@@ -996,9 +1049,10 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
       for (const article of body.querySelectorAll<HTMLElement>('article[data-card]'))
         article.hidden = article.dataset.card !== displayedAnswer;
       const isTranscript = created.showingTranscript;
-      answersButton.hidden = !isTranscript;
-      transcriptButton.hidden = isTranscript;
-      previous.hidden = next.hidden = copyCurrent.hidden = isTranscript;
+      answersButton.hidden = transcriptButton.hidden = true;
+      previous.hidden = next.hidden = feedCount.hidden = isTranscript || cards.length < 2;
+      copyCurrent.hidden = isTranscript || !card?.text;
+      feedHeader.hidden = !cards.length;
       previous.disabled = index >= cards.length - 1;
       next.disabled = index === 0;
       copyCurrent.disabled = !card?.text;
@@ -1021,13 +1075,13 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
         : state.top;
       jump.hidden = created.showingTranscript
         ? feed.scrollHeight - feed.clientHeight - feed.scrollTop < 28
-        : !selectedAnswer && feed.scrollTop < 12;
+        : !selectedAnswer;
     }
     const jump = button('Latest', () => {
       const state = created.showingTranscript ? scroll.transcript : scroll.answers;
       state.following = true;
       if (!created.showingTranscript) {
-        selectedAnswer = undefined;
+        selectedAnswer = displayedAnswer = undefined;
         refreshNavigation();
       }
       restoreScroll();
@@ -1047,7 +1101,7 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
           feed === transcript
             ? feed.scrollHeight - feed.clientHeight - feed.scrollTop < 28
             : feed.scrollTop < 12;
-        jump.hidden = state.following && (feed === transcript || !selectedAnswer);
+        jump.hidden = feed === transcript ? state.following : !selectedAnswer;
       });
     }
 
@@ -1063,75 +1117,63 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
     function bounds(): Bounds {
       const screen = viewport();
       const size = created.prefs?.overlaySize;
-      const width = Math.min(
-        screen.width - 8,
-        size === 'compact' ? 300 : size === 'large' ? 480 : 360,
-      );
-      const height = Math.min(
-        screen.height - 8,
-        size === 'compact' ? 340 : size === 'large' ? 540 : 420,
-      );
-      if (created.expanded && !scope.shadowMindGeometry) {
-        const w = Math.min(screen.width, Math.max(width, 520));
-        const h = Math.min(screen.height, Math.max(height, 540));
-        const prior = scope.shadowMindGeometry ?? scope.shadowMindBeforeExpand;
-        return clamp({
-          x: prior?.x ?? screen.x + screen.width - w - 8,
-          y: prior?.y ?? screen.y + 8,
-          width: w,
-          height: h,
-        });
-      }
-      return (
-        scope.shadowMindGeometry ?? {
-          x: screen.x + screen.width - width - 8,
-          y: screen.y + 8,
-          width,
-          height,
-        }
-      );
+      const width = Math.max(1, Math.min(screen.width - 24, size === 'compact' ? 300 : size === 'large' ? 480 : 360));
+      return scope.shadowMindGeometry ?? {
+        x: screen.x + screen.width - width - 12,
+        y: screen.y + 12,
+        width,
+        height: 440,
+      };
     }
     function clamp(box: Bounds): Bounds {
       const screen = viewport();
-      const width = Math.min(Math.max(Math.min(screen.width, 280), box.width), screen.width);
-      const height = Math.min(Math.max(Math.min(screen.height, 300), box.height), screen.height);
+      const width = Math.min(Math.max(Math.min(screen.width, 280), box.width), 600, screen.width);
+      // Leave room for the idle state even when the panel is dragged down.
+      const minHeight = Math.min(88, screen.height);
       return {
         x: Math.max(screen.x, Math.min(screen.x + screen.width - width, box.x)),
-        y: Math.max(screen.y, Math.min(screen.y + screen.height - height, box.y)),
+        y: Math.max(screen.y, Math.min(screen.y + screen.height - minHeight, box.y)),
         width,
-        height,
+        height: 440,
       };
     }
     function fit() {
       const box = clamp(bounds());
       const screen = viewport();
-      if (created.collapsed) box.width = Math.min(box.width, 320);
+      if (created.collapsed) {
+        const width = Math.min(box.width, 280);
+        box.x += box.width - width;
+        box.width = width;
+      }
       for (const [key, value] of Object.entries({ width: box.width, left: box.x, top: box.y })) {
         if (host.style.getPropertyValue(key) !== `${value}px`)
           host.style.setProperty(key, `${value}px`, 'important');
       }
-      section.dataset.narrow = String(screen.width <= 400);
-      const height = created.collapsed ? 'auto' : `${box.height}px`;
-      host.style.setProperty('height', height, 'important');
-      const maxHeight = `${screen.y + screen.height - box.y}px`;
-      host.style.setProperty('max-height', maxHeight, 'important');
-      section.style.maxHeight = maxHeight;
+      section.dataset.narrow = String(box.width < 340);
+      host.style.setProperty('height', 'auto', 'important');
+      const cap = Math.max(1, Math.min(440, screen.y + screen.height - box.y));
+      host.style.setProperty('max-height', `${cap}px`, 'important');
+      section.style.maxHeight = `${cap}px`;
     }
-    function adjust(control: HTMLButtonElement, mode: 'move' | 'resize') {
+    function adjust(control: HTMLElement, mode: 'move' | 'resize') {
       control.classList.add(mode);
-      control.title = `${mode === 'move' ? 'Move' : 'Resize'} overlay with a pointer or arrow keys`;
+      control.title = mode === 'move'
+        ? 'Drag header to move, or focus and use arrow keys'
+        : 'Resize width using the pointer or left and right arrow keys';
       function update(start: Bounds, dx: number, dy: number) {
         maskPrevious(host);
         scope.shadowMindGeometry = clamp(
           mode === 'move'
             ? { ...start, x: start.x + dx, y: start.y + dy }
-            : { ...start, width: start.width + dx, height: start.height + dy },
+            : { ...start, width: start.width + dx },
         );
         fit();
+        restoreScroll();
       }
       let pointer: { id: number; x: number; y: number; box: Bounds } | undefined;
       control.addEventListener('pointerdown', (event) => {
         if (event.button !== 0 || !event.isPrimary) return;
+        if (mode === 'move' && event.target instanceof Element && event.target.closest('button')) return;
         pointer = { id: event.pointerId, x: event.clientX, y: event.clientY, box: clamp(bounds()) };
         control.setPointerCapture(event.pointerId);
         control.focus({ preventScroll: true });
@@ -1145,8 +1187,9 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
         pointer = undefined;
       });
       control.addEventListener('keydown', (event) => {
+        if (event.target !== control) return;
         const dx = event.key === 'ArrowLeft' ? -16 : event.key === 'ArrowRight' ? 16 : 0;
-        const dy = event.key === 'ArrowUp' ? -16 : event.key === 'ArrowDown' ? 16 : 0;
+        const dy = mode === 'move' ? event.key === 'ArrowUp' ? -16 : event.key === 'ArrowDown' ? 16 : 0 : 0;
         if (!dx && !dy) return;
         event.preventDefault();
         event.stopPropagation();
@@ -1247,6 +1290,7 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
       setCollapsed,
       fit,
       dispose: () => {
+        clearTimeout(copyTimer);
         created.playback?.stop();
         observer.disconnect();
         window.removeEventListener('resize', fit);
@@ -1254,7 +1298,8 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
         window.visualViewport?.removeEventListener('scroll', fit);
       },
     };
-    adjust(move, 'move');
+    header.tabIndex = 0;
+    adjust(header, 'move');
     adjust(resize, 'resize');
     const mark = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     mark.setAttribute('class', 'brand-mark');
@@ -1273,7 +1318,7 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
     markPath.setAttribute('fill', '#242425');
     markPath.setAttribute('fill-rule', 'evenodd');
     mark.append(markBackground, markPath);
-    header.append(mark, title, pause, move, minimize, expand, close);
+    header.append(mark, title, captureStatus, pause, minimize, close);
     toolsRow.append(sessionTools);
     const screenshotAttachment = button('Screenshot attachment', () => {
       composer.open = true;
@@ -1285,15 +1330,15 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
     reset.prepend(makeIcon('refresh'), ' ');
     reset.className = 'quiet';
     nav.append(audio, video, analyze, screenshotAttachment, screenshot, modeLabel, mode, reset);
-    feedHeader.append(previous, feedCount, next, jump, copyCurrent, answersButton, transcriptButton);
-    footer.append(openPopup, end, resize);
+    feedHeader.append(previous, feedCount, next, jump, copyCurrent);
+    footer.append(openPopup, end);
     openPopup.className = 'quiet';
     openPopup.prepend(makeIcon('overlay'), ' ');
     questionRow.append(questionPreview, generate);
-    feedPanel.append(body, transcript, feedHeader);
-    content.append(feedback, questionRow, feedPanel, stop, composer, toolsRow, endConfirm);
-    section.append(header, statusRow, content, footer);
-    header.setAttribute('aria-label', 'Overlay window controls');
+    feedPanel.append(body, feedHeader);
+    content.append(status, feedback, questionRow, feedPanel, stop);
+    section.append(header, content, resize);
+    header.setAttribute('aria-label', 'Move overlay with arrow keys');
     root.append(style, section);
     document.documentElement.append(host);
     observer.observe(document.documentElement, { childList: true });
@@ -1347,7 +1392,8 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
   const paused = Boolean(data.controls?.paused);
   panel.mode.value = data.controls?.answerPreferences?.mode ?? 'automatic';
   panel.mode.disabled = paused || panel.mode.getAttribute('aria-busy') === 'true';
-  panel.generate.hidden = panel.mode.value !== 'on-demand';
+  // On-demand generation is initiated in the popup, not from the reader.
+  panel.generate.hidden = true;
   panel.generate.disabled =
     paused ||
     !data.live?.conversation?.candidate ||
@@ -1412,12 +1458,7 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
     }
   }
   panel.updateSend();
-  if (data.askFocus && data.askFocus !== panel.focus) {
-    panel.focus = data.askFocus;
-    if (panel.collapsed) panel.setCollapsed(false);
-    panel.composer.open = true;
-    panel.textarea.focus({ preventScroll: true });
-  }
+  // Ask AI lives in the toolbar popup; focus requests must not expand this reader.
   const conversation = data.live?.conversation;
   const candidate = panel.mode.value === 'on-demand' ? conversation?.candidate?.text : undefined;
   panel.questionPreview.textContent =
@@ -1481,8 +1522,7 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
         : conversation?.waiting
           ? ['Waiting for question completion…']
           : []),
-    ...(data.controls?.knowledgeProfile ? [data.controls.knowledgeProfile.name] : []),
-    ...(data.capturing
+     ...(data.capturing
       ? ['Processing screenshot']
       : data.analyzing
         ? ['Analyzing input…']
@@ -1493,9 +1533,9 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
   const captureStatus = paused
     ? 'Paused'
     : data.audio
-      ? 'Listening'
+      ? data.vision ? 'Audio + video' : 'Listening'
       : data.vision
-        ? 'Video capture active'
+        ? 'Video on'
         : 'Ready';
   panel.audioStatus.hidden = panel.videoStatus.hidden = paused;
   panel.audioStatus.textContent = `Audio ${data.audio ? 'on' : 'off'}`;
@@ -1505,8 +1545,25 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
   panel.captureStatus.dataset.paused = String(paused);
   panel.captureStatus.dataset.idle = String(!data.audio && !data.vision && !paused);
   if (panel.status.textContent !== status) panel.status.textContent = status;
-  panel.pause.textContent = paused ? 'Resume' : 'Pause';
-  panel.pause.className = paused ? 'capture-pause primary' : 'capture-pause';
+  panel.captureStatus.title = paused
+    ? 'Capture paused'
+    : `Audio ${data.audio ? 'on' : 'off'} · Video ${data.vision ? 'on' : 'off'}`;
+  panel.captureStatus.setAttribute('aria-label', panel.captureStatus.title);
+  panel.pause.hidden = !paused && !data.audio && !data.vision &&
+    data.controls?.audio !== 'authorization' && data.controls?.vision !== 'authorization';
+  panel.pause.replaceChildren();
+  const pauseIcon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  pauseIcon.setAttribute('viewBox', '0 0 24 24');
+  pauseIcon.setAttribute('fill', 'none');
+  pauseIcon.setAttribute('stroke', 'currentColor');
+  pauseIcon.setAttribute('stroke-width', '1.75');
+  pauseIcon.setAttribute('aria-hidden', 'true');
+  const pausePath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  pausePath.setAttribute('d', paused ? 'M8 5v14l11-7z' : 'M8 5v14M16 5v14');
+  pauseIcon.append(pausePath);
+  panel.pause.append(pauseIcon);
+  panel.pause.setAttribute('aria-label', paused ? 'Resume session' : 'Pause session');
+  panel.pause.title = paused ? 'Resume session' : 'Pause session';
   panel.section.dataset.paused = String(paused);
   panel.pause.dataset.action = paused ? 'resume' : 'pause';
   for (const { button, label, active, state } of [
@@ -1805,7 +1862,9 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
     empty.className = 'empty-feed';
     empty.textContent = paused
       ? 'Session paused. Your answers will remain here.'
-      : 'No answers yet. Ask AI or wait for a question to be detected.';
+      : data.audio || data.vision
+        ? 'Waiting for your next question…'
+        : 'Ready. Ask AI from the extension popup.';
     panel.body.replaceChildren(empty);
   }
   panel.transcript.querySelector('.b13-transcript-empty')?.remove();
@@ -1819,6 +1878,7 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
   }
   panel.updateSend();
   panel.refreshNavigation();
+  panel.fit();
   panel.restoreScroll();
   return true;
 }

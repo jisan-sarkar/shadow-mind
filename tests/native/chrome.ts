@@ -1627,7 +1627,8 @@ try {
       await meeting.bringToFront();
       const overlay = await context.newCDPSession(meeting);
       try {
-        await expect.poll(() => overlayBounds(meeting)).toMatchObject({ width: 360, height: 420 });
+        await expect.poll(() => overlayBounds(meeting)).toMatchObject({ width: 360, withinViewport: true });
+        await expect.poll(async () => (await overlayBounds(meeting))?.height).toBeLessThanOrEqual(440);
         const overlayDocument = await overlay.send('DOM.getDocument', { depth: -1, pierce: true });
         function findOverlaySection(node: InspectionNode): InspectionNode | undefined {
           if (node.nodeName === 'SECTION' && node.attributes?.includes('Shadow Mind Live Answers'))
@@ -1653,88 +1654,61 @@ try {
           blur: 'blur(5px)',
         });
         await pageShot(meeting, 'overlay-default');
-        const transcriptButton = await overlayButton(overlay, 'Transcript');
-        await meeting.mouse.click(transcriptButton.x, transcriptButton.y);
-        await expect
-          .poll(async () => {
-            const { root } = await overlay.send('DOM.getDocument', { depth: -1, pierce: true });
-            return JSON.stringify(root).includes('Unknown speaker');
-          })
-          .toBe(true);
-        if (shots)
-          await meeting.screenshot({ path: resolve(shots, 'phase5-overlay-transcript.png') });
-        const answersButton = await overlayButton(overlay, 'Answers');
-        await meeting.mouse.click(answersButton.x, answersButton.y);
-        // The real injected overlay exposes both feed controls and the same capture state.
-        const feedNodes = await overlay.send('DOM.getDocument', { depth: -1, pierce: true });
-        assert(JSON.stringify(feedNodes.root).includes('Answers'));
-        assert(JSON.stringify(feedNodes.root).includes('Transcript'));
-        const endOverlay = await overlayButton(overlay, 'End session');
-        await meeting.mouse.click(endOverlay.x, endOverlay.y);
-        await expect
-          .poll(async () => {
-            const { root } = await overlay.send('DOM.getDocument', { depth: -1, pierce: true });
-            return JSON.stringify(root).includes('Confirm end session');
-          })
-          .toBe(true);
-        const cancelOverlayEnd = await overlayButton(overlay, 'Cancel');
-        await meeting.mouse.click(cancelOverlayEnd.x, cancelOverlayEnd.y);
-        await expect.poll(indicators).toEqual(capturing);
-        console.log('Native transcript synchronized between popup, overlay and companion.');
+        const adaptive = await overlay.send('Runtime.callFunctionOn', {
+          objectId: resolved.object.objectId!,
+          functionDeclaration: `function () {
+            const feed = this.querySelector('.feed');
+            const article = [...feed.querySelectorAll('article')].find(node => !node.hidden);
+            const answer = article.querySelector('.markdown');
+            const original = [...answer.childNodes];
+            answer.textContent = 'Short answer.';
+            const short = this.getBoundingClientRect().height;
+            answer.textContent = 'A longer answer with multiple words. '.repeat(100);
+            const long = this.getBoundingClientRect().height;
+            const scrolls = feed.scrollHeight > feed.clientHeight;
+            answer.replaceChildren(...original);
+            return { short, long, scrolls, duplicateControls: !!this.querySelector('.composer, .session-tools, footer') };
+          }`,
+          returnByValue: true,
+        });
+        const sizes = adaptive.result.value;
+        expect(sizes.short).toBeLessThan(sizes.long);
+        expect(sizes.long).toBeLessThanOrEqual(440);
+        expect(sizes.scrolls).toBe(true);
+        expect(sizes.duplicateControls).toBe(false);
         const initial = await overlayBounds(meeting);
         assert(initial);
-        await expect
-          .poll(async () => {
-            const { root } = await overlay.send('DOM.getDocument', { depth: -1, pierce: true });
-            const text = JSON.stringify(root);
-            return text.includes('Listening') && text.includes('Audio on') && text.includes('Video on');
-          })
-          .toBe(true);
-        const move = await overlayButton(overlay, 'Move overlay');
-        await overlay.send('DOM.focus', { nodeId: move.nodeId });
-        await meeting.keyboard.press('ArrowLeft');
-        await expect
-          .poll(() => overlayBounds(meeting))
-          .toMatchObject({
-            x: initial.x - 16,
-            withinViewport: true,
-          });
-        await meeting.keyboard.press('ArrowRight');
-        await expect.poll(() => overlayBounds(meeting)).toMatchObject({ x: initial.x });
+        await expect.poll(async () => {
+          const { root } = await overlay.send('DOM.getDocument', { depth: -1, pierce: true });
+          return JSON.stringify(root).includes('Audio on · Video on');
+        }).toBe(true);
+        const header = await overlay.send('Runtime.callFunctionOn', {
+          objectId: resolved.object.objectId!,
+          functionDeclaration: `function () {
+            const r = this.querySelector('header').getBoundingClientRect();
+            return { x: r.left + 30, y: r.top + r.height / 2 };
+          }`,
+          returnByValue: true,
+        });
+        const move = header.result.value;
         await meeting.mouse.move(move.x, move.y);
         await meeting.mouse.down();
         await meeting.mouse.move(move.x - 100, move.y + 55, { steps: 8 });
         await meeting.mouse.up();
-        await expect
-          .poll(() => overlayBounds(meeting))
-          .toMatchObject({
-            x: initial.x - 100,
-            y: initial.y + 55,
-            withinViewport: true,
-          });
-        const resize = await overlayButton(overlay, 'Resize');
+        await expect.poll(() => overlayBounds(meeting)).toMatchObject({
+          x: initial.x - 100,
+          y: initial.y + 55,
+          withinViewport: true,
+        });
+        const resize = await overlayButton(overlay, 'Resize overlay width');
         await overlay.send('DOM.focus', { nodeId: resize.nodeId });
-        await meeting.keyboard.press('ArrowDown');
-        await expect
-          .poll(() => overlayBounds(meeting))
-          .toMatchObject({
-            height: initial.height + 16,
-            withinViewport: true,
-          });
-        await meeting.keyboard.press('ArrowUp');
-        await expect.poll(() => overlayBounds(meeting)).toMatchObject({ height: initial.height });
-        console.log('Native overlay responded to keyboard move and resize actions.');
-        await meeting.mouse.move(resize.x, resize.y);
-        await meeting.mouse.down();
-        await meeting.mouse.move(resize.x + 95, resize.y + 45, { steps: 8 });
-        await meeting.mouse.up();
-        await expect
-          .poll(() => overlayBounds(meeting))
-          .toMatchObject({
-            width: initial.width + 95,
-            height: initial.height + 45,
-            withinViewport: true,
-          });
+        await meeting.keyboard.press('ArrowRight');
+        await expect.poll(() => overlayBounds(meeting)).toMatchObject({
+          width: initial.width + 16,
+          withinViewport: true,
+        });
+        await meeting.keyboard.press('ArrowLeft');
+        await expect.poll(() => overlayBounds(meeting)).toMatchObject({ width: initial.width });
         await pageShot(meeting, 'overlay-resized');
         const minimize = await overlayButton(overlay, 'Minimize overlay');
         await meeting.mouse.click(minimize.x, minimize.y);
@@ -1745,14 +1719,7 @@ try {
         await pageShot(meeting, 'overlay-minimized');
         const expand = await overlayButton(overlay, 'Restore overlay');
         await meeting.mouse.click(expand.x, expand.y);
-        const restored = await overlayBounds(meeting);
-        assert(restored);
-        const enlarge = await overlayButton(overlay, 'Expand overlay');
-        await meeting.mouse.click(enlarge.x, enlarge.y);
-        await expect.poll(() => overlayBounds(meeting)).toMatchObject({ withinViewport: true });
-        const restoreSize = await overlayButton(overlay, 'Restore previous size');
-        await meeting.mouse.click(restoreSize.x, restoreSize.y);
-        await expect.poll(() => overlayBounds(meeting)).toMatchObject(restored);
+        await expect.poll(() => overlayBounds(meeting)).toMatchObject({ width: initial.width, withinViewport: true });
         await expect.poll(indicators).toEqual(capturing);
         for (const size of [
           { width: 360, height: 480 },
@@ -1895,6 +1862,7 @@ try {
   await click('In-Tab Overlay');
   await expectToolbarPopupClosed();
   await expect.poll(() => overlayBounds(meeting)).not.toBeNull();
+  await expect.poll(async () => (await overlayBounds(meeting))?.height).toBeLessThan(130);
   popup = await openPopup();
   await expect
     .poll(() =>
@@ -2160,56 +2128,10 @@ try {
         );
       })
       .toBe(true);
-    const askNodes = await analysisOverlay.send('DOM.getDocument', { depth: -1, pierce: true });
-    function findComposer(node: InspectionNode): InspectionNode | undefined {
-      if (node.nodeName === 'DETAILS' && node.attributes?.includes('composer')) return node;
-      return [...(node.children ?? []), ...(node.shadowRoots ?? [])]
-        .map(findComposer)
-        .find(Boolean);
-    }
-    const composer = findComposer(askNodes.root);
-    assert(composer, 'Ask AI overlay composer missing');
-    const resolved = await analysisOverlay.send('DOM.resolveNode', { nodeId: composer.nodeId });
-    const result = await analysisOverlay.send('Runtime.callFunctionOn', {
-      objectId: resolved.object.objectId!,
-      functionDeclaration: `function () {
-        this.open = true;
-        const field = this.querySelector('textarea');
-        this.querySelector('input[type="checkbox"]').click();
-        field.value = 'Can you answer from the overlay?';
-        field.dispatchEvent(new Event('input', { bubbles: true }));
-        const send = [...this.querySelectorAll('button')].find((button) => button.textContent === 'Send');
-        const enabled = !send.disabled;
-        if (enabled) send.click();
-        return enabled;
-      }`,
-      returnByValue: true,
-    });
-    assert.equal(result.result.value, true);
-    await expect
-      .poll(async () => {
-        const { root } = await analysisOverlay.send('DOM.getDocument', { depth: -1, pierce: true });
-        return JSON.stringify(root).includes('Can you answer from the overlay?');
-      })
-      .toBe(true);
-    await expect
-      .poll(async () => {
-        const result = await analysisOverlay.send('Runtime.callFunctionOn', {
-          objectId: resolved.object.objectId!,
-          functionDeclaration: "function () { return this.querySelector('textarea').value; }",
-          returnByValue: true,
-        });
-        return result.result.value;
-      })
-      .toBe('');
-    await analysisOverlay.send('Runtime.callFunctionOn', {
-      objectId: resolved.object.objectId!,
-      functionDeclaration: `function () {
-        const field = this.querySelector('textarea');
-        field.value = 'Synthetic unsent overlay draft';
-        field.dispatchEvent(new Event('input', { bubbles: true }));
-      }`,
-    });
+    // Ask AI is now exclusively in the toolbar popup. Hiding and reopening
+    // the reader must preserve the session and its answers.
+    const reader = await analysisOverlay.send('DOM.getDocument', { depth: -1, pierce: true });
+    expect(JSON.stringify(reader.root)).not.toContain('"composer"');
     popup = await openPopup();
     await click('Hide overlay');
     await expect.poll(() => overlayBounds(meeting)).toBeNull();
@@ -2217,31 +2139,6 @@ try {
     await click('In-Tab Overlay');
     await expectToolbarPopupClosed();
     await expect.poll(() => overlayBounds(meeting)).not.toBeNull();
-    const restoredNodes = await analysisOverlay.send('DOM.getDocument', {
-      depth: -1,
-      pierce: true,
-    });
-    const restoredComposer = findComposer(restoredNodes.root);
-    assert(restoredComposer, 'Restored Ask AI overlay composer missing');
-    const restored = await analysisOverlay.send('DOM.resolveNode', {
-      nodeId: restoredComposer.nodeId,
-    });
-    const restoredDraft = await analysisOverlay.send('Runtime.callFunctionOn', {
-      objectId: restored.object.objectId!,
-      functionDeclaration: "function () { return this.querySelector('textarea').value; }",
-      returnByValue: true,
-    });
-    assert.equal(restoredDraft.result.value, 'Synthetic unsent overlay draft');
-    if (shots) {
-      await analysisOverlay.send('Runtime.callFunctionOn', {
-        objectId: restored.object.objectId!,
-        functionDeclaration: `function () {
-          this.open = true;
-          this.parentElement.querySelector('.session-tools').open = true;
-        }`,
-      });
-      await pageShot(meeting, 'overlay-expanded-composer-and-controls');
-    }
     if (shots) await meeting.screenshot({ path: resolve(shots, 'phase4-overlay.png') });
   } finally {
     await analysisOverlay.detach();

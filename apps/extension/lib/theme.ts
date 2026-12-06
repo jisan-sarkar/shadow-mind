@@ -17,9 +17,9 @@ export function overlayResetToken(value: unknown): string | undefined {
 }
 
 export const overlayDimensions = {
-  compact: [300, 340],
-  medium: [360, 420],
-  large: [480, 540],
+  compact: [300, 440],
+  medium: [360, 440],
+  large: [480, 440],
 } as const;
 
 function readStoredAppearance(value: unknown): Appearance {
