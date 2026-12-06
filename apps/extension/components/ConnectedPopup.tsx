@@ -66,7 +66,7 @@ function PopupMenu({
   const panel = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
-    panel.current?.querySelector('button')?.focus({ preventScroll: true });
+    panel.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true });
     const outside = (event: Event) => {
       if (
         event.target instanceof Node &&
