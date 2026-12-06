@@ -534,3 +534,8 @@
   .sm-mode-row { gap: 4px; }
   .sm-companion-footer { padding-bottom: max(5px, env(safe-area-inset-bottom)); }
 }
+
+.sm-companion .sm-confirm-dialog { color: var(--ink); width: min(calc(100% - 32px), 380px); margin: auto; }
+.sm-companion .sm-confirm-dialog:not([open]) { display: none; }
+.sm-confirm-dialog::backdrop { background: rgb(0 0 0 / 55%); }
+.sm-preferences-body > a { display: inline-block; margin-top: 16px; }

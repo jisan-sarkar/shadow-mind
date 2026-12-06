@@ -8,6 +8,7 @@ import '@shadow-mind/ui/ask.css';
 import { liveSourceLabels, providerIssueMessage, defaultAnswerPreferences } from '@shadow-mind/shared';
 import { lazy, memo, Suspense, useEffect, useRef, useState } from 'react';
 import type { LiveSnapshot } from '@shadow-mind/shared';
+import type { ReactNode } from 'react';
 import { useSession } from '../session/useSession';
 
 const AnswerContent = lazy(() => import('../components/AnswerContent'));
@@ -128,11 +129,32 @@ function CompanionReader({ live, request, disabled, audioBlocked, notice, invite
   );
 }
 
+function CompanionDialog({ label, close, children }: { label: string; close: () => void; children: ReactNode }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const element = dialog.current;
+    const previous = document.activeElement;
+    element?.showModal();
+    return () => {
+      element?.close();
+      if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
+    };
+  }, []);
+  return (
+    <dialog ref={dialog} className="sm-confirm-dialog" aria-label={label} onCancel={(event) => { event.preventDefault(); close(); }}>
+      {children}
+    </dialog>
+  );
+}
+
 export default function LivePage() {
   const session = useSession();
   const navigate = useNavigate();
   const { live, phase, capture, controls, invited } = session;
   const [preferencesOpen, setPreferencesOpen] = useState(false);
+  const [contextOpen, setContextOpen] = useState(false);
+  const [profile, setProfile] = useState('');
+  const [profileNotice, setProfileNotice] = useState('');
   const [consentOpen, setConsentOpen] = useState(false);
   const [consent, setConsent] = useState(false);
   const [endOpen, setEndOpen] = useState(false);
@@ -160,12 +182,15 @@ export default function LivePage() {
       setConsent(false);
       setConsentOpen(false);
       setPreferencesOpen(false);
+      setContextOpen(false);
+      setProfile('');
+      setProfileNotice('');
       setEndOpen(false);
     }
   }, [showingFeed]);
   useEffect(() => {
-    if (preferencesOpen) preferencesTitle.current?.focus();
-  }, [preferencesOpen]);
+    if (preferencesOpen || contextOpen) preferencesTitle.current?.focus();
+  }, [preferencesOpen, contextOpen]);
   const status = phase === 'reconnecting' ? 'Reconnecting' : paused ? 'Paused' : showingFeed ? 'Connected' : phase === 'connecting' ? 'Connecting…' : 'Not connected';
   const captureStatus = paused ? 'Capture paused' : controls?.audio === 'authorization' || controls?.vision === 'authorization' ? 'Awaiting authorization' : controls?.audio === 'active' && controls?.vision === 'active' ? 'Audio + video active' : controls?.audio === 'active' || capture === 'active' ? 'Audio active' : controls?.vision === 'active' ? 'Video active' : 'Capture off';
   const header = (
@@ -188,7 +213,7 @@ export default function LivePage() {
   );
   return (
     <main id="main-content" tabIndex={-1} className="sm-companion">
-      <div className="sm-companion-workspace" hidden={preferencesOpen}>
+      <div className="sm-companion-workspace" hidden={preferencesOpen || contextOpen}>
         {header}
         {!invited && <>
           <section className="sm-session-controls" aria-label="Session controls">
@@ -219,6 +244,7 @@ export default function LivePage() {
         {!invited && <div className="sm-composer-wrap">
           <AskComposer compact popupStyle request={session.ask} live={live} imagePickerRef={imagePicker}
             consentValue={consent} onRequestConsent={() => setConsentOpen(true)} onReviewPermissions={() => setConsentOpen(true)}
+            onSessionContext={() => { setProfileNotice(''); setContextOpen(true); }} onAnswerPreferences={() => setPreferencesOpen(true)}
             initialDraft={historical ? 'Question about a saved answer:\n\n' + historical + '\n\n' : undefined}
             saveDraft={(text) => { if (!text) setHistorical(''); }} disabled={phase !== 'connected' || session.ending || paused} />
         </div>}
@@ -239,17 +265,43 @@ export default function LivePage() {
         </div>
         <footer className="sm-web-settings-footer"><span>Session connected</span><button type="button" onClick={closePreferences}>Workspace</button></footer>
       </section>}
-      {consentOpen && !invited && <div className="sm-dialog-backdrop"><section className="sm-confirm-dialog" role="dialog" aria-modal="true" aria-label="Review input permissions">
+      {contextOpen && !invited && <section className="sm-preferences-screen" aria-labelledby="sm-context-title" onKeyDown={(event) => { if (event.key === 'Escape') setContextOpen(false); }}>
+        <header className="sm-web-settings-header">
+          <button type="button" className="icon" aria-label="Back" onClick={() => setContextOpen(false)}><WorkspaceIcon name="back" /></button>
+          <h2 id="sm-context-title" ref={preferencesTitle} tabIndex={-1}>Session context</h2>
+          <button type="button" className="icon" aria-label="Return to workspace" onClick={() => setContextOpen(false)}><WorkspaceIcon name="close" /></button>
+        </header>
+        <div className="sm-preferences-body">
+          <form className="sm-session-preferences" onSubmit={(event) => {
+            event.preventDefault();
+            if (controlsDisabled || paused || !profile.trim()) return;
+            void session.setProfile(profile.trim()).then(() => { setProfile(''); setContextOpen(false); }).catch(() => setProfileNotice('Could not attach context. Try again.'));
+          }}>
+            <fieldset disabled={controlsDisabled || paused}>
+              <label className="sm-preference-instructions">Role and résumé context
+                <textarea rows={4} maxLength={4000} value={profile} onChange={(event) => setProfile(event.currentTarget.value)} placeholder="Target role, job description or relevant résumé excerpts" />
+              </label>
+              <p className="muted">Relevant excerpts may be sent to the AI provider.</p>
+              <button className="primary" type="submit" disabled={!profile.trim()}>Attach context</button>
+              {controls?.profileAttached && <button type="button" onClick={() => void session.setProfile(null).then(() => { setProfile(''); setContextOpen(false); }).catch(() => setProfileNotice('Could not clear context.'))}>Clear context</button>}
+            </fieldset>
+            {profileNotice && <p role="alert">{profileNotice}</p>}
+          </form>
+          <Link to="/context">Context profiles and documents</Link>
+        </div>
+        <footer className="sm-web-settings-footer"><span>Session connected</span><button type="button" onClick={() => setContextOpen(false)}>Workspace</button></footer>
+      </section>}
+      {consentOpen && !invited && <CompanionDialog label="Review input permissions" close={() => setConsentOpen(false)}>
         <h2>AI input permissions</h2><p>Everyone must consent and this session must permit AI assistance. Submitted text, files and voice are sent to the configured AI provider.</p>
         <button type="button" onClick={() => { setConsent(!consent); setConsentOpen(false); }}>{consent ? 'Revoke permission' : 'I confirm everyone has consented'}</button>
         <button type="button" onClick={() => setConsentOpen(false)}>Cancel</button>
-      </section></div>}
-      {endOpen && <div className="sm-dialog-backdrop"><section className="sm-confirm-dialog" role="dialog" aria-modal="true" aria-label={invited ? 'Leave session' : 'End session'}>
+      </CompanionDialog>}
+      {endOpen && <CompanionDialog label={invited ? 'Leave session' : 'End session'} close={() => setEndOpen(false)}>
         <h2>{invited ? 'Leave this display?' : 'End this session?'}</h2>
         <p>{invited ? 'The shared session will continue on other devices.' : 'Capture will stop and connected viewers will disconnect.'}</p>
         <button type="button" className="sm-end" disabled={session.ending} onClick={() => { setEndOpen(false); void session.disconnect(); }}>{invited ? 'Leave session' : 'End session'}</button>
         <button type="button" onClick={() => setEndOpen(false)}>Cancel</button>
-      </section></div>}
+      </CompanionDialog>}
     </main>
   );
 }

@@ -117,6 +117,8 @@ export function AskComposer({
   onRequestConsent,
   onReviewPermissions,
   imagePickerRef,
+  onSessionContext,
+  onAnswerPreferences,
 }: {
   request: AskRequest;
   live: LiveSnapshot | null;
@@ -142,6 +144,8 @@ export function AskComposer({
   onRequestConsent?: (() => void) | undefined;
   onReviewPermissions?: (() => void) | undefined;
   imagePickerRef?: RefObject<HTMLInputElement | null> | undefined;
+  onSessionContext?: (() => void) | undefined;
+  onAnswerPreferences?: (() => void) | undefined;
 }) {
   const [draft, setDraft] = useState(initialDraft);
   const [files, setFiles] = useState<File[]>([]);
@@ -755,6 +759,7 @@ export function AskComposer({
                   >
                     <PopupAskIcon name="shot" /> Attach screenshot
                   </button>
+                  {!imagePickerRef && <>
                   <button
                     type="button"
                     disabled={!selectText || (!consent && !onRequestConsent)}
@@ -787,6 +792,17 @@ export function AskComposer({
                   >
                     <PopupAskIcon name="video" /> Analyze video frame
                   </button>
+                  </>}
+                  {onSessionContext && (
+                    <button type="button" onClick={() => { close(); onSessionContext(); }}>
+                      <PopupAskIcon name="file" /> Session context
+                    </button>
+                  )}
+                  {onAnswerPreferences && (
+                    <button type="button" onClick={() => { close(); onAnswerPreferences(); }}>
+                      <PopupAskIcon name="text" /> Answer preferences
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => {

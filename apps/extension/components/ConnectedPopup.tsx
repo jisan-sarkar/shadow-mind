@@ -439,7 +439,7 @@ export function ConnectedMode({
           type="button"
           ref={optionsButton}
           aria-label="Session options"
-          title="Session options"
+          title="Answer preferences"
           onClick={onOptions}
         >
           <ConnectedIcon name="sliders" />
