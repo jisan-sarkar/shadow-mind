@@ -1059,8 +1059,8 @@ try {
   assert.equal(await popup('document.querySelector("output") === null'), true);
   await click('Session actions');
   await expectPopupFits();
-  await click('Capture sources');
-  await popup(`document.querySelector('input[name="b06-audio"]:not(:checked)').click()`);
+  await popup(`[...document.querySelectorAll('.b06-disclosure > summary')].find(summary => summary.querySelector('strong')?.textContent === 'Capture sources').click()`);
+  await popup(`const sources = [...document.querySelectorAll('input[name="b06-audio"]')]; if (!sources[1].checked) sources[1].click()`);
   await expect.poll(popupText).toContain('Tab audio preferred');
   await authorize('Enable selected source');
   await expect.poll(indicators).toEqual(capturing);
@@ -2216,7 +2216,7 @@ try {
   await expect(options.getByText('Ask AI input', { exact: true })).toBeVisible();
   await expect(options.getByText('On-demand analysis', { exact: true })).toBeVisible();
   await expectNoHorizontalOverflow(compactPopup);
-  await compactPopup.getByRole('button', { name: 'Back to session' }).click();
+  await options.getByRole('button', { name: 'Back to session' }).click();
   await compactPopup.getByRole('button', { name: 'Analyze video frame' }).click();
   await expectNoHorizontalOverflow(compactPopup);
   if (shots) {
