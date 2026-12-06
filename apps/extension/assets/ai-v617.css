@@ -1,0 +1,101 @@
+/* Batch 07 — extension AI Configuration only. Keep shared clients unchanged. */
+.b07-ai-scope {
+  min-width: 0;
+}
+.b07-ai-scope .ai-configuration {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.b07-ai-scope .ai-config-heading {
+  flex-wrap: wrap;
+}
+.b07-ai-scope .ai-config-heading h2 {
+  font-size: 24px;
+}
+.b07-ai-scope .ai-state-pill {
+  font-size: 12px;
+  white-space: nowrap;
+}
+.b07-ai-scope .ai-provider-section {
+  display: grid;
+  gap: 10px;
+}
+.b07-ai-scope .ai-section-heading h3,
+.b07-ai-scope .ai-config-card-heading h3 {
+  font-size: 18px;
+  line-height: 1.35;
+}
+.b07-ai-scope .ai-provider-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.b07-ai-scope .ai-provider-card {
+  display: flex;
+  align-items: center;
+  min-height: 72px;
+  padding: 12px;
+  gap: 12px;
+}
+.b07-ai-scope .ai-provider-logo {
+  flex: 0 0 36px;
+  border-radius: 8px;
+}
+.b07-ai-scope .ai-provider-logo img {
+  width: 26px;
+  height: 26px;
+}
+.b07-ai-scope .ai-provider-card-copy {
+  flex: 1;
+  min-width: 0;
+}
+.b07-ai-scope .ai-provider-card-copy strong {
+  font-size: 14px;
+  line-height: 1.35;
+}
+.b07-ai-scope .ai-provider-card-copy small {
+  font-size: 12px;
+  line-height: 1.4;
+}
+.b07-ai-scope .ai-provider-indicator {
+  flex: 0 0 16px;
+  border-width: 1px;
+}
+.b07-ai-scope .ai-config-grid {
+  grid-template-columns: minmax(0, 1.6fr) minmax(218px, 0.9fr);
+  align-items: start;
+  gap: 12px;
+}
+.b07-ai-scope .ai-config-card,
+.b07-ai-scope .ai-capability-card {
+  padding: 20px;
+  border-radius: 12px;
+  gap: 16px;
+  align-self: start;
+}
+.b07-ai-scope .ai-config-card-heading {
+  flex-wrap: wrap;
+}
+.b07-ai-scope .ai-provider-key-link {
+  font-size: 12px;
+}
+.b07-ai-scope .ai-key-field input {
+  min-width: 0;
+}
+@media (max-width: 1000px) {
+  .b07-ai-scope .ai-config-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 520px) {
+  .b07-ai-scope .ai-provider-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .b07-ai-scope .ai-config-card,
+  .b07-ai-scope .ai-capability-card {
+    padding: 14px;
+  }
+  .b07-ai-scope .ai-config-heading h2 {
+    font-size: 20px;
+  }
+}
