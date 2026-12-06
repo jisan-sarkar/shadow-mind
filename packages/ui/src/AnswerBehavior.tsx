@@ -1,5 +1,6 @@
 import { useId } from 'react';
 import {
+  answerPreferencesSchema,
   defaultAnswerPreferences,
   defaultIntelligenceSettings,
   speechLanguages,
@@ -83,7 +84,13 @@ export function AnswerBehavior({
           aria-describedby={prefix + key + '-help'}
           onBlur={({ currentTarget }) => {
             const value = currentTarget.value.trim();
-            if (value !== preferences[key]) change({ ...preferences, [key]: value });
+            if (value === preferences[key]) {
+              currentTarget.value = value;
+              return;
+            }
+            const next = { ...preferences, [key]: value };
+            if (!answerPreferencesSchema.safeParse(next).success) currentTarget.value = preferences[key];
+            change(next);
           }}
           onKeyDown={(event) => {
             if (event.key === 'Enter') {
