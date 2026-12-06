@@ -96,6 +96,9 @@ export function AskComposer({
   screenshot,
   selectText,
   externalImages = 0,
+  capturedImages,
+  previewCapturedImage,
+  removeCapturedImage,
   selection,
   clearSelection,
   initialDraft = '',
@@ -112,6 +115,9 @@ export function AskComposer({
   screenshot?: (() => Promise<unknown>) | undefined;
   selectText?: (() => Promise<unknown>) | undefined;
   externalImages?: number | undefined;
+  capturedImages?: { id: string }[] | undefined;
+  previewCapturedImage?: ((id: string) => Promise<string>) | undefined;
+  removeCapturedImage?: ((id: string) => Promise<unknown>) | undefined;
   selection?: string | undefined;
   clearSelection?: (() => Promise<unknown>) | undefined;
   initialDraft?: string | undefined;
@@ -124,7 +130,7 @@ export function AskComposer({
 }) {
   const [draft, setDraft] = useState(initialDraft);
   const [files, setFiles] = useState<File[]>([]);
-  const [preview, setPreview] = useState<{ name: string; url?: string; text?: string }>();
+  const [preview, setPreview] = useState<{ name: string; url?: string; text?: string; capturedId?: string }>();
   const [consent, setConsent] = useState(false);
   const [voiceReview, setVoiceReview] = useState<string>();
   const consentControl = useRef<HTMLInputElement>(null);
@@ -172,6 +178,10 @@ export function AskComposer({
   useEffect(() => {
     if (popupStyle && voiceReview !== undefined && !recording) textarea.current?.focus();
   }, [popupStyle, voiceReview, recording]);
+  useEffect(() => {
+    if (preview?.capturedId && !capturedImages?.some(({ id }) => id === preview.capturedId))
+      setPreview(undefined);
+  }, [capturedImages, preview]);
   useEffect(() => () => voice.current?.abort(), []);
   useEffect(() => {
     if (disabled) voice.current?.abort();
@@ -400,19 +410,47 @@ export function AskComposer({
           </li>
         </ul>
       )}
+      {popupStyle && !!capturedImages?.length && (
+        <div className="b05-chips" aria-label="Captured screenshot attachments">
+          {capturedImages.map(({ id }, index) => (
+            <div key={id} className="b05-chip">
+              <button type="button" className="b05-chip-preview" disabled={blocked || !previewCapturedImage} aria-label={'Inspect attached screenshot ' + (index + 1)} onClick={() => void run(async () => {
+                if (!previewCapturedImage) return;
+                const url = await previewCapturedImage(id);
+                setPreview({ name: 'Screenshot ' + (index + 1), url, capturedId: id });
+              })}>
+                <PopupAskIcon name="image" /><span><strong>Screenshot {index + 1}</strong><small>Image</small></span>
+              </button>
+              <button type="button" className="b05-chip-remove" aria-label={'Remove attached screenshot ' + (index + 1)} disabled={blocked || !removeCapturedImage} onClick={() => void run(async () => {
+                await removeCapturedImage?.(id);
+                if (preview?.capturedId === id) setPreview(undefined);
+              })}><PopupAskIcon name="close" /></button>
+            </div>
+          ))}
+        </div>
+      )}
       {selection && (
-        <div className="ask-selection">
-          <span>Selected text · {selection.length} characters</span>{' '}
+        <div className={popupStyle ? 'ask-selection b05-chip' : 'ask-selection'}>
+          {popupStyle ? (
+            <button type="button" className="b05-chip-preview" disabled={blocked} onClick={() => setPreview({ name: 'Selected text', text: selection })}>
+              <PopupAskIcon name="text" /><span><strong>Selected text</strong><small>{selection.length} characters</small></span>
+            </button>
+          ) : <span>Selected text · {selection.length} characters</span>}{' '}
           <button
             type="button"
             disabled={blocked}
-            onClick={() => void run(async () => clearSelection?.())}
+            aria-label="Remove selection"
+            className={popupStyle ? 'b05-chip-remove' : undefined}
+            onClick={() => void run(async () => {
+              await clearSelection?.();
+              if (preview?.name === 'Selected text') setPreview(undefined);
+            })}
           >
-            Remove selection
+            {popupStyle ? <PopupAskIcon name="close" /> : 'Remove selection'}
           </button>
         </div>
       )}
-      {externalImages > 0 && (
+      {externalImages > 0 && (!popupStyle || !capturedImages?.length) && (
         <small>
           {externalImages} captured screenshot{externalImages === 1 ? '' : 's'} attached
         </small>
