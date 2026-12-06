@@ -110,12 +110,20 @@ export function CaptureSettings({
   const { quality, phase, save, retry } = qualityState;
   const blocked = phase === 'loading' || phase === 'saving' || preferencesSaving || (!preferencesReady && !preferenceError);
   const error = phase === 'load-error' || phase === 'save-error' || preferenceError;
-  const status = blocked ? phase === 'saving' || preferencesSaving ? 'saving' : 'loading' : error ? 'error' : phase === 'saved' || preferenceNotice === 'Preferences saved.' ? 'saved' : 'idle';
+  const saved = phase === 'saved' || preferenceNotice === 'Preferences saved.';
+  const [showSaved, setShowSaved] = useState(saved);
+  useEffect(() => {
+    if (blocked || error || !saved) return;
+    setShowSaved(true);
+    const timer = window.setTimeout(() => setShowSaved(false), 3000);
+    return () => window.clearTimeout(timer);
+  }, [blocked, error, saved, phase, preferenceNotice]);
+  const status = blocked ? phase === 'saving' || preferencesSaving ? 'saving' : 'loading' : error ? 'error' : saved && showSaved ? 'saved' : 'idle';
   const messages = [
     phase === 'load-error' ? 'Could not load screenshot quality.' : phase === 'save-error' ? 'Could not save screenshot quality. Try again.' : '',
     preferenceError ? preferenceNotice : '',
   ].filter(Boolean);
-  const feedback = status === 'loading' ? 'Loading preferences…' : status === 'saving' ? 'Saving preferences…' : status === 'error' ? messages.join(' ') : preferenceNotice === 'Preferences saved.' ? 'Preferences saved.' : phase === 'saved' ? 'Screenshot quality saved.' : 'Changes save automatically.';
+  const feedback = status === 'loading' ? 'Loading preferences…' : status === 'saving' ? 'Saving preferences…' : status === 'error' ? messages.join(' ') : status === 'saved' ? 'Preferences saved.' : 'Changes save automatically.';
   return (
     <section className="capture-settings b08-capture" aria-labelledby="capture">
       <div className="capture-page-heading">
