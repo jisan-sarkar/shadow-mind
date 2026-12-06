@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import '../assets/capture-v617.css';
 import type { IntelligenceSettings } from '@shadow-mind/shared';
 import { readScreenshotQuality, saveScreenshotQuality } from '../lib/capture-preferences';
 import type { ScreenshotQuality } from '../lib/capture-preferences';
@@ -14,20 +15,29 @@ const qualityOptions: {
   {
     value: 'compact',
     label: 'Data saving',
-    description: 'Smaller images and lower data use.',
+    description: 'Smaller uploads for simple text and diagrams.',
   },
   {
     value: 'balanced',
     label: 'Balanced',
-    description: 'Clear detail with efficient uploads.',
+    description: 'Clear detail with efficient data usage.',
     recommended: true,
   },
   {
     value: 'detailed',
     label: 'High quality',
-    description: 'Preserves more image detail.',
+    description: 'Preserve more detail in dense text and complex visuals.',
   },
 ];
+
+function QualityIcon({ quality }: { quality: ScreenshotQuality }) {
+  const path = quality === 'compact'
+    ? 'M4 9h5V4m11 5h-5V4M4 15h5v5m11-5h-5v5'
+    : quality === 'detailed'
+      ? 'M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5M9 12h6m-3-3v6'
+      : 'M4 6h16M4 12h16M4 18h16M8 3v6m8 0v6m-6 0v6';
+  return <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={path} /></svg>;
+}
 
 export function CaptureSettings({
   sampleInterval,
@@ -77,7 +87,7 @@ export function CaptureSettings({
   }
 
   return (
-    <section className="capture-settings" aria-labelledby="capture">
+    <section className="capture-settings b08-capture" aria-labelledby="capture">
       <div className="capture-page-heading">
         <h2 id="capture">Capture</h2>
         <p>Manage screenshot quality and video sampling.</p>
@@ -91,7 +101,7 @@ export function CaptureSettings({
         >
           <legend>Screenshot quality</legend>
           <p id="screenshot-quality-help" className="capture-setting-description">
-            Applies to screenshots sent for analysis and attachments.
+            Choose the image quality for captured screenshots and screenshot attachments.
           </p>
           <div className="capture-quality-options">
             {qualityOptions.map((option) => (
@@ -100,13 +110,7 @@ export function CaptureSettings({
                 data-selected={quality === option.value}
                 key={option.value}
               >
-                <input
-                  type="radio"
-                  name="screenshot-quality"
-                  value={option.value}
-                  checked={quality === option.value}
-                  onChange={() => void saveQuality(option.value)}
-                />
+                <span className="b08-choice-icon"><QualityIcon quality={option.value} /></span>
                 <span className="capture-quality-option-copy">
                   <span className="capture-quality-option-title">
                     <strong>{option.label}</strong>
@@ -114,6 +118,13 @@ export function CaptureSettings({
                   </span>
                   <span className="capture-quality-option-description">{option.description}</span>
                 </span>
+                <input
+                  type="radio"
+                  name="screenshot-quality"
+                  value={option.value}
+                  checked={quality === option.value}
+                  onChange={() => void saveQuality(option.value)}
+                />
               </label>
             ))}
           </div>
@@ -137,7 +148,7 @@ export function CaptureSettings({
         <div className="capture-setting-heading">
           <h3>Video sampling</h3>
           <p className="capture-setting-description">
-            Choose how often visual context is sampled while video capture is active.
+            Control how frequently visual context is sampled while video is active.
           </p>
         </div>
         <div className="capture-sampling-control">
@@ -156,7 +167,7 @@ export function CaptureSettings({
             <option value={5000}>Every 5 seconds</option>
           </select>
           <p id="sample-interval-help" className="capture-setting-description">
-            Longer intervals use fewer visual samples.
+            {sampleInterval === 1800 ? 'More frequent visual updates for changing screen content.' : sampleInterval === 3000 ? 'A middle ground between update frequency and data usage.' : 'Fewer visual samples, suitable for relatively static content.'}
           </p>
         </div>
         {!preferencesReady && (
@@ -171,10 +182,10 @@ export function CaptureSettings({
         )}
       </div>
 
-      <p className="capture-session-note">
-        Audio, captions and video are controlled from the session popup. Creating a session does not
-        automatically start capture.
-      </p>
+      <div className="capture-session-note b08-note">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.75" aria-hidden="true"><path d="M12 3l8 3v6c0 5-8 9-8 9s-8-4-8-9V6z" /></svg>
+        <div><strong>Capture is always opt-in</strong><p>These preferences do not activate capture. Audio, captions and video are controlled from your session.</p></div>
+      </div>
     </section>
   );
 }
