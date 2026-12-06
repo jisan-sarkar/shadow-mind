@@ -51,6 +51,7 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
   const scope = globalThis as typeof globalThis & {
     shadowMindPanel?: Panel;
     shadowMindGeometry?: Bounds;
+    shadowMindOverlayReset?: string | undefined;
     shadowMindLastRect?: Bounds;
     shadowMindMaskUntil?: number;
   };
@@ -565,11 +566,11 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
       const size = created.prefs?.overlaySize;
       const width = Math.min(
         screen.width - 8,
-        size === 'compact' ? 300 : size === 'large' ? 520 : 380,
+        size === 'compact' ? 300 : size === 'large' ? 480 : 380,
       );
       const height = Math.min(
         screen.height - 8,
-        size === 'compact' ? 300 : size === 'large' ? 530 : 410,
+        size === 'compact' ? 340 : size === 'large' ? 540 : 450,
       );
       return (
         scope.shadowMindGeometry ?? {
@@ -714,7 +715,11 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
     panel = created;
     scope.shadowMindPanel = panel;
   }
-  if (panel.prefs?.overlaySize !== data.appearance?.overlaySize) delete scope.shadowMindGeometry;
+  if (panel.prefs?.overlaySize !== data.appearance?.overlaySize || scope.shadowMindOverlayReset !== data.overlayReset) {
+    maskPrevious(panel.host);
+    delete scope.shadowMindGeometry;
+  }
+  scope.shadowMindOverlayReset = data.overlayReset;
   panel.prefs = data.appearance;
   panel.section.dataset.theme = 'dark';
   panel.section.dataset.answerSize = data.appearance?.answerSize ?? 'medium';
