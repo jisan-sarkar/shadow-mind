@@ -605,7 +605,6 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
     function reviewConsent() {
       composer.open = true;
       authorized.focus({ preventScroll: true });
-      authorized.scrollIntoView({ block: 'nearest' });
       feedback.textContent = 'Confirm consent in Ask AI before requesting AI assistance.';
     }
     const generate = button('Generate Answer', (control) => {
@@ -852,6 +851,7 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
     endCopy.textContent = 'Capture will stop and connected viewers will disconnect.';
     const cancelEnd = button('Cancel', () => { endConfirm.hidden = true; end.focus(); });
     const confirmEnd = button('End session', (control) => request(control, 'end-session'));
+    confirmEnd.setAttribute('aria-label', 'Confirm end session');
     confirmEnd.className = 'danger';
     endConfirm.append(endTitle, endCopy, cancelEnd, confirmEnd);
     endConfirm.addEventListener('keydown', (event) => { if (event.key === 'Escape') { event.stopPropagation(); endConfirm.hidden = true; end.focus(); } });
