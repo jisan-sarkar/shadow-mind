@@ -1,5 +1,5 @@
 import { AskComposer, ConversationFeed, PopupAskIcon } from '@shadow-mind/ui';
-import { SessionOptions } from '../../components/SessionOptions';
+import { InputPermissionsDialog, SessionOptions } from '../../components/SessionOptions';
 import type { SessionPermission } from '../../components/SessionOptions';
 import type { AskRequest } from '@shadow-mind/ui';
 import '@shadow-mind/ui/ask.css';
@@ -109,6 +109,7 @@ export default function App() {
   const [audioPreference, setAudioPreference] = useState<'captions' | 'tab_audio'>();
   const [popupConsent, setPopupConsent] = useState<{ session: string; authorized: boolean }>();
   const [reviewPermissions, setReviewPermissions] = useState(false);
+  const [permissionsDialogOpen, setPermissionsDialogOpen] = useState(false);
   const consentOrigin = useRef<'session' | 'actions' | 'ready'>('session');
   const [library, setLibrary] = useState<KnowledgeCatalog>();
   const [profileChoice, setProfileChoice] = useState<string | null>();
@@ -515,6 +516,7 @@ export default function App() {
       setAudioPreference(undefined);
       setPopupConsent(undefined);
       setReviewPermissions(false);
+      setPermissionsDialogOpen(false);
       setAskOpen(false);
       setShortcutsOpen(false);
     }
@@ -526,7 +528,7 @@ export default function App() {
     return () => cancelAnimationFrame(frame);
   }, [status.askFocus]);
 
-  const askAuthorized = Boolean(status.session && popupConsent?.session === status.session && popupConsent.authorized);
+  const askAuthorized = Boolean(status.session && popupConsent?.session === status.session && popupConsent?.authorized);
   const selectedAudio = audioPreference ?? (status.lastInput === 'tab_audio' || status.source === 'tab_audio' ? 'tab_audio' : 'captions');
   const manual = status.viewerMode === 'manual';
   const manualAudio = manual && active && (status.source === 'tab_audio' || status.source === 'captions');
@@ -561,10 +563,7 @@ export default function App() {
       onConsentChange={(authorized) => {
         if (status.session) setPopupConsent({ session: status.session, authorized });
       }}
-      onReviewPermissions={() => {
-        setReviewPermissions(true);
-        setScreen('actions');
-      }}
+      onReviewPermissions={() => setPermissionsDialogOpen(true)}
       retryQuestion={retryQuestion?.session === status.session ? retryQuestion : undefined}
       analyzeFrame={visionState === 'active' && !busy ? () => run({ type: 'capture-answer' }) : undefined}
       disabled={
@@ -1776,6 +1775,14 @@ export default function App() {
             setEndConfirmOpen(false);
             act('end');
           }}
+        />
+      )}
+      {permissionsDialogOpen && status.phase === 'ready' && (
+        <InputPermissionsDialog
+          permissions={inputPermissions}
+          busy={busy}
+          revokeAll={revokeAllPermissions}
+          onClose={() => setPermissionsDialogOpen(false)}
         />
       )}
       {shareOpen && workspaceLayout && (
