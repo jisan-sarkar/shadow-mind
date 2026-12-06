@@ -1,6 +1,6 @@
 # V6.17 UI parity — implementation preflight
 
-Status: Batches 00–04 retain scoped approvals. Batches 05–07 source implementation passes completed within existing contracts; verification intentionally deferred at owner direction. Batch 08 implementation in progress. Full release parity, merge and deployment remain blocked.
+Status: Batches 00–04 retain scoped approvals. Batches 05–08 source implementation passes completed within existing contracts; verification intentionally deferred at owner direction. Batch 09 implementation in progress. Full release parity, merge and deployment remain blocked.
 
 ## Current scope — extension UI/UX only (owner direction)
 
@@ -29,7 +29,7 @@ No further implementation batches may begin until the earliest outstanding batch
 
 A batch is complete only when every in-scope state and interaction is enumerated, implemented, rendered in the same Chromium version, OS/font environment, device scale, viewport, data and focus state as the frozen V6.17 reference, and reviewed against the original effective HTML/CSS/JS. Capture both actual and reference surfaces (not surrounding browser or review UI), compare screenshots, computed styles, geometry, icons, wording and layout, and verify keyboard/focus, overflow, responsiveness, disclosure and error interactions. Record every discrepancy and correct it before sign-off. No arbitrary visual tolerance or unsupported percentage of parity. Browser-owned surfaces retain their native presentation. Run applicable automated UI and regression checks, document any unrelated failures separately, and require user approval before starting the next batch. Do not merge incomplete or failing work.
 
-Current implementation gate: the owner instructed us to skip routine CI verification and monitoring, continue after implementation completion, and keep backend/main/dev untouched. This supersedes the CI-before-advancement requirement for this implementation pass only; exact parity evidence remains necessary for later verified approval. Batch 08 is in progress. The earlier credential-removal native locator and new maintenance disclosure have been aligned in source, not verified.
+Current implementation gate: the owner instructed us to skip routine CI verification and monitoring, continue after implementation completion, and keep backend/main/dev untouched. This supersedes the CI-before-advancement requirement for this implementation pass only; exact parity evidence remains necessary for later verified approval. Batch 09 is in progress. The earlier credential-removal native locator and new maintenance disclosure have been aligned in source, not verified.
 
 ## Frozen reference and branch
 
@@ -172,3 +172,14 @@ CI run 47568825134, tested revision `eee426e6074893747ce249cd1eb8d82314f917e6`, 
 
 - Audited effective B08 markup, quality options and sampling help against real CaptureSettings and capture-preferences storage. Initial implementation adds scoped quality cards, icons, trailing radios, interval-specific help, responsive panel geometry and opt-in notice. Actual quality values (compact 0.64, balanced 0.78, detailed 0.89) and sampling intervals (1800, 3000, 5000 ms) unchanged.
 - Remaining: reconcile loading/saving/saved/error behavior into real autosave feedback; handle storage-read failure without misrepresenting a default as saved; coordinate independent quality and interval writes; retain rollback and accessibility; inspect persistence and test coverage in source. Do not activate capture from preference changes. Batch 09 follows only after source implementation completion.
+
+## Batch 08 — implementation pass completion (verification deferred)
+
+- Reference capture cards, trailing radio controls, quality icons, dynamic interval help, responsive panel geometry, opt-in notice and unified autosave footer implemented. The existing screenshot-quality values remain compact 0.64, balanced 0.78 and detailed 0.89; visual sampling remains 1800/3000/5000 ms. Storage keys and real capture authorization are unchanged. Preference changes do not issue media-capture commands.
+- Settings-specific quality reads now distinguish missing storage (default) from failed or invalid storage (unavailable, explicit retry); the existing runtime capture fallback remains balanced. Answer preference reads distinguish missing from invalid values. Settings owns quality state across category navigation; real writes disable the capture controls while pending, show saving/saved/error feedback, preserve the last stored value on write failure, and allow another selection or a retry read. Saved feedback returns to idle after three seconds. Separate persistent keys retain their existing semantics; no claim of atomic writes across browser windows. Recovery does not silently overwrite corrupt data.
+- Native source assertions now cover 1.8/3/5-second intervals, quality/interval persistence, category navigation, capture staying stopped, and deliberate invalid stored values followed by restored-value retries. Batch 09's initial mode control assertion uses its actual radio group. No native run, CI verification, build or screenshot comparisons were performed. Source implementation pass recorded at 8b4119daa4cf1767aac5ca198560c678bdd12c60. Exact parity and regression acceptance remain unverified.
+
+## Batch 09 — AI Behavior (in progress)
+
+- Audited the effective B09 reference against AnswerBehavior and extension Settings. Initial extension-only implementation adds the automatic/on-demand segmented radio control with accurate context-sensitive help, reference heading/copy and responsive preference grid. Existing AnswerPreferences schema and shared Web Companion presentation retained. Existing voice playback remains available, including audio-capture preview restrictions.
+- Remaining: reference switch and advanced group presentation, dynamic detection and recorded-question help, text input commit behavior, context link, feedback and scoped restore-defaults action (must preserve capture sampling, appearance, voice playback, credentials and context profiles); preserve real persistence and read/write failure recovery. No simulated controls or feedback in production. Batch 10 follows only after source implementation completion.
