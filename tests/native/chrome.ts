@@ -3,7 +3,8 @@ import {
   aiSettingsPaths,
   answerPreferencesKey,
   LIMITS,
-  API_PATHS, PROTOCOL_VERSION,
+  API_PATHS,
+  PROTOCOL_VERSION,
 } from '../../packages/shared/dist/index.js';
 import { RuntimeClient } from '../../apps/server/tests/runtime-client.ts';
 import { RequestLimiter } from '../../apps/server/dist/sessions/session.routes.js';
@@ -957,8 +958,10 @@ try {
     await expect(screenshotQuality.locator('input:checked')).toHaveCount(0);
     await expect(highQuality).toBeDisabled();
     await expect(settings.getByLabel('Sampling interval')).toBeDisabled();
-    await settings.evaluate((stored) => chrome.storage.local.set(stored), captureStored);
     await settings.getByRole('button', { name: 'Retry quality' }).click();
+    await expect(captureFeedback).toContainText('Could not load screenshot quality.');
+    await settings.evaluate((stored) => chrome.storage.local.set(stored), captureStored);
+    // A corrected external storage value is now observed without a stale default.
     await expect(highQuality).toBeChecked();
     await settings.getByRole('button', { name: 'Retry preferences' }).click();
     await expect(settings.getByLabel('Sampling interval')).toHaveValue('1800');
@@ -1732,11 +1735,19 @@ try {
       .getByText('Context profile · Orchid practice'),
   ).toBeVisible();
   popup = await openPopup();
+  // Ask consent is not an implicit on-demand analysis grant.
+  await popup(`(() => { const checkbox = document.querySelector('.ask-composer input[type="checkbox"]'); if (!checkbox.checked) checkbox.click(); })()`);
+  await click('More input tools');
+  await click('Attach screenshot');
+  await expect.poll(popupText).toContain('Authorize on-demand analysis');
+  await expect.poll(popupText).not.toContain('Attachments · 1/3');
+  assert.equal(submitted.length, 0);
+  await click('Cancel');
   await click('Analyze screenshot');
-  await expect.poll(popupText).toContain('Send screenshots and selected text');
+  await expect.poll(popupText).toContain('Authorize on-demand analysis');
   await toolbarShot('consent-analysis');
-  await popup("document.querySelector('input[type=checkbox]').click()");
-  await expect.poll(popupText).not.toContain('Send screenshots and selected text');
+  await popup(`document.querySelector('section[aria-label="On-demand analysis authorization"] input[type="checkbox"]').click()`);
+  await expect.poll(popupText).not.toContain('Authorize on-demand analysis');
   await expect.poll(indicators).toEqual(stopped);
   visionIssue = 'invalid-key';
   await click('Analyze screenshot');
