@@ -708,31 +708,188 @@ button.v617-destructive.primary:active:not(:disabled) {
   }
 }
 
-/* Direct session launch: both destinations use the same active session. */
-.v617-direct-launch {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+/* Compact production launcher, independent of the frozen lifecycle reference. */
+.popup.pre-session.v617-session.v617-compact-launcher .pre-header {
+  min-height: 48px;
+  padding: 8px 12px;
+  gap: 4px;
 }
 
-.v617-direct-launch .v617-continue {
-  grid-column: 1 / -1;
+.v617-compact-launcher .pre-header .pre-brand {
+  gap: 7px;
+}
+
+.v617-compact-launcher .pre-status {
+  font-weight: 500;
+}
+
+.v617-compact-launcher .v617-ready {
+  gap: 14px;
+  padding: 12px 12px 13px;
+}
+
+.v617-compact-launcher .v617-ready h2,
+.v617-compact-share .v617-share-head h3 {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+.v617-compact-launcher .v617-ready h2 {
+  margin-bottom: -6px;
+}
+
+.v617-direct-launch {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
 }
 
 .v617-direct-launch button {
-  gap: 6px;
+  justify-content: center;
+  min-height: 42px;
+  gap: 8px;
+  padding: 8px 6px;
+  font-size: 13px;
+  font-weight: 500;
+  text-align: center;
 }
 
-.v617-direct-launch button:not(.v617-continue) > svg:last-child {
+.v617-direct-launch button span {
+  flex: 0 1 auto;
+}
+
+.v617-direct-launch button > svg:first-child {
+  width: 16px;
+  height: 16px;
+  color: var(--accent);
+}
+
+.v617-direct-launch button > svg:last-child {
   display: none;
+}
+
+.v617-ready .v617-compact-share {
+  padding-top: 12px;
+}
+
+.v617-compact-share {
+  gap: 8px;
+}
+
+.v617-compact-share .v617-inline-link {
+  height: 38px;
+  margin: 0;
+  padding-left: 10px;
+  gap: 8px;
+  border: 1px solid var(--control-border);
+  border-radius: var(--control-radius);
+  background: var(--bg);
+  color: var(--muted);
+}
+
+.v617-inline-link > svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
 }
 
 .v617-inline-link input {
   min-width: 0;
   flex: 1;
   width: 0;
-  height: 38px;
+  height: 34px;
+  min-height: 0;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
   font-size: 12px;
+  text-overflow: ellipsis;
+  background: transparent;
 }
 
-.v617-inline-link button {
+.v617-inline-copy {
   flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  width: 76px;
+  min-height: 36px;
+  height: 36px;
+  padding: 0 6px;
+  border: 0;
+  border-left: 1px solid var(--control-border);
+  border-radius: 0 var(--control-radius) var(--control-radius) 0;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.v617-inline-copy svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+.v617-compact-share .v617-qr-row {
+  margin-top: 4px;
+  gap: 16px;
+}
+
+.v617-compact-share .v617-qr > svg,
+.v617-compact-share .v617-qr-unavailable {
+  width: 135px;
+  height: 135px;
+}
+
+.v617-compact-share .v617-join-copy {
+  gap: 5px;
+}
+
+.v617-compact-share .v617-join-copy small {
+  line-height: 1.5;
+}
+
+.v617-compact-footer {
+  min-height: 44px;
+  padding: 5px 12px;
+  gap: 4px 8px;
+}
+
+.v617-compact-footer button.quiet {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px;
+  min-height: 32px;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.v617-compact-footer button svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+}
+
+.v617-compact-footer button.v617-session-controls {
+  color: var(--accent);
+}
+
+.v617-compact-footer .v617-compact-capture {
+  flex-basis: 100%;
+}
+
+@media (max-width: 360px) {
+  .popup.pre-session.v617-session.v617-compact-launcher .pre-header {
+    padding-inline: 8px;
+  }
+
+  .v617-direct-launch button {
+    gap: 5px;
+    font-size: 12px;
+  }
+
+  .v617-compact-share .v617-qr-row {
+    gap: 12px;
+  }
 }

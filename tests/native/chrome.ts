@@ -506,7 +506,7 @@ try {
   const stopped = { badge: '', active: 0 };
 
   async function readCode() {
-    await expect.poll(popupText).toContain('Session ready');
+    await expect.poll(popupText).toContain('Open session');
     await expect.poll(popupText).not.toContain('Your pairing code');
     // Legacy protocol coverage only: the owner UI no longer exposes the
     // six-digit pairing code as its session launcher.
@@ -1334,6 +1334,22 @@ try {
   );
   await click('Create session');
   const code = await readCode();
+  await expect
+    .poll(() =>
+      popup(`(() => {
+        const panel = document.querySelector('.v617-compact-launcher');
+        const qr = panel.querySelector('.v617-qr > svg').getBoundingClientRect();
+        const buttons = [...panel.querySelectorAll('.v617-direct-launch button')];
+        return {
+          compact: panel.getBoundingClientRect().height <= 450,
+          qr: [qr.width, qr.height],
+          equalActions: buttons.length === 2 &&
+            buttons[0].getBoundingClientRect().width === buttons[1].getBoundingClientRect().width &&
+            getComputedStyle(buttons[0]).backgroundColor === getComputedStyle(buttons[1]).backgroundColor,
+        };
+      })()`),
+    )
+    .toEqual({ compact: true, qr: [135, 135], equalActions: true });
   await toolbarShot('session-ready-before-viewer');
   await expect.poll(indicators).toEqual(stopped);
   await expect
@@ -1343,7 +1359,7 @@ try {
       ),
     )
     .toBe(true);
-  await click('Continue in popup');
+  await click('Session controls');
   await expect.poll(popupText).toContain('No continuous capture');
   await expect.poll(indicators).toEqual(stopped);
   const viewer = await pairManual(code);
@@ -2410,10 +2426,10 @@ try {
   await expect(shareDialog).toBeHidden();
   await compactPopup.getByRole('button', { name: 'Session options' }).click();
   await compactPopup.getByRole('button', { name: 'Session link & QR' }).click();
-  await expect(compactPopup.getByRole('heading', { name: 'Session ready' })).toBeVisible();
+  await expect(compactPopup.getByRole('heading', { name: 'Open session' })).toBeVisible();
   await expect(compactPopup.getByRole('button', { name: 'Copy session link' })).toBeDisabled();
   await pageShot(compactPopup, 'v617-production-session-ready');
-  await compactPopup.getByRole('button', { name: 'Continue in popup' }).click();
+  await compactPopup.getByRole('button', { name: 'Session controls' }).click();
   await expect(
     compactPopup.getByRole('button', { name: 'Answer view', exact: true }),
   ).toBeVisible();

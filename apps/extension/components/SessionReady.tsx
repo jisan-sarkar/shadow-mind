@@ -13,6 +13,10 @@ const paths = {
   external: 'M14 4h6v6m0-6-9 9M18 13v6H5V6h6',
   qr: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h3v3h-3zM18 18h3v3h-3zM20 14h1M14 20h1',
   copy: 'M8 8h12v12H8zM16 8V4H4v12h4',
+  check: 'M5 12l4 4L19 6',
+  link: 'M10 13a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-2 2M14 11a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l2-2',
+  controls: 'M4 6h6m4 0h6M4 12h10m4 0h2M4 18h3m4 0h9M10 3v6m4 0v6m-7 0v6',
+  power: 'M12 3v9M6 5a9 9 0 1 0 12 0',
   share: 'M12 16V3m-5 5 5-5 5 5M5 13v7h14v-7',
   close: 'M6 6l12 12M18 6 6 18',
   refresh: 'M20 7v5h-5M20 12a8 8 0 0 0-14-5L4 9M4 17v-5h5M4 12a8 8 0 0 0 14 5l2-2',
@@ -51,7 +55,9 @@ export function SessionHeader({
   onAbout,
   connectionNote = 'Connection status reflects the current extension session.',
   lifecycle,
+  compact = false,
 }: {
+  compact?: boolean;
   state: 'Creating…' | 'Session active' | 'Failed' | 'Disconnected' | 'Reconnecting…';
   connectionNote?: string;
   lifecycle?: { label: string; tone: 'good' | 'warn' | 'bad' | 'pending' } | undefined;
@@ -120,13 +126,16 @@ export function SessionHeader({
                       : 'pending')
               }
               ref={statusButton}
-              aria-label={state + '. View connection details'}
+              aria-label={
+                (compact && state === 'Session active' ? 'Connected' : state) +
+                '. View connection details'
+              }
               aria-controls={id + '-details'}
               aria-expanded={panel === 'details'}
               onClick={() => setPanel(panel === 'details' ? null : 'details')}
             >
               <i aria-hidden="true" />
-              {state}
+              {compact && state === 'Session active' ? 'Connected' : state}
             </button>
           )}
           <button
@@ -211,6 +220,7 @@ export type SessionInvitation = {
   url: string;
   qr: ReactNode;
   note?: string;
+  local?: boolean;
 };
 
 export function SessionShare({
@@ -227,6 +237,12 @@ export function SessionShare({
   const id = useId();
   const details = useRef<HTMLDetailsElement>(null);
   const input = useRef<HTMLInputElement>(null);
+  const copied = notice === 'Session link copied.';
+  useEffect(() => {
+    if (!inlineLink || !copied) return;
+    const timer = setTimeout(() => setNotice(''), 2000);
+    return () => clearTimeout(timer);
+  }, [inlineLink, copied]);
   async function copy() {
     if (!invitation) return;
     try {
@@ -240,24 +256,30 @@ export function SessionShare({
     }
   }
   return (
-    <section className="v617-share" aria-label="Session invitation">
+    <section
+      className={'v617-share' + (inlineLink ? ' v617-compact-share' : '')}
+      aria-label="Session invitation"
+    >
       <div className="v617-share-head">
         {heading === 'Invite link' ? <strong>{heading}</strong> : <h3>{heading}</h3>}
-        <button
-          type="button"
-          className="icon"
-          aria-label={qrOpen ? 'Hide QR code' : 'Show QR code'}
-          title={qrOpen ? 'Hide QR code' : 'Show QR code'}
-          aria-controls={id}
-          aria-expanded={qrOpen}
-          disabled={!invitation}
-          onClick={() => setQrOpen(!qrOpen)}
-        >
-          <SessionIcon name="qr" />
-        </button>
+        {!inlineLink && (
+          <button
+            type="button"
+            className="icon"
+            aria-label={qrOpen ? 'Hide QR code' : 'Show QR code'}
+            title={qrOpen ? 'Hide QR code' : 'Show QR code'}
+            aria-controls={id}
+            aria-expanded={qrOpen}
+            disabled={!invitation}
+            onClick={() => setQrOpen(!qrOpen)}
+          >
+            <SessionIcon name="qr" />
+          </button>
+        )}
       </div>
       {inlineLink && (
         <div className="v617-url v617-inline-link">
+          <SessionIcon name="link" />
           <input
             ref={input}
             aria-label="Session invitation URL"
@@ -269,13 +291,14 @@ export function SessionShare({
           />
           <button
             type="button"
-            className="icon"
+            className="v617-inline-copy"
             aria-label="Copy session link"
-            title="Copy session link"
+            title={copied ? 'Session link copied' : 'Copy session link'}
             disabled={!invitation}
             onClick={() => void copy()}
           >
-            <SessionIcon name="copy" />
+            <SessionIcon name={copied ? 'check' : 'copy'} />
+            {copied ? 'Copied' : 'Copy'}
           </button>
         </div>
       )}
@@ -291,12 +314,21 @@ export function SessionShare({
           )}
         </div>
         <div className="v617-join-copy">
-          {qrOpen && invitation && <strong>Scan to join</strong>}
+          {qrOpen && invitation && (
+            <strong>{inlineLink && invitation.local ? 'Local session only' : 'Scan to join'}</strong>
+          )}
           <small>
             {invitation
-              ? 'Anyone with the link can join until the session ends.'
+              ? inlineLink
+                ? invitation.local
+                  ? 'Other devices need a reachable HTTPS link to join.'
+                  : "Use your phone's camera to open this session."
+                : 'Anyone with the link can join until the session ends.'
               : 'Session invitations are not available with the current connection.'}
           </small>
+          {inlineLink && invitation && !invitation.local && (
+            <small>Anyone with the link can join.</small>
+          )}
           {!inlineLink && (
             <button
               type="button"
@@ -325,12 +357,14 @@ export function SessionShare({
           </div>
         </details>
       )}
-      <span className="v617-copy-status" role="status">
+      <span className={inlineLink && copied ? 'sr-only' : 'v617-copy-status'} role="status">
         {notice}
       </span>
-      <small className="v617-local-note">
-        {invitation?.note ?? 'Remote joining requires the live backend.'}
-      </small>
+      {!inlineLink && (
+        <small className="v617-local-note">
+          {invitation?.note ?? 'Remote joining requires the live backend.'}
+        </small>
+      )}
     </section>
   );
 }
@@ -357,9 +391,14 @@ export function SessionReady({
   return (
     <>
       <section className="v617-session-content v617-ready">
-        <h2>Session ready</h2>
+        <h2>{direct ? 'Open session' : 'Session ready'}</h2>
         <div className={'v617-launch-actions' + (direct ? ' v617-direct-launch' : '')}>
-          <button className="primary" type="button" disabled={busy} onClick={onOverlay}>
+          <button
+            className={direct ? undefined : 'primary'}
+            type="button"
+            disabled={busy}
+            onClick={onOverlay}
+          >
             <SessionIcon name="overlay" />
             <span>{direct ? 'Tab Overlay' : 'Open overlay'}</span>
             <SessionIcon name="arrow" />
@@ -369,17 +408,35 @@ export function SessionReady({
             <span>{direct ? 'Web Companion' : 'Open Web Companion'}</span>
             <SessionIcon name="external" />
           </button>
-          <button className="quiet v617-continue" type="button" onClick={onContinue}>
-            Continue in popup <SessionIcon name="arrow" />
-          </button>
+          {!direct && (
+            <button className="quiet v617-continue" type="button" onClick={onContinue}>
+              Continue in popup <SessionIcon name="arrow" />
+            </button>
+          )}
         </div>
         <SessionShare
           invitation={invitation}
           inlineLink={direct}
-          heading={direct ? 'Session link' : 'Share session'}
+          heading={direct ? 'Connect another device' : 'Share session'}
         />
       </section>
-      <SessionFooter captureStatus={captureStatus} onEnd={onEnd} />
+      {direct ? (
+        <footer className="v617-session-footer v617-compact-footer">
+          {captureStatus !== 'Audio off · Video off' && (
+            <span className="v617-compact-capture" role="status">
+              {captureStatus}
+            </span>
+          )}
+          <button className="quiet v617-session-controls" type="button" onClick={onContinue}>
+            <SessionIcon name="controls" /> Session controls
+          </button>
+          <button className="quiet" type="button" onClick={onEnd}>
+            <SessionIcon name="power" /> End session
+          </button>
+        </footer>
+      ) : (
+        <SessionFooter captureStatus={captureStatus} onEnd={onEnd} />
+      )}
     </>
   );
 }

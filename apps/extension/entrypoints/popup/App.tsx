@@ -98,6 +98,7 @@ export default function App() {
       const local = ['localhost', '127.0.0.1', '[::1]'].includes(new URL(url).hostname);
       return {
         url,
+        local,
         qr: (
           <svg
             viewBox={`0 0 ${qr.size} ${qr.size}`}
@@ -1015,8 +1016,11 @@ export default function App() {
       ? 'Capture suspended'
       : `Audio ${audioState === 'active' ? 'on' : 'off'} · Video ${visionState === 'active' ? 'on' : 'off'}`;
     return (
-      <main className="popup pre-session v617-session">
+      <main
+        className={'popup pre-session v617-session' + (readyLauncher ? ' v617-compact-launcher' : '')}
+      >
         <SessionHeader
+          compact={readyLauncher}
           state={
             createPending
               ? 'Creating…'
