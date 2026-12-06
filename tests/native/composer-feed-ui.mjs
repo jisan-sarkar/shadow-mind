@@ -248,16 +248,60 @@ try {
   interactions.push('Rejected request retains the draft and permits retry');
 
   await actual.getByRole('button', { name: 'paused', exact: true }).click();
-  await composer.locator('textarea').fill('Paused question');
+  await expect(composer.locator('textarea')).toBeDisabled();
   await composer.getByRole('checkbox').check();
   await expect(composer.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
   await expect(composer.getByRole('button', { name: 'Record question' })).toBeDisabled();
   await expect(composer.getByRole('button', { name: 'Attach file' })).toBeDisabled();
-  await composer.locator('textarea').press('Enter');
+  await expect(composer.getByRole('button', { name: 'More input tools' })).toBeDisabled();
   await expect(
     composer.getByText('Isolated fixture: provider requests are unavailable.'),
   ).toHaveCount(0);
   interactions.push('Paused session prevents submission, attachment and recording');
+  await actual.getByRole('button', { name: 'empty', exact: true }).click();
+  const menu = composer.getByRole('button', { name: 'More input tools' });
+  await menu.click();
+  await expect(composer.getByRole('button', { name: 'Review permissions' })).toBeFocused();
+  await actual.keyboard.press('Escape');
+  await expect(menu).toBeFocused();
+  await expect(menu).toHaveAttribute('aria-expanded', 'false');
+  await menu.click();
+  await composer.getByRole('button', { name: 'Review permissions' }).click();
+  await expect(composer.getByRole('checkbox')).toBeFocused();
+  interactions.push('Input menu keyboard dismissal and permission review');
+
+  await actual.getByRole('button', { name: 'completed', exact: true }).click();
+  const feed = actual.locator('.b05-feed');
+  await expect(feed.getByText('1 answer', { exact: true })).toBeVisible();
+  await expect(feed.getByRole('button', { name: 'Copy code block' })).toBeVisible();
+  await expect(feed.getByRole('region', { name: 'Answer table' })).toBeVisible();
+  const actions = feed.getByRole('button', { name: 'More answer actions' });
+  await actions.click();
+  await expect(feed.getByRole('button', { name: 'Shorten' })).toBeFocused();
+  await actual.keyboard.press('Escape');
+  await expect(actions).toBeFocused();
+  interactions.push('Completed answer, code, table and refinement menu');
+
+  await actual.getByRole('button', { name: 'streaming', exact: true }).click();
+  await expect(feed.getByRole('button', { name: 'Stop answer' })).toBeVisible();
+  await expect(composer.getByRole('button', { name: 'Stop Generation' })).toBeVisible();
+  await expect(composer.locator('textarea')).toBeDisabled();
+  await actual.getByRole('button', { name: 'interrupted', exact: true }).click();
+  await expect(feed.getByText('Generation stopped · Partial answer preserved.')).toBeVisible();
+  await actual.getByRole('button', { name: 'failed', exact: true }).click();
+  await expect(feed.getByText('Generation failed. Your question is preserved.')).toBeVisible();
+  await feed.getByRole('button', { name: 'Retry answer' }).click();
+  await expect(composer.locator('textarea')).toHaveValue('What are the trade-offs of a distributed cache?');
+  await expect(composer.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
+  interactions.push('Streaming, interrupted, failed and consent-gated reviewed retry');
+
+  await actual.getByRole('button', { name: 'mixed-transcript', exact: true }).click();
+  await feed.getByRole('button', { name: 'Transcript', exact: true }).click();
+  await expect(feed.getByText('Meeting captions', { exact: false })).toBeVisible();
+  await expect(feed.getByText('Tab audio', { exact: false })).toBeVisible();
+  await expect(feed.getByText('Voice question', { exact: false })).toBeVisible();
+  await expect(feed.getByRole('button', { name: 'Copy transcript' })).toBeVisible();
+  interactions.push('Populated transcript preserves source attribution and copy');
   assert.deepEqual(pageErrors, []);
   assert.equal(comparisons.length, 45);
   const failures = comparisons.filter(
