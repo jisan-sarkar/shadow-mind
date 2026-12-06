@@ -575,6 +575,53 @@ describe('explicit capture operations', () => {
     }
   });
 
+  it('stops a pending native stream when the server withdraws input authorization', async () => {
+    const manager = new SessionManager(true, vi.fn(), undefined, async () => true, {
+      render: async () => true,
+      openCompanion: async () => true,
+      mask: async () => undefined,
+    });
+    const stream = Promise.withResolvers<MediaStream>();
+    const stop = vi.fn();
+    media.open.mockReset().mockReturnValueOnce(stream.promise);
+    try {
+      await manager.execute({ type: 'create' });
+      transport.receive({
+        type: 'pairing.status',
+        version: PROTOCOL_VERSION,
+        paired: true,
+        mode: 'live',
+      });
+      const controls = {
+        revision: 1,
+        view: 'companion',
+        audio: 'authorization',
+        vision: 'off',
+        profileAttached: false,
+      } as const;
+      transport.receive({ type: 'live.controls', version: PROTOCOL_VERSION, controls });
+      await manager.execute({ type: 'prepare-live', meeting, intentId: 'first', input: 'audio' });
+      const start = manager.execute({
+        type: 'start-live',
+        meeting,
+        intentId: 'first',
+        streamId: 'late',
+      });
+      const cancelled = expect(start).rejects.toThrow('Capture cancelled');
+      transport.receive({
+        type: 'live.controls',
+        version: PROTOCOL_VERSION,
+        controls: { ...controls, revision: 2, audio: 'unavailable' },
+      });
+      stream.resolve({ getTracks: () => [{ stop }] } as unknown as MediaStream);
+      await cancelled;
+      expect(stop).toHaveBeenCalledOnce();
+      expect(manager.status.capture).not.toBe('active');
+    } finally {
+      manager.dispose();
+    }
+  });
+
   it('stops a native stream returned after the session has ended', async () => {
     const manager = new SessionManager(true, vi.fn(), undefined, async () => true, {
       render: async () => true,

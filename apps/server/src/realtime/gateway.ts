@@ -861,12 +861,40 @@ export class RealtimeGateway {
       case 'live.input-failed': {
         const changedAt = event.input === 'audio' ? state.audioChangedAt : state.visionChangedAt;
         if (
-          state.controls?.[event.input] !== 'off' &&
+          state.controls &&
+          !state.controls.paused &&
+          ['active', 'authorization'].includes(state.controls[event.input]) &&
           changedAt !== undefined &&
           event.revision >= changedAt &&
-          event.revision <= state.controls!.revision
-        )
+          event.revision <= state.controls.revision
+        ) {
+          // An unavailable input must not retain an activation that can accept media.
+          if (event.input === 'audio') {
+            delete state.speechValidation;
+            if (state.source === 'tab_audio' || state.source === 'captions') {
+              delete state.source;
+              delete state.withCaptions;
+              delete state.speechActivation;
+              this.#inputs.stopSpeech(id);
+              const paused = this.sessions.updateCaptureState(id, 'paused');
+              if (paused && paused.revision !== state.revision) {
+                state.revision = paused.revision;
+                this.#broadcast(id, {
+                  version,
+                  type: 'capture.updated',
+                  revision: paused.revision,
+                  state: 'paused',
+                });
+              }
+            }
+            delete state.speechActivation;
+          } else {
+            delete state.visionValidation;
+            delete state.visionActivation;
+            this.#inputs.live.setVision(id, false);
+          }
           this.#updateControls(id, state, { [event.input]: 'unavailable' });
+        }
         this.#send(peer, { version, type: 'ack', requestId: event.requestId });
         return;
       }

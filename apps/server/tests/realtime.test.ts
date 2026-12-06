@@ -187,6 +187,68 @@ describe('realtime gateway', () => {
     expect(generated.mock.calls[0]?.[0]).not.toHaveProperty('authorizedProfile');
   });
 
+  it('revokes the current audio activation when native capture becomes unavailable', async () => {
+    const server = await start({
+      language: new MockLanguageProvider(),
+      speech: { transcribe: async () => 'Synthetic speech.' },
+      live: true,
+      media: true,
+      vision: true,
+    });
+    const created = server.sessions.create();
+    const capture = await RuntimeClient.open(address, origin);
+    sockets.push(capture.socket);
+    await capture.request({ type: 'auth', token: created.token });
+    await capture.request({ type: 'live.controls', action: { type: 'view', view: 'overlay' } });
+    await capture.request({ type: 'live.overlay', ready: true });
+    const approval = capture.waitFor(
+      (event) => event.type === 'live.controls' && event.controls.audio === 'authorization',
+    );
+    await capture.request({ type: 'live.controls', action: { type: 'audio', enabled: true } });
+    const grant = await approval;
+    if (grant.type !== 'live.controls') throw new Error('Missing input approval');
+    const activation = randomUUID();
+    await capture.request({ type: 'live.enable', authorizedUse: true });
+    expect(
+      await capture.request({
+        type: 'capture.state',
+        state: 'active',
+        source: 'tab_audio',
+        authorizedUse: true,
+        authorizationRevision: grant.controls.revision,
+        activation,
+      }),
+    ).toMatchObject({ type: 'ack' });
+    const active = capture.waitFor(
+      (event) => event.type === 'live.controls' && event.controls.audio === 'active',
+    );
+    await capture.request({ type: 'live.input-ready', input: 'audio', activation });
+    const confirmed = await active;
+    if (confirmed.type !== 'live.controls') throw new Error('Missing active state');
+    const unavailable = capture.waitFor(
+      (event) => event.type === 'live.controls' && event.controls.audio === 'unavailable',
+    );
+    expect(
+      await capture.request({
+        type: 'live.input-failed',
+        input: 'audio',
+        revision: confirmed.controls.revision,
+      }),
+    ).toMatchObject({ type: 'ack' });
+    await unavailable;
+    expect(await capture.request({ type: 'session.sync' })).toMatchObject({
+      type: 'session.snapshot',
+      snapshot: { captureState: 'paused' },
+    });
+    expect(
+      await capture.request({
+        type: 'input.audio',
+        activation,
+        chunk: { format: 'pcm_s16le', sampleRate: 16000, channels: 1, sequence: 0, data: 'AAA=' },
+      }),
+    ).toMatchObject({ type: 'error' });
+  });
+
   it('switches an overlay-only session to the companion and revokes stale input authorization', async () => {
     const server = await start({
       language: new MockLanguageProvider(),

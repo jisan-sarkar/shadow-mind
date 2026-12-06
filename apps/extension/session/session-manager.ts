@@ -727,14 +727,15 @@ export class SessionManager {
       this.#visionActivation = null;
       this.#imageMeeting = null;
     }
-    if (controls.audio === 'off' || controls.audio === 'paused') {
-      if (this.#state.capture === 'active' && this.#state.controls?.audio !== controls.audio)
-        this.#stopLocal();
-    }
+    const audioUnavailable = ['off', 'paused', 'unavailable'].includes(controls.audio);
+    const visionUnavailable = ['off', 'paused', 'unavailable'].includes(controls.vision);
     if (
-      (controls.vision === 'off' || controls.vision === 'paused') &&
-      this.#state.controls?.vision !== controls.vision
-    ) {
+      audioUnavailable &&
+      this.#state.controls?.audio !== controls.audio &&
+      (this.#state.capture === 'active' || this.#audioNative || this.#pendingStream)
+    )
+      this.#stopLocal();
+    if (visionUnavailable && this.#state.controls?.vision !== controls.vision) {
       this.#visionActivation = null;
       this.#imageMeeting = null;
       this.#stopVideo();
@@ -743,7 +744,7 @@ export class SessionManager {
       controls,
       ...(!controls.paused && { resumePrompt: false }),
       profileAttached: controls.profileAttached,
-      ...((controls.vision === 'off' || controls.vision === 'paused') && { vision: 'off' }),
+      ...(visionUnavailable && { vision: 'off' }),
     });
     if (
       controls.requestedView === 'overlay' &&
