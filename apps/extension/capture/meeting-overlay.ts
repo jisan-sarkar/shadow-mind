@@ -52,6 +52,7 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
     shadowMindPanel?: Panel;
     shadowMindGeometry?: Bounds;
     shadowMindOverlayReset?: string | undefined;
+    shadowMindOverlaySize?: string | undefined;
     shadowMindLastRect?: Bounds;
     shadowMindMaskUntil?: number;
   };
@@ -715,11 +716,12 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
     panel = created;
     scope.shadowMindPanel = panel;
   }
-  if (panel.prefs?.overlaySize !== data.appearance?.overlaySize || scope.shadowMindOverlayReset !== data.overlayReset) {
+  if (scope.shadowMindOverlaySize !== data.appearance?.overlaySize || scope.shadowMindOverlayReset !== data.overlayReset) {
     maskPrevious(panel.host);
     delete scope.shadowMindGeometry;
   }
   scope.shadowMindOverlayReset = data.overlayReset;
+  scope.shadowMindOverlaySize = data.appearance?.overlaySize;
   panel.prefs = data.appearance;
   panel.section.dataset.theme = 'dark';
   panel.section.dataset.answerSize = data.appearance?.answerSize ?? 'medium';
