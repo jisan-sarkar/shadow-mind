@@ -21,6 +21,8 @@ export const LIMITS = {
   audioSampleRate: 16_000,
   maxAudioChunkBytes: 6_400,
   maxFrameBytes: 512 * 1024,
+  maxFrameWidth: 1280,
+  maxFrameHeight: 720,
 } as const;
 
 // JSON messages are limited by UTF-8 bytes, not UTF-16 string length.

@@ -310,7 +310,12 @@ describe('bounded input handling', () => {
   });
   it('rejects images exceeding dimension bounds', async () => {
     const image = await sharp({
-      create: { width: 1281, height: 2, channels: 3, background: '#ffffff' },
+      create: {
+        width: LIMITS.maxFrameWidth + 1,
+        height: 2,
+        channels: 3,
+        background: '#ffffff',
+      },
     })
       .png()
       .toBuffer();
@@ -318,6 +323,22 @@ describe('bounded input handling', () => {
       validateFrame({ mimeType: 'image/png', data: image.toString('base64') }),
     ).rejects.toThrow('INVALID_MESSAGE');
   });
+  it('rejects images above the shared height limit even when pixel count is small', async () => {
+    const image = await sharp({
+      create: {
+        width: 2,
+        height: LIMITS.maxFrameHeight + 1,
+        channels: 3,
+        background: '#ffffff',
+      },
+    })
+      .png()
+      .toBuffer();
+    await expect(
+      validateFrame({ mimeType: 'image/png', data: image.toString('base64') }),
+    ).rejects.toThrow('INVALID_MESSAGE');
+  });
+
   it('rejects capture input when media is disabled or paused', () => {
     const { pipeline, id, sessions } = setup(false);
     const event = {

@@ -11,11 +11,21 @@ export async function normalizeVisibleFrame(
   mask?: FrameMask,
   quality: ScreenshotQuality = 'balanced',
 ): Promise<VisualFrame> {
-  if (!url.startsWith('data:image/jpeg;base64,') || url.length > 8 * 1024 * 1024)
+  if (
+    !Number.isSafeInteger(maxBytes) ||
+    maxBytes <= 0 ||
+    maxBytes > LIMITS.maxFrameBytes ||
+    !url.startsWith('data:image/jpeg;base64,') ||
+    url.length > 8 * 1024 * 1024
+  )
     throw new Error('Screenshot too large or unavailable');
   const bitmap = await createImageBitmap(await (await fetch(url)).blob());
   try {
-    const scale = Math.min(1, 1280 / bitmap.width, 720 / bitmap.height);
+    const scale = Math.min(
+      1,
+      LIMITS.maxFrameWidth / bitmap.width,
+      LIMITS.maxFrameHeight / bitmap.height,
+    );
     const canvas = new OffscreenCanvas(
       Math.max(1, Math.floor(bitmap.width * scale)),
       Math.max(1, Math.floor(bitmap.height * scale)),

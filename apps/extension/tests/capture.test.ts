@@ -2,6 +2,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { AUDIO_LEVEL_BARS, audioChunk, audioLevels, pcm16 } from '../capture/audio-processor';
 import { allowedTab, openTabStream } from '../capture/tab-capture';
 import { CaptureManager } from '../capture/capture-manager';
+import { LiveVideo } from '../capture/live-video';
+import { captureFrame } from '../capture/frame-capture';
+import { normalizeVisibleFrame } from '../capture/visible-frame';
 import { audioChunkSchema, LIMITS } from '@shadow-mind/shared';
 import {
   parseScreenshotQuality,
@@ -168,6 +171,48 @@ describe('capture resource cleanup', () => {
       manager.stop();
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe('visual capture boundaries', () => {
+  it('releases a stream that contains no video track', async () => {
+    const stop = vi.fn();
+    const video = { muted: false, srcObject: null, pause: vi.fn() };
+    vi.stubGlobal('document', { createElement: () => video });
+    const capture = new LiveVideo();
+    try {
+      const stream = {
+        getVideoTracks: () => [],
+        getTracks: () => [{ stop }],
+      } as unknown as MediaStream;
+      await expect(capture.start(stream, vi.fn())).rejects.toThrow('No video track');
+      expect(stop).toHaveBeenCalledOnce();
+      expect(video.srcObject).toBeNull();
+      capture.stop();
+      expect(stop).toHaveBeenCalledOnce();
+    } finally {
+      capture.stop();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('does not acquire a native stream for an already cancelled frame', async () => {
+    const getUserMedia = vi.fn();
+    vi.stubGlobal('navigator', { mediaDevices: { getUserMedia } });
+    try {
+      await expect(captureFrame('synthetic-stream', AbortSignal.abort())).rejects.toThrow(
+        'Cancelled',
+      );
+      expect(getUserMedia).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('rejects a screenshot budget above the shared frame limit before decoding', async () => {
+    await expect(
+      normalizeVisibleFrame('data:image/jpeg;base64,AAAA', LIMITS.maxFrameBytes + 1),
+    ).rejects.toThrow('Screenshot too large or unavailable');
   });
 });
 
