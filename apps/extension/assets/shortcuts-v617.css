@@ -16,3 +16,51 @@
   .b10-shortcuts.shortcut-settings { gap: 16px; }
   .b10-shortcuts .b10-assignment, .b10-shortcuts .shortcut-essential-card { padding: 14px; }
 }
+
+.b10-shortcuts .shortcut-heading-copy h2 { font-size: 24px; margin: 0 0 4px; }
+.b10-shortcuts h3 { font-size: 18px; font-weight: 650; line-height: 1.4; margin: 0; }
+.b10-shortcuts .shortcut-list { display: grid; gap: 0; margin: 0; }
+.b10-shortcuts .shortcut-row { display: grid; grid-template-columns: 22px minmax(0,1fr) minmax(0,auto); align-items: center; gap: 10px; padding: 12px 0; border: 0; border-bottom: 1px solid var(--border); min-width: 0; border-radius: 0; background: transparent; }
+.b10-shortcuts .shortcut-row:last-child { border-bottom: 0; padding-bottom: 4px; }
+.b10-shortcuts .shortcut-row-icon { display: grid; place-items: center; color: var(--muted); background: transparent; width: 22px; height: 22px; }
+.b10-shortcuts .shortcut-row-icon svg, .b10-status svg, .b10-help svg, .b10-permission svg, .b10-address button svg { width: 18px; height: 18px; flex: none; }
+.b10-shortcuts .shortcut-row-copy { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.b10-shortcuts .shortcut-row-copy dt { font-size: 14px; font-weight: 600; line-height: 1.4; }
+.b10-shortcuts .shortcut-row-copy dd { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.b10-shortcuts .b10-keys { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 4px; min-width: 0; max-width: 100%; margin: 0; }
+.b10-shortcuts .b10-keys kbd { display: inline-flex; align-items: center; justify-content: center; min-width: 26px; min-height: 28px; padding: 3px 7px; border: 1px solid var(--control-border); border-radius: 6px; background: var(--soft); color: var(--ink); font: 600 12px/1.3 system-ui,sans-serif; white-space: normal; overflow-wrap: anywhere; max-width: 100%; }
+.b10-unassigned { color: var(--muted); font-size: 12px; }
+.b10-status { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 12px; color: var(--muted); }
+.b10-status[data-state='unavailable'] { color: var(--danger); }
+.b10-status button { margin-left: auto; min-height: 32px; }
+.b10-status[data-state='loading'] svg { animation: b10spin 1.2s linear infinite; }
+@keyframes b10spin { to { transform: rotate(360deg); } }
+.b10-shortcuts .b10-more { padding: 20px; border-radius: 12px; min-width: 0; }
+.b10-shortcuts .b10-more > summary, .b10-help > summary { display: flex; gap: 12px; align-items: center; list-style: none; cursor: pointer; }
+.b10-more > summary::-webkit-details-marker, .b10-help > summary::-webkit-details-marker { display: none; }
+.b10-shortcuts .b10-more > summary::after { content: none; }
+.b10-more > summary > svg, .b10-chevron svg { width: 20px; height: 20px; flex: none; color: var(--muted); }
+.b10-shortcuts .shortcut-more-copy { display: grid; gap: 4px; flex: 1; min-width: 0; }
+.b10-shortcuts .shortcut-more-copy strong { font-size: 16px; font-weight: 650; }
+.b10-chevron { display: grid; margin-left: auto; transition: transform .15s; }
+.b10-more[open] > summary .b10-chevron, .b10-help[open] > summary .b10-chevron { transform: rotate(180deg); }
+.b10-shortcuts .shortcut-more-content { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border); }
+.b10-permission { display: flex; gap: 10px; align-items: flex-start; margin: 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.b10-help { color: var(--muted); font-size: 12px; }
+.b10-help > summary { gap: 8px; color: var(--accent); }
+.b10-help p { margin: 10px 0 0 24px; font-size: 12px; line-height: 1.5; }
+.b10-help .shortcut-inline-link { font: inherit; color: var(--accent); padding: 0; min-height: 0; }
+.b10-address { display: grid; gap: 10px; min-width: 0; }
+.b10-address p { color: var(--danger); font-size: 12px; margin: 0; }
+.b10-address input { width: 100%; min-width: 0; font-size: 12px; }
+.b10-address button { display: inline-flex; align-items: center; gap: 6px; justify-self: start; min-height: 36px; }
+@media (max-width: 600px) {
+  .b10-shortcuts .b10-more { padding: 14px; }
+  .b10-shortcuts .shortcut-row { grid-template-columns: 20px minmax(0,1fr) minmax(0,40%); gap: 6px; }
+  .b10-shortcuts .b10-keys { gap: 3px; }
+  .b10-shortcuts .b10-keys kbd { min-width: 22px; padding: 3px 4px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .b10-status[data-state='loading'] svg { animation: none; }
+  .b10-chevron { transition: none; }
+}
