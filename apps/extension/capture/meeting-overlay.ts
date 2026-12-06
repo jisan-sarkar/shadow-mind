@@ -10,6 +10,12 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
     transcript: HTMLElement;
     showingTranscript: boolean;
     transcriptButton: HTMLButtonElement;
+    feedCount: HTMLElement;
+    toolsRow: HTMLElement;
+    feedHeader: HTMLElement;
+    endConfirm: HTMLElement;
+    attachmentPreview: HTMLElement;
+    setDraft: (text: string) => void;
     questionPreview: HTMLElement;
     section: HTMLElement;
     status: HTMLElement;
@@ -268,6 +274,8 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
     const statusRow = document.createElement('div');
     statusRow.className = 'status-row';
     statusRow.append(captureStatus, status);
+    const toolsRow = document.createElement('div');
+    toolsRow.className = 'b13-tools-row';
     const sessionTools = document.createElement('details');
     sessionTools.className = 'session-tools';
     const toolsLabel = document.createElement('summary');
@@ -275,6 +283,10 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
     const nav = document.createElement('nav');
     nav.setAttribute('aria-label', 'Session controls');
     sessionTools.append(toolsLabel, nav);
+    const feedHeader = document.createElement('div');
+    feedHeader.className = 'b13-feed-header';
+    const feedCount = document.createElement('small');
+    feedCount.className = 'b13-count';
     const footer = document.createElement('footer');
     const feedback = document.createElement('p');
     feedback.className = 'notice';
@@ -351,7 +363,8 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
       expand.hidden = collapsed;
       minimize.setAttribute('aria-expanded', String(!collapsed));
       section.dataset.collapsed = String(collapsed);
-      sessionTools.hidden = footer.hidden = composer.hidden = collapsed;
+      toolsRow.hidden = sessionTools.hidden = footer.hidden = composer.hidden = feedHeader.hidden = collapsed;
+      if (collapsed) { endConfirm.hidden = true; attachmentPreview.hidden = true; created.playback?.stop(); }
       body.hidden = collapsed || created.showingTranscript;
       transcript.hidden = collapsed || !created.showingTranscript;
       questionPreview.hidden = collapsed || !questionPreview.textContent;
@@ -448,6 +461,9 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
     consent.append(authorized, ' Everyone has consented and the session permits AI assistance.');
     const attachments = document.createElement('div');
     attachments.className = 'attachments';
+    const attachmentPreview = document.createElement('div');
+    attachmentPreview.className = 'b13-attachment-preview';
+    attachmentPreview.hidden = true;
     const actions = document.createElement('div');
     actions.className = 'ask-actions';
     let submitted: { id: string; draft: string } | undefined;
@@ -484,6 +500,12 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
     }
     function updateSend() {
       const material = created.current;
+      const busy = Boolean(submitted || material.live?.cards.some(({ status, source }) => status === 'streaming' && (source === 'ask' || source === 'on-demand')));
+      textarea.disabled = Boolean(material.controls?.paused || busy);
+      authorized.disabled = Boolean(material.controls?.paused);
+      generate.disabled = Boolean(material.controls?.paused || busy || !material.live?.conversation?.candidate || !authorized.checked);
+      summary.textContent = !composer.open && textarea.value.trim() ? 'Ask AI · Draft' : 'Ask AI';
+      for (const control of created.body.querySelectorAll<HTMLButtonElement>('[data-refine]')) control.disabled = Boolean(material.controls?.paused || busy || !authorized.checked);
       send.disabled =
         Boolean(material.controls?.paused || submitted) ||
         send.getAttribute('aria-busy') === 'true' ||
@@ -495,8 +517,9 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
           ),
         ) ||
         !(textarea.value.trim() || material.askAttachments?.length || material.askSelection);
-      attach.disabled = selected.disabled =
-        Boolean(material.controls?.paused || submitted) || !authorized.checked;
+      selected.disabled = Boolean(material.controls?.paused || busy) || !authorized.checked;
+      attach.disabled = selected.disabled || (material.askAttachments?.length ?? 0) >= 3;
+      for (const control of attachments.querySelectorAll<HTMLButtonElement>('[data-remove]')) control.disabled = Boolean(material.controls?.paused || busy);
     }
     const attach = button('Attach screenshot', (control) => request(control, 'ask-attachment'));
     const selected = button('Attach selection', (control) => request(control, 'ask-selection'));
@@ -538,7 +561,9 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
       });
     });
     authorized.addEventListener('change', updateSend);
-    textarea.addEventListener('input', () => {
+    function publishDraft() {
+      textarea.style.height = 'auto';
+      textarea.style.height = Math.min(98, Math.max(26, textarea.scrollHeight)) + 'px';
       updateSend();
       void chrome.runtime
         .sendMessage({
@@ -546,7 +571,10 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
           action: { type: 'ask-draft', draft: textarea.value },
         })
         .catch(() => {});
-    });
+    }
+    function setDraft(text: string) { textarea.value = text; publishDraft(); }
+    textarea.addEventListener('input', publishDraft);
+    composer.addEventListener('toggle', updateSend);
     composer.addEventListener('keydown', (event) => {
       event.stopPropagation();
       if (
@@ -561,15 +589,21 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
       submit(send);
     });
     actions.append(attach, selected, send);
-    composer.append(summary, attachments, textarea, consent, actions);
-    const transcriptButton = button('Transcript', (control) => {
-      created.showingTranscript = !created.showingTranscript;
-      control.textContent = created.showingTranscript ? 'Answers' : 'Transcript';
-      transcript.hidden = !created.showingTranscript;
-      body.hidden = created.showingTranscript;
+    composer.append(summary, attachments, attachmentPreview, textarea, consent, actions);
+    function selectFeed(showTranscript: boolean) {
+      created.showingTranscript = showTranscript;
+      transcriptButton.setAttribute('aria-pressed', String(showTranscript));
+      answersButton.setAttribute('aria-pressed', String(!showTranscript));
+      transcript.hidden = created.collapsed || !showTranscript;
+      body.hidden = created.collapsed || showTranscript;
+      feedCount.textContent = showTranscript ? (created.current.live?.conversation?.entries.length ?? 0) + ' entries' : (created.current.live?.cards.length ?? 0) + ' answers';
       restoreScroll();
-      (created.showingTranscript ? transcript : body).focus({ preventScroll: true });
-    });
+      (showTranscript ? transcript : body).focus({ preventScroll: true });
+    }
+    const transcriptButton = button('Transcript', () => selectFeed(true));
+    const answersButton = button('Answers', () => selectFeed(false));
+    transcriptButton.setAttribute('aria-pressed', 'false');
+    answersButton.setAttribute('aria-pressed', 'true');
     const copyTranscript = button('Copy transcript', () => {
       const entries = created.current.live?.conversation?.entries ?? [];
       const text = entries
@@ -596,8 +630,8 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
       if (created.collapsed || !created.current.visible) return;
       const feed = created.showingTranscript ? transcript : body;
       const state = created.showingTranscript ? scroll.transcript : scroll.answers;
-      feed.scrollTop = state.following ? feed.scrollHeight : state.top;
-      jump.hidden = feed.scrollHeight - feed.clientHeight - feed.scrollTop < 28;
+      feed.scrollTop = state.following ? (created.showingTranscript ? feed.scrollHeight : 0) : state.top;
+      jump.hidden = created.showingTranscript ? feed.scrollHeight - feed.clientHeight - feed.scrollTop < 28 : feed.scrollTop < 12;
     }
     const jump = button('Jump to latest', () => {
       const state = created.showingTranscript ? scroll.transcript : scroll.answers;
@@ -613,7 +647,7 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
       feed.addEventListener('scroll', () => {
         if (created.collapsed || feed.hidden || !created.current.visible) return;
         state.top = feed.scrollTop;
-        state.following = feed.scrollHeight - feed.clientHeight - feed.scrollTop < 28;
+        state.following = feed === transcript ? feed.scrollHeight - feed.clientHeight - feed.scrollTop < 28 : feed.scrollTop < 12;
         jump.hidden = state.following;
       });
     }
@@ -723,12 +757,35 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
         .sendMessage({ target: 'meeting-overlay', action: 'close' })
         .catch(() => {});
     });
+    const openPopup = button('Open popup', (control) => request(control, 'open-popup'));
+    const end = button('End session', () => { endConfirm.hidden = false; cancelEnd.focus(); });
+    end.className = 'quiet danger-text';
+    const endConfirm = document.createElement('div');
+    endConfirm.className = 'b13-confirm';
+    endConfirm.hidden = true;
+    endConfirm.setAttribute('role', 'group');
+    endConfirm.setAttribute('aria-label', 'Confirm end session');
+    const endTitle = document.createElement('strong');
+    endTitle.textContent = 'End session?';
+    const endCopy = document.createElement('p');
+    endCopy.textContent = 'Capture will stop and connected viewers will disconnect.';
+    const cancelEnd = button('Cancel', () => { endConfirm.hidden = true; end.focus(); });
+    const confirmEnd = button('End session', (control) => request(control, 'end-session'));
+    confirmEnd.className = 'danger';
+    endConfirm.append(endTitle, endCopy, cancelEnd, confirmEnd);
+    endConfirm.addEventListener('keydown', (event) => { if (event.key === 'Escape') { event.stopPropagation(); endConfirm.hidden = true; end.focus(); } });
     const created: Panel = {
       host,
       body,
       transcript,
       showingTranscript: false,
       transcriptButton,
+      feedCount,
+      toolsRow,
+      feedHeader,
+      endConfirm,
+      attachmentPreview,
+      setDraft,
       questionPreview,
       section,
       status,
@@ -777,10 +834,12 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
     mark.textContent = '◇';
     mark.setAttribute('aria-hidden', 'true');
     header.append(mark, title, move, minimize, expand, close);
-    nav.append(pause, audio, video, analyze, screenshot, mode, generate, reset);
-    footer.append(transcriptButton, jump, resize);
-    section.append(header, statusRow, sessionTools, feedback, questionPreview);
-    section.append(body, transcript, stop, composer, footer);
+    toolsRow.append(sessionTools, pause);
+    nav.append(audio, video, analyze, screenshot, mode, reset);
+    feedHeader.append(answersButton, transcriptButton, feedCount, jump);
+    footer.append(openPopup, end, resize);
+    section.append(header, statusRow, toolsRow, feedback, questionPreview, generate, feedHeader);
+    section.append(body, transcript, stop, composer, endConfirm, footer);
     root.append(style, section);
     document.documentElement.append(host);
     observer.observe(document.documentElement, { childList: true });
@@ -810,6 +869,9 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
     const copy = panel.transcript.querySelector('button');
     if (copy) copy.hidden = true;
     panel.feedback.textContent = '';
+    panel.attachmentPreview.hidden = true;
+    panel.endConfirm.hidden = true;
+    panel.authorized.checked = false;
     return true;
   }
   panel.fit();
@@ -820,7 +882,8 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
   panel.mode.value = data.controls?.answerPreferences?.mode ?? 'automatic';
   panel.mode.disabled = paused;
   panel.generate.hidden = panel.mode.value !== 'on-demand';
-  panel.generate.disabled = paused;
+  panel.generate.disabled = paused || !data.live?.conversation?.candidate || !panel.authorized.checked || Boolean(data.live?.cards.some(({ status }) => status === 'streaming'));
+  panel.feedCount.textContent = panel.showingTranscript ? (data.live?.conversation?.entries.length ?? 0) + ' entries' : (data.live?.cards.length ?? 0) + ' answers';
   panel.stop.hidden = !data.live?.cards.some(({ status }) => status === 'streaming');
   panel.updateSend();
   const attachmentKey = JSON.stringify([
@@ -830,11 +893,29 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
   if (panel.attachments.dataset.items !== attachmentKey) {
     panel.attachments.dataset.items = attachmentKey;
     panel.attachments.replaceChildren();
+    panel.attachmentPreview.replaceChildren();
+    panel.attachmentPreview.hidden = true;
     for (const [index, item] of (data.askAttachments ?? []).entries()) {
       const img = document.createElement('img');
       img.src = item.thumbnail;
       img.alt = `Screenshot attachment ${index + 1}`;
       const itemView = document.createElement('span');
+      itemView.className = 'b13-chip';
+      const preview = document.createElement('button');
+      preview.type = 'button';
+      preview.setAttribute('aria-label', 'Preview screenshot ' + (index + 1));
+      preview.append(img);
+      preview.addEventListener('click', () => {
+        const enlarged = img.cloneNode(true) as HTMLImageElement;
+        const label = document.createElement('small');
+        label.textContent = 'Screenshot thumbnail · Review full image in the popup';
+        const close = document.createElement('button');
+        close.type = 'button'; close.textContent = 'Close preview';
+        close.addEventListener('click', () => { panel!.attachmentPreview.hidden = true; preview.focus(); });
+        panel!.attachmentPreview.replaceChildren(label, enlarged, close);
+        panel!.attachmentPreview.hidden = false;
+        close.focus();
+      });
       const remove = document.createElement('button');
       remove.type = 'button';
       remove.textContent = '×';
@@ -842,17 +923,20 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
       remove.addEventListener('click', () =>
         panel!.request(remove, { type: 'remove-ask-attachment', id: item.id }),
       );
-      itemView.append(img, remove);
+      remove.dataset.remove = 'true';
+      itemView.append(preview, remove);
       panel.attachments.append(itemView);
     }
     if (data.askSelection) {
       const clear = document.createElement('button');
       clear.type = 'button';
       clear.textContent = 'Remove selection';
+      clear.dataset.remove = 'true';
       clear.addEventListener('click', () => panel!.request(clear, 'clear-selection'));
       panel.attachments.append('Selected text attached ', clear);
     }
   }
+  panel.updateSend();
   if (data.askFocus && data.askFocus !== panel.focus) {
     panel.focus = data.askFocus;
     if (panel.collapsed) panel.setCollapsed(false);
@@ -937,6 +1021,8 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
   panel.captureStatus.dataset.idle = String(!paused && !data.audio && !data.vision);
   if (panel.status.textContent !== status) panel.status.textContent = status;
   panel.pause.textContent = paused ? 'Resume' : 'Pause';
+  panel.pause.className = paused ? 'primary' : '';
+  panel.section.dataset.paused = String(paused);
   panel.pause.dataset.action = paused ? 'resume' : 'pause';
   for (const { button, label, active, state } of [
     { button: panel.audio, label: 'Audio', active: data.audio, state: data.controls?.audio },
