@@ -2,6 +2,11 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
 const paths = {
+  audio: 'M3 10h4l5-4v12l-5-4H3zM16 9a4 4 0 0 1 0 6',
+  pause: 'M9 5v14M15 5v14',
+  play: 'M8 5l11 7-11 7z',
+  up: 'M6 15l6-6 6 6',
+  down: 'M6 9l6 6 6-6',
   attach: 'm8 12.5 6.7-6.7a3.2 3.2 0 0 1 4.5 4.5l-8.5 8.5a5 5 0 0 1-7.1-7.1l8.1-8.1',
   mic: 'M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3ZM5 11v1a7 7 0 0 0 14 0v-1M12 19v3M8 22h8',
   menu: 'M5 12h.01M12 12h.01M19 12h.01',

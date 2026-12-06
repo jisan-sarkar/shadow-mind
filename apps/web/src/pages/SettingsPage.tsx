@@ -76,6 +76,7 @@ export default function SettingsPage() {
           {current[0] === 'ai' ? (
             <AiConfiguration key={hash} client={aiClient}>
               <Link to="/usage?view=settings">Usage limits and model routing</Link>
+              <Link to="/practice">Interview practice</Link>
               <button type="button" onClick={() => open('server')}>Server &amp; support</button>
             </AiConfiguration>
           ) : (
@@ -108,6 +109,7 @@ export default function SettingsPage() {
                     }}
                   />
                   <Link to="/context?view=instructions">Global instructions</Link>
+                  <Link to="/context">Context profiles and documents</Link>
                 </>
               )}
               {current[0] === 'appearance' && (

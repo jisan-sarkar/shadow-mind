@@ -68,3 +68,57 @@
 .sm-settings-navigation .sm-settings-link:hover { background: var(--soft); }
 .sm-settings-link span { flex: 1; min-width: 0; }
 .sm-settings-link svg { flex: none; width: 17px; height: 17px; color: var(--accent); }
+
+.sm-session-preferences fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  display: grid;
+  gap: 12px;
+}
+.sm-session-preferences .sm-preference-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 54px;
+  padding: 8px 0 16px;
+  border-bottom: 1px solid var(--border);
+}
+.sm-session-preferences .sm-preference-row select {
+  width: auto;
+  max-width: 58%;
+  min-width: 110px;
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid var(--control-border);
+  border-radius: 8px;
+  color: var(--ink);
+  background: var(--panel);
+}
+.sm-session-preferences .sm-preference-instructions {
+  display: grid;
+  gap: 8px;
+  padding-top: 4px;
+}
+.sm-session-preferences textarea {
+  width: 100%;
+  min-height: 96px;
+  resize: vertical;
+  padding: 10px;
+  border: 1px solid var(--control-border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--ink);
+}
+.sm-session-preferences .primary {
+  min-height: 40px;
+  width: 100%;
+  background: var(--accent);
+  color: var(--on-accent);
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  font-weight: 600;
+}
+.sm-session-preferences p[role='alert'] { color: var(--danger); margin-top: 8px; }

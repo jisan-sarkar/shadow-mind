@@ -21,3 +21,6 @@ export { PopupAskIcon } from './PopupAskControls';
 
 export { SettingsNavigation, WorkspaceHeaderActions, WorkspaceIcon, workspaceActions, workspaceSettings } from './WorkspaceNavigation';
 export type { WorkspaceSetting } from './WorkspaceNavigation';
+
+export { useSingleAnswerReader } from './useSingleAnswerReader';
+export { SessionAnswerPreferences } from './SessionAnswerPreferences';

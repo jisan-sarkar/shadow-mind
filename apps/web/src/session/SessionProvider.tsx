@@ -55,7 +55,7 @@ export const SessionContext = createContext<
   | null
 >(null);
 
-const freshCode = 'Get a fresh pairing code from the extension.';
+const freshCode = 'Open a new session link from the extension.';
 const cleanupUnconfirmed =
   'This viewer was closed. To confirm the session is cleared, choose End Session in the extension.';
 
@@ -286,7 +286,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           : error instanceof Error && error.message === 'PAIRING_UNAVAILABLE'
             ? handoff === 'invitation'
               ? 'This session link is unavailable. Ask the host for an active session link.'
-              : 'This code is unavailable. Check it or get a new code from the extension.'
+              : 'This session link is unavailable. Open a new session link from the extension.'
             : 'Unable to connect. Check your connection and try again.',
       );
     } finally {

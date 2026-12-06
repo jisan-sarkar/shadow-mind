@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import type { RefObject } from 'react';
 import {
   LIMITS,
   defaultAnswerPreferences,
@@ -27,12 +28,14 @@ export function AnswerMode({
   request,
   disabled,
   conversation,
+  workspaceStyle = false,
 }: {
   preferences?: AnswerPreferences | undefined;
   change: (preferences: AnswerPreferences) => Promise<unknown>;
   request: AskRequest;
   disabled?: boolean | undefined;
   conversation?: Conversation | undefined;
+  workspaceStyle?: boolean;
 }) {
   const [notice, setNotice] = useState('');
   const pending = useRef(false);
@@ -54,7 +57,7 @@ export function AnswerMode({
   return (
     <div className="ask-mode">
       <label>
-        Answer mode{' '}
+        {workspaceStyle ? <span className="sr-only">Answer mode</span> : 'Answer mode '}
         <select
           value={preferences.mode}
           disabled={disabled || busy}
@@ -63,8 +66,8 @@ export function AnswerMode({
             void run(() => change({ ...preferences, mode }));
           }}
         >
-          <option value="automatic">Automatic</option>
-          <option value="on-demand">On-demand</option>
+          <option value="automatic">{workspaceStyle ? 'Automatic answers' : 'Automatic'}</option>
+          <option value="on-demand">{workspaceStyle ? 'On-demand answers' : 'On-demand'}</option>
         </select>
       </label>
       {preferences.mode === 'on-demand' && (
@@ -113,6 +116,7 @@ export function AskComposer({
   onConsentChange,
   onRequestConsent,
   onReviewPermissions,
+  imagePickerRef,
 }: {
   request: AskRequest;
   live: LiveSnapshot | null;
@@ -137,6 +141,7 @@ export function AskComposer({
   onConsentChange?: ((authorized: boolean) => void) | undefined;
   onRequestConsent?: (() => void) | undefined;
   onReviewPermissions?: (() => void) | undefined;
+  imagePickerRef?: RefObject<HTMLInputElement | null> | undefined;
 }) {
   const [draft, setDraft] = useState(initialDraft);
   const [files, setFiles] = useState<File[]>([]);
@@ -673,6 +678,12 @@ export function AskComposer({
           popupStyle ? (recording ? 'ask-bar b05-record-actions' : 'ask-bar b05-tools') : 'ask-bar'
         }
       >
+        {imagePickerRef && (
+          <input hidden type="file" ref={imagePickerRef} accept={imageAccept} disabled={blocked || imageCount >= maxAttachments} onChange={({ currentTarget }) => {
+            selectFiles(Array.from(currentTarget.files ?? []));
+            currentTarget.value = '';
+          }} />
+        )}
         <input
           hidden
           type="file"
@@ -735,10 +746,11 @@ export function AskComposer({
                 <>
                   <button
                     type="button"
-                    disabled={!screenshot || (!consent && !onRequestConsent) || imageCount >= maxAttachments}
+                    disabled={(!screenshot && !imagePickerRef) || (!imagePickerRef && !consent && !onRequestConsent) || imageCount >= maxAttachments}
                     onClick={() => {
                       close();
                       if (screenshot) void run(screenshot);
+                      else imagePickerRef?.current?.click();
                     }}
                   >
                     <PopupAskIcon name="shot" /> Attach screenshot

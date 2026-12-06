@@ -1,22 +1,13 @@
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
-  AnswerActions,
-  AnswerSources,
-  SessionInstructions,
-  AnswerBehavior,
-  AnswerMode,
-  AskComposer,
-  ConversationFeed,
-  AnswerVoice,
+  AnswerActions, AnswerSources, AnswerMode, AskComposer, AnswerVoice, PopupAskIcon,
+  SessionAnswerPreferences, WorkspaceHeaderActions, WorkspaceIcon, useSingleAnswerReader,
 } from '@shadow-mind/ui';
 import type { AskRequest } from '@shadow-mind/ui';
 import '@shadow-mind/ui/ask.css';
-import { liveSourceLabels, providerIssueMessage } from '@shadow-mind/shared';
-import { lazy, memo, Suspense, useEffect, useState } from 'react';
-import type { AnswerPreferences, LiveSnapshot, LiveView } from '@shadow-mind/shared';
-import { AppearanceSettings } from '../components/AppearanceSettings';
-import { PairingForm } from '../components/PairingForm';
-import { useFeedScroll } from '../hooks/useFeedScroll';
+import { liveSourceLabels, providerIssueMessage, defaultAnswerPreferences } from '@shadow-mind/shared';
+import { lazy, memo, Suspense, useEffect, useRef, useState } from 'react';
+import type { LiveSnapshot } from '@shadow-mind/shared';
 import { useSession } from '../session/useSession';
 
 const AnswerContent = lazy(() => import('../components/AnswerContent'));
@@ -54,14 +45,16 @@ const AnswerEntry = memo(function AnswerEntry({
   request,
   disabled,
   audioBlocked,
+  readOnly,
 }: LiveSnapshot['cards'][number] & {
-  request: AskRequest;
+  request?: AskRequest | undefined;
+  readOnly?: boolean;
   disabled: boolean;
   audioBlocked: boolean;
 }) {
   const date = new Date(createdAt);
   return (
-    <li className="answer" data-answer-id={id}>
+    <div className="answer sm-live-answer" data-answer-id={id}>
       <article aria-labelledby={`question-${id}`}>
         <div className="answer-heading">
           <h2 id={`question-${id}`}>{question}</h2>
@@ -83,394 +76,180 @@ const AnswerEntry = memo(function AnswerEntry({
             <AnswerContent text={text} />
           </Suspense>
         )}
-        <AnswerSources
+        {!readOnly && <AnswerSources
           profile={knowledgeProfile}
           sources={knowledgeSources}
           unavailable={knowledgeUnavailable}
           changed={knowledgeContextChanged}
-        />
-        <AnswerActions
-          card={{ id, question, text, status, createdAt }}
-          request={request}
-          disabled={disabled}
-        />
-        {status === 'completed' && <AnswerVoice text={text} audioBlocked={audioBlocked} />}
+        />}
+        {request ? (
+          <AnswerActions popupStyle compact card={{ id, question, text, status, createdAt }}
+            request={request} disabled={disabled}
+            voice={status === 'completed' && <AnswerVoice text={text} audioBlocked={audioBlocked} />} />
+        ) : text && <button type="button" className="sm-copy" aria-label="Copy answer"
+          onClick={() => void navigator.clipboard.writeText(text).catch(() => {})}><PopupAskIcon name="copy" /> Copy</button>}
       </article>
-    </li>
+    </div>
   );
 });
 
+
+function CompanionReader({ live, request, disabled, audioBlocked, notice, invited }: {
+  live: LiveSnapshot | null;
+  request?: AskRequest | undefined;
+  disabled: boolean;
+  audioBlocked: boolean;
+  notice?: string | undefined;
+  invited: boolean;
+}) {
+  const { cards, index, card, unread, viewport, select } = useSingleAnswerReader(live);
+  return (
+    <section className="sm-reader" aria-label="Recent answers">
+      <div className="sm-reader-heading">
+        <span>{card ? index === 0 ? 'Latest answer' : 'Previous answer' : 'Answers'}</span>
+        {index > 0 && <button type="button" className="sm-quiet" aria-label="Jump to latest" onClick={() => select(0)}>{unread ? 'New answer' : 'Latest'} <PopupAskIcon name="jump" /></button>}
+      </div>
+      {notice && <p className="feed-notice" role="status">{notice}</p>}
+      <div className="sm-reader-frame" data-multiple={cards.length > 1}>
+        <div className="sm-reader-viewport" ref={viewport} tabIndex={0} role="region" aria-label="Live answers">
+          {card ? (
+            <AnswerEntry key={card.id} {...card} request={request} readOnly={invited}
+              disabled={disabled || cards.some((item) => item.status === 'streaming')} audioBlocked={audioBlocked} />
+          ) : <div className="sm-empty-answer"><WorkspaceIcon name="ai" size={22} /><h2>No answers yet</h2><p>{invited ? 'Answers appear here from the connected session.' : 'Ask AI or turn on an authorized input.'}</p></div>}
+        </div>
+        {cards.length > 1 && <div className="sm-answer-navigation" role="group" aria-label="Answer navigation">
+          <button type="button" aria-label="Newer answer" title="Newer answer" disabled={index === 0} onClick={() => select(index - 1)}><PopupAskIcon name="up" /></button>
+          <span aria-live="polite" aria-label={`Answer ${index + 1} of ${cards.length}`}>{index + 1}/{cards.length}</span>
+          <button type="button" aria-label="Older answer" title="Older answer" disabled={index === cards.length - 1} onClick={() => select(index + 1)}><PopupAskIcon name="down" /></button>
+        </div>}
+      </div>
+      {live?.historyTrimmed && <small className="muted">Older answers have expired.</small>}
+    </section>
+  );
+}
+
 export default function LivePage() {
   const session = useSession();
-  const { live, phase, capture, controls } = session;
-  const [profile, setProfile] = useState('');
-  const [historical, setHistorical] = useState(
-    () => sessionStorage.getItem('shadow-mind-history-follow-up') ?? '',
-  );
-
-  const [behaviorNotice, setBehaviorNotice] = useState('');
-  async function changePreferences(preferences: AnswerPreferences) {
-    setBehaviorNotice('');
-    try {
-      await session.setPreferences(preferences);
-    } catch {
-      setBehaviorNotice('Could not save the answer preferences.');
-    }
-  }
-  const overlay = !session.invited && controls?.view === 'overlay';
-  const controlsDisabled = phase !== 'connected' || session.ending || session.updating;
+  const navigate = useNavigate();
+  const { live, phase, capture, controls, invited } = session;
+  const [preferencesOpen, setPreferencesOpen] = useState(false);
+  const [consentOpen, setConsentOpen] = useState(false);
+  const [consent, setConsent] = useState(false);
+  const [endOpen, setEndOpen] = useState(false);
+  const [historical, setHistorical] = useState(() => sessionStorage.getItem('shadow-mind-history-follow-up') ?? '');
+  const imagePicker = useRef<HTMLInputElement>(null);
+  const optionsButton = useRef<HTMLButtonElement>(null);
+  const preferencesTitle = useRef<HTMLHeadingElement>(null);
   const showingFeed = phase === 'connected' || phase === 'reconnecting';
-  const providerNotice = live?.providerIssue
-    ? providerIssueMessage[live.providerIssue]
-    : live?.notice
-      ? notices[live.notice]
-      : undefined;
-  const feedNotice =
-    phase === 'reconnecting' ? 'Connection lost. Trying to reconnect.' : providerNotice;
-  const { viewport, list, atLatest, handleScroll, jumpToLatest } = useFeedScroll(
-    showingFeed ? live : null,
-    feedNotice,
-    !overlay,
-  );
-  useEffect(() => {
-    if (showingFeed && !overlay) viewport.current?.focus({ preventScroll: true });
-  }, [showingFeed, overlay, viewport]);
+  const controlsDisabled = phase !== 'connected' || session.ending || session.updating;
+  const paused = Boolean(controls?.paused);
+  const audioBlocked = phase !== 'connected' || controls?.audio === 'active' || controls?.audio === 'authorization' || (capture === 'active' && !controls);
+  const providerNotice = live?.providerIssue ? providerIssueMessage[live.providerIssue] : live?.notice ? notices[live.notice] : undefined;
+  const feedNotice = phase === 'reconnecting' ? 'Connection lost. Trying to reconnect.' : providerNotice;
+  const preferences = controls?.answerPreferences ?? defaultAnswerPreferences;
+  const open = (section?: string) => navigate('/settings' + (section ? '?section=' + section : ''), { state: { returnTo: '/live' } });
+  function closePreferences() {
+    setPreferencesOpen(false);
+    requestAnimationFrame(() => optionsButton.current?.focus());
+  }
   useEffect(() => {
     if (showingFeed && historical) sessionStorage.removeItem('shadow-mind-history-follow-up');
   }, [showingFeed, historical]);
-  if (!showingFeed)
-    return (
-      <main className="pair-screen" id="main-content" tabIndex={-1}>
-        <section className="pair-dialog" aria-labelledby="pair-heading">
-          <img className="pair-logo" src="/logo.svg" width="54" height="54" alt="" />
-          <h1>Workspace</h1>
-          <h2 id="pair-heading">Connect to your session</h2>
-          {historical && <p>Pair a session to review and send your historical follow-up.</p>}
-          <PairingForm
-            busy={phase === 'connecting'}
-            notice={session.notice}
-            onPair={session.pair}
-          />
-          <p className="muted">
-            Authorize tab audio and video in the extension after pairing. Ask AI supports explicit
-            voice questions when speech recognition is available.
-          </p>
-          <div className="workspace-links">
-            <Link to="/history">Session history</Link>
-            <Link to="/practice">Practice</Link>
-          </div>
-        </section>
-      </main>
-    );
-
-  const status =
-    phase === 'reconnecting'
-      ? 'Reconnecting'
-      : controls?.paused
-        ? 'Paused'
-        : live?.capabilities?.vision === 'processing'
-          ? capture === 'active'
-            ? 'Speech active · Processing image'
-            : 'Processing image'
-          : capture === 'active' && live?.armed
-            ? 'Capture active'
-            : live?.capabilities?.vision === 'ready'
-              ? 'Vision ready'
-              : capture === 'paused' && !live?.armed
-                ? 'Capture paused'
-                : 'Connected';
-  const latest = live?.cards[0];
-  const announcement = latest
-    ? latest.status === 'completed'
-      ? `Answer ready. ${latest.question}`
-      : `${cardStatus[latest.status]}. ${latest.question}`
-    : '';
-  const hasEnabledInput =
-    live?.capabilities &&
-    (live.capabilities.speech !== 'off' || live.capabilities.vision !== 'off');
-  if (session.invited) return (
-    <main className="live-shell companion-reader" id="main-content" tabIndex={-1}>
-      <header className="topbar">
-        <h1 className="brand"><img src="/logo.svg" alt="" width="23" height="23" /> Shadow Mind</h1>
-        <div className="connection">
-          <span className="connection-status" role="status">{status}</span>
-          <button type="button" onClick={() => { if (window.confirm('Leave this display?')) void session.disconnect(); }}>Leave</button>
-        </div>
-      </header>
-      <div className="feed" ref={viewport} onScroll={handleScroll} tabIndex={0} role="region" aria-label="Live answers">
-        <p className="sr-only" aria-live="polite">{announcement}</p>
-        {feedNotice && <p className="feed-notice" role="status">{feedNotice}</p>}
-        {!latest && <div className="empty-feed"><h2>Ready for your question</h2><p className="muted">Answers appear here from the connected session.</p></div>}
-        <ol className="answers" ref={list}>
-          {[...(live?.cards ?? [])].reverse().map(card => (
-            <li className="answer" data-answer-id={card.id} key={card.id}>
-              <article aria-labelledby={`question-${card.id}`}>
-                <div className="answer-heading"><h2 id={`question-${card.id}`}>{card.question}</h2></div>
-                {card.source && <p className="muted answer-source">{liveSourceLabels[card.source]}</p>}
-                {card.status !== 'completed' && <p className="muted answer-status">{cardStatus[card.status]}</p>}
-                {card.text && <Suspense fallback={<p className="fallback-answer">{card.text}</p>}><AnswerContent text={card.text}/></Suspense>}
-              </article>
-            </li>
-          ))}
-        </ol>
-        {live?.historyTrimmed && <p className="feed-notice">Older answers have expired.</p>}
+  useEffect(() => {
+    if (!showingFeed) {
+      setConsent(false);
+      setConsentOpen(false);
+      setPreferencesOpen(false);
+      setEndOpen(false);
+    }
+  }, [showingFeed]);
+  useEffect(() => {
+    if (preferencesOpen) preferencesTitle.current?.focus();
+  }, [preferencesOpen]);
+  const status = phase === 'reconnecting' ? 'Reconnecting' : paused ? 'Paused' : showingFeed ? 'Connected' : phase === 'connecting' ? 'Connecting…' : 'Not connected';
+  const captureStatus = paused ? 'Capture paused' : controls?.audio === 'authorization' || controls?.vision === 'authorization' ? 'Awaiting authorization' : controls?.audio === 'active' && controls?.vision === 'active' ? 'Audio + video active' : controls?.audio === 'active' || capture === 'active' ? 'Audio active' : controls?.vision === 'active' ? 'Video active' : 'Capture off';
+  const header = (
+    <header className="sm-companion-header sm-header-host">
+      <h1><img src="/logo.svg" alt="" width="24" height="24" /> Shadow Mind</h1>
+      <span className="sm-connection" data-connected={showingFeed && !paused && phase === 'connected'} role="status">{status}</span>
+      {!invited && <WorkspaceHeaderActions onSettings={() => open()} onShare={() => open('share')} onHistory={() => navigate('/history')} onShortcuts={() => open('shortcuts')} />}
+    </header>
+  );
+  if (!showingFeed) return (
+    <main id="main-content" tabIndex={-1} className="sm-companion">
+      {header}
+      <div className="sm-empty-answer sm-disconnected">
+        <WorkspaceIcon name="ai" size={26} />
+        <h2>{phase === 'connecting' ? 'Connecting to your session…' : 'No active session'}</h2>
+        <p role="status">{session.notice || (phase === 'connecting' ? 'Opening your session invitation.' : 'Open an active session link from the Shadow Mind extension.')}</p>
+        {phase !== 'connecting' && <Link to="/history">Session history</Link>}
       </div>
-      {!atLatest && <button type="button" className="jump" onClick={jumpToLatest}>↑ Jump to latest</button>}
     </main>
   );
   return (
-    <main className="live-shell" id="main-content" tabIndex={-1}>
-      <header className="topbar">
-        <h1 className="brand">
-          <img src="/logo.svg" alt="" width="23" height="23" />
-          Workspace
-        </h1>
-        <div className="connection">
-          <Link className="workspace-practice-link" to="/practice">
-            Practice
-          </Link>
-          <span
-            className="connection-status"
-            data-state={
-              phase === 'reconnecting' || status === 'Capture paused' || status === 'Paused'
-                ? 'pending'
-                : 'connected'
-            }
-            aria-live="polite"
-          >
-            {status}
-          </span>
-          <button
-            type="button"
-            disabled={session.ending}
-            onClick={() => {
-              if (
-                window.confirm(
-                  session.invited
-                    ? 'Leave this session on this device?'
-                    : 'End the session and clear temporary content?',
-                )
-              )
-                void session.disconnect();
-            }}
-          >
-            {session.invited ? 'Leave session' : session.ending ? 'Ending session…' : 'End Session'}
-          </button>
+    <main id="main-content" tabIndex={-1} className="sm-companion">
+      <div className="sm-companion-workspace" hidden={preferencesOpen}>
+        {header}
+        {!invited && <>
+          <section className="sm-session-controls" aria-label="Session controls">
+            <div className="sm-capture-grid">
+              {(['audio', 'vision'] as const).map((input) => {
+                const legacyActive = input === 'audio' ? capture === 'active' : live?.capabilities?.vision === 'ready' || live?.capabilities?.vision === 'processing';
+                const state = controls?.[input] ?? (legacyActive ? 'active' : 'off');
+                const enabled = state === 'active' || state === 'authorization';
+                return <button key={input} type="button" disabled={controlsDisabled || paused} aria-pressed={state === 'active'}
+                  onClick={() => void session.setControl({ type: input, enabled: !enabled }).catch(() => {})}>
+                  <span><PopupAskIcon name={input === 'audio' ? 'audio' : 'video'} />{input === 'audio' ? 'Audio' : 'Video'}</span>
+                  <small>{phase === 'reconnecting' ? 'Unavailable' : state === 'active' ? 'On' : state === 'authorization' ? 'Authorize' : state === 'off' ? 'Off' : state}</small>
+                </button>;
+              })}
+              <button type="button" title="Attach a screenshot from this device" disabled={controlsDisabled || paused || Boolean(live?.cards.some((card) => card.status === 'streaming'))} onClick={() => imagePicker.current?.click()}><PopupAskIcon name="shot" /><span>Screenshot</span></button>
+              <button type="button" disabled={controlsDisabled} aria-pressed={paused} onClick={() => void session.setControl({ type: paused ? 'resume' : 'pause' }).catch(() => {})}><PopupAskIcon name={paused ? 'play' : 'pause'} /><span>{paused ? 'Resume' : 'Pause'}</span></button>
+            </div>
+            <div className="sm-mode-row">
+              <span className="muted" role="status">{captureStatus}</span>
+              <AnswerMode workspaceStyle preferences={preferences} conversation={live?.conversation}
+                change={session.setPreferences} request={session.ask} disabled={controlsDisabled || paused} />
+              <button ref={optionsButton} type="button" className="sm-quiet" aria-label="Answer preferences" disabled={controlsDisabled || paused} onClick={() => setPreferencesOpen(true)}><WorkspaceIcon name="behavior" size={19} /></button>
+            </div>
+            {session.notice && <p role="status" className="muted">{session.notice}</p>}
+          </section>
+        </>}
+        <CompanionReader live={live} request={invited ? undefined : session.ask} invited={invited} disabled={controlsDisabled || paused} audioBlocked={audioBlocked} notice={feedNotice} />
+        {!invited && <div className="sm-composer-wrap">
+          <AskComposer compact popupStyle request={session.ask} live={live} imagePickerRef={imagePicker}
+            consentValue={consent} onRequestConsent={() => setConsentOpen(true)} onReviewPermissions={() => setConsentOpen(true)}
+            initialDraft={historical ? 'Question about a saved answer:\n\n' + historical + '\n\n' : undefined}
+            saveDraft={(text) => { if (!text) setHistorical(''); }} disabled={phase !== 'connected' || session.ending || paused} />
+        </div>}
+        <footer className="sm-companion-footer">
+          <span>Web Companion</span>
+          <button className="sm-quiet sm-end" type="button" disabled={session.ending} onClick={() => setEndOpen(true)}>{invited ? 'Leave session' : session.ending ? 'Ending session…' : 'End session'}</button>
+        </footer>
+      </div>
+      {preferencesOpen && !invited && <section className="sm-preferences-screen" aria-labelledby="sm-preferences-title" onKeyDown={(event) => { if (event.key === 'Escape') closePreferences(); }}>
+        <header className="sm-web-settings-header">
+          <button type="button" className="icon" aria-label="Back" onClick={closePreferences}><WorkspaceIcon name="back" /></button>
+          <h2 id="sm-preferences-title" ref={preferencesTitle} tabIndex={-1}>Answer preferences</h2>
+          <button type="button" className="icon" aria-label="Return to workspace" onClick={closePreferences}><WorkspaceIcon name="close" /></button>
+        </header>
+        <div className="sm-preferences-body">
+          <SessionAnswerPreferences preferences={preferences} instructions={controls?.sessionInstructions ?? ''} disabled={controlsDisabled || paused}
+            savePreferences={session.setPreferences} saveInstructions={(text) => session.setControl({ type: 'session-instructions', text })} onApplied={closePreferences} />
         </div>
-      </header>
-      <section className="session-controls" aria-label="Session controls">
-        <button
-          className="session-master"
-          type="button"
-          disabled={controlsDisabled}
-          onClick={() =>
-            void session.setControl({ type: controls?.paused ? 'resume' : 'pause' }).catch(() => {})
-          }
-        >
-          {controls?.paused ? 'Resume session' : 'Pause session'}
-        </button>
-        <label>
-          Answer view
-          <select
-            value={session.invited ? 'companion' : (controls?.view ?? 'companion')}
-            disabled={controlsDisabled || session.invited}
-            onChange={(event) => {
-              void session
-                .setControl({ type: 'view', view: event.target.value as LiveView })
-                .catch(() => {});
-            }}
-          >
-            <option value="companion">Web Companion</option>
-            <option value="overlay">In-Tab Overlay</option>
-          </select>
-        </label>
-        {(['audio', 'vision'] as const).map((input) => {
-          const legacyActive =
-            input === 'audio'
-              ? capture === 'active'
-              : live?.capabilities?.vision === 'ready' ||
-                live?.capabilities?.vision === 'processing';
-          const state = controls?.[input] ?? (legacyActive ? 'active' : 'off');
-          const enabled =
-            phase === 'connected' && (state === 'active' || state === 'authorization');
-          return (
-            <button
-              key={input}
-              type="button"
-              aria-pressed={phase === 'connected' && state === 'active'}
-              disabled={controlsDisabled || Boolean(controls?.paused)}
-              onClick={() =>
-                void session.setControl({ type: input, enabled: !enabled }).catch(() => {})
-              }
-            >
-              {input === 'audio' ? 'Audio' : 'Video'} ·{' '}
-              {phase === 'reconnecting'
-                ? 'Unavailable'
-                : state === 'authorization'
-                  ? 'Authorize in extension'
-                  : state === 'active'
-                    ? 'On'
-                    : state}
-            </button>
-          );
-        })}
-        {controls?.knowledgeProfile && (
-          <p className="muted" dir="auto">
-            Context profile · {controls.knowledgeProfile.name}
-          </p>
-        )}
-        {!session.invited && controls?.requestedView && (
-          <div className="switch-status">
-            <p role="status">
-              {controls.requestedView === 'overlay'
-                ? 'Open the extension on the meeting tab to switch to the overlay.'
-                : 'Connecting to Web Companion…'}
-            </p>
-            <button
-              type="button"
-              disabled={controlsDisabled}
-              onClick={() =>
-                void session.setControl({ type: 'view', view: controls.view }).catch(() => {})
-              }
-            >
-              Cancel switch
-            </button>
-          </div>
-        )}
-        <AnswerMode
-          preferences={controls?.answerPreferences}
-          conversation={live?.conversation}
-          change={session.setPreferences}
-          request={session.ask}
-          disabled={controlsDisabled || Boolean(controls?.paused)}
-        />
-        <details className="session-options">
-          <summary>Session options</summary>
-          <div className="session-options-content">
-            <AppearanceSettings />
-            <SessionInstructions
-              active={controls?.sessionInstructions}
-              disabled={controlsDisabled}
-              save={(text) => session.setControl({ type: 'session-instructions', text })}
-            />
-            <details>
-              <summary>Role and résumé context</summary>
-              <form
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  if (profile.trim())
-                    void session
-                      .setProfile(profile.trim())
-                      .then(() => setProfile(''))
-                      .catch(() => {});
-                }}
-              >
-                <textarea
-                  aria-label="Role and résumé context"
-                  rows={3}
-                  maxLength={4000}
-                  placeholder="Target role, job description or relevant résumé excerpts"
-                  value={profile}
-                  onChange={(event) => setProfile(event.target.value)}
-                />
-                <p className="muted">Relevant excerpts may be sent to the AI provider.</p>
-                <button type="submit" disabled={controlsDisabled || !profile.trim()}>
-                  Attach context
-                </button>
-                {controls?.profileAttached && (
-                  <button
-                    type="button"
-                    disabled={controlsDisabled}
-                    onClick={() => void session.setProfile(null).catch(() => {})}
-                  >
-                    Clear context
-                  </button>
-                )}
-              </form>
-            </details>
-            <details className="ask-preferences">
-              <summary>Answer preferences</summary>
-              <AnswerBehavior
-                preferences={controls?.answerPreferences}
-                change={(preferences) => void changePreferences(preferences)}
-                disabled={controlsDisabled}
-              />
-              {behaviorNotice && <p role="status">{behaviorNotice}</p>}
-            </details>
-          </div>
-        </details>
-        {session.notice && <p role="status">{session.notice}</p>}
-      </section>
-      <ConversationFeed id="companion-session" conversation={live?.conversation}>
-        {overlay ? (
-          <p className="feed-notice">Live answers are displayed in the In-Tab Overlay.</p>
-        ) : (
-          <div
-            className="feed"
-            ref={viewport}
-            onScroll={handleScroll}
-            tabIndex={0}
-            role="region"
-            aria-label="Live answers"
-          >
-            <p className="sr-only" aria-live="polite" aria-atomic="true">
-              {announcement}
-            </p>
-            {feedNotice && (
-              <p className="feed-notice" role="status">
-                {feedNotice}
-              </p>
-            )}
-            {!latest && (
-              <div className="empty-feed">
-                <h2>No answers yet</h2>
-                <p className="muted">
-                  {status === 'Capture paused' || status === 'Paused'
-                    ? 'Resume in the extension when you’re ready.'
-                    : hasEnabledInput
-                      ? 'Answers appear here when you ask a question or a question is detected.'
-                      : 'Ask AI or enable a capture source in the extension.'}
-                </p>
-              </div>
-            )}
-            <ol className="answers" ref={list}>
-              {[...(live?.cards ?? [])].reverse().map((card) => (
-                <AnswerEntry
-                  key={card.id}
-                  {...card}
-                  request={session.ask}
-                  disabled={controlsDisabled || Boolean(controls?.paused)}
-                  audioBlocked={
-                    phase !== 'connected' ||
-                    controls?.audio === 'active' ||
-                    controls?.audio === 'authorization' ||
-                    (capture === 'active' && !controls)
-                  }
-                />
-              ))}
-            </ol>
-            {live?.historyTrimmed && <p className="feed-notice">Older answers have expired.</p>}
-          </div>
-        )}
-        {!overlay && !atLatest && (
-          <button type="button" className="jump" onClick={jumpToLatest}>
-            ↑ Jump to latest
-          </button>
-        )}
-      </ConversationFeed>
-      <AskComposer
-        request={session.ask}
-        initialDraft={
-          historical
-            ? 'Follow-up about this selected historical answer:\n\n' + historical + '\n\n'
-            : undefined
-        }
-        saveDraft={(text) => {
-          if (!text) setHistorical('');
-        }}
-        live={live}
-        disabled={phase !== 'connected' || session.ending || Boolean(controls?.paused)}
-      />
+        <footer className="sm-web-settings-footer"><span>Session connected</span><button type="button" onClick={closePreferences}>Workspace</button></footer>
+      </section>}
+      {consentOpen && !invited && <div className="sm-dialog-backdrop"><section className="sm-confirm-dialog" role="dialog" aria-modal="true" aria-label="Review input permissions">
+        <h2>AI input permissions</h2><p>Everyone must consent and this session must permit AI assistance. Submitted text, files and voice are sent to the configured AI provider.</p>
+        <button type="button" onClick={() => { setConsent(!consent); setConsentOpen(false); }}>{consent ? 'Revoke permission' : 'I confirm everyone has consented'}</button>
+        <button type="button" onClick={() => setConsentOpen(false)}>Cancel</button>
+      </section></div>}
+      {endOpen && <div className="sm-dialog-backdrop"><section className="sm-confirm-dialog" role="dialog" aria-modal="true" aria-label={invited ? 'Leave session' : 'End session'}>
+        <h2>{invited ? 'Leave this display?' : 'End this session?'}</h2>
+        <p>{invited ? 'The shared session will continue on other devices.' : 'Capture will stop and connected viewers will disconnect.'}</p>
+        <button type="button" className="sm-end" disabled={session.ending} onClick={() => { setEndOpen(false); void session.disconnect(); }}>{invited ? 'Leave session' : 'End session'}</button>
+        <button type="button" onClick={() => setEndOpen(false)}>Cancel</button>
+      </section></div>}
     </main>
   );
 }

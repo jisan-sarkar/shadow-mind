@@ -1,10 +1,9 @@
-import { SettingsNavigation } from '@shadow-mind/ui';
+import { SessionAnswerPreferences, SettingsNavigation } from '@shadow-mind/ui';
 import { useEffect, useRef, useState } from 'react';
 import {
   answerPreferencesKey, answerPreferencesSchema, defaultAnswerPreferences,
   defaultIntelligenceSettings, defaultAppearance, personalProviderSchema,
   popupHistoryListSchema, popupHistoryDetailSchema, popupHistorySettingsSchema,
-  maxKnowledgeInstructions,
 } from '@shadow-mind/shared';
 import type { AnswerPreferences, PersonalProvider, AiProvider, SpeechProviderId } from '@shadow-mind/shared';
 import { SessionIcon, SessionShare } from './SessionReady';
@@ -21,7 +20,7 @@ type Page = PopupPage | 'record';
 const labels: Record<Page, string> = {
   settings: 'Settings', ai: 'AI Configuration', behavior: 'AI Behavior', appearance: 'Appearance',
   privacy: 'Privacy & Permissions', share: 'Share session', history: 'Session history',
-  shortcuts: 'Keyboard shortcuts', instructions: 'Session instructions', record: 'Session details',
+  shortcuts: 'Keyboard shortcuts', instructions: 'Answer preferences', record: 'Session details',
 };
 const providers = { groq: 'GroqCloud', openai: 'OpenAI', gemini: 'Google Gemini', claude: 'Anthropic Claude' } as const;
 type Props = {
@@ -29,6 +28,7 @@ type Props = {
   permissions: SessionPermission[]; revokeAll: () => Promise<boolean>;
   invitation?: SessionInvitation | undefined; instructions: string;
   onInstructions: (text: string) => void; saveInstructions: (text: string) => Promise<boolean>;
+  preferences?: AnswerPreferences | undefined; savePreferences: (value: AnswerPreferences) => Promise<boolean>;
   onSupport: () => void; onAbout: () => void;
 };
 
@@ -246,11 +246,10 @@ function PrivacyPage({permissions,busy,revokeAll}: Pick<Props,'permissions'|'bus
 export function PopupPages(props: Props) {
   const [stack,setStack]=useState<Page[]>([props.initialPage]);
   const [record,setRecord]=useState('');
-  const [notice,setNotice]=useState('');
   const header=useRef<HTMLHeadingElement>(null);
   const page=stack[stack.length-1]!;
-  const go=(next:Page)=>{setNotice('');setStack(old=>[...old,next]);};
-  const back=()=>{setNotice('');if(stack.length===1)props.onClose();else setStack(old=>old.slice(0,-1));};
+  const go=(next:Page)=>{setStack(old=>[...old,next]);};
+  const back=()=>{if(stack.length===1)props.onClose();else setStack(old=>old.slice(0,-1));};
   useEffect(()=>{header.current?.focus({preventScroll:true});},[page]);
   useEffect(() => {
     const escape = (event: KeyboardEvent) => {
@@ -274,7 +273,7 @@ export function PopupPages(props: Props) {
       {page==='history'&&<HistoryPage onRecord={id=>{setRecord(id);go('record');}}/>}
       {page==='record'&&<RecordPage id={record} onDeleted={back}/>}
       {page==='shortcuts'&&<ShortcutsPage/>}
-      {page==='instructions'&&<><label className="nested-field">Instructions for this session<textarea rows={5} maxLength={maxKnowledgeInstructions} value={props.instructions} onChange={e=>props.onInstructions(e.target.value)}/></label><button type="button" className="primary" disabled={!props.active||props.busy||props.paused} onClick={()=>void props.saveInstructions(props.instructions).then(ok=>{if(ok)props.onClose();else setNotice('Could not apply instructions.');})}>Apply instructions</button>{notice&&<p role="alert">{notice}</p>}</>}
+      {page==='instructions'&&<SessionAnswerPreferences preferences={props.preferences} instructions={props.instructions} disabled={!props.active||props.busy||props.paused} savePreferences={props.savePreferences} saveInstructions={props.saveInstructions} onApplied={props.onClose}/>}
     </div>
     <footer className="nested-footer"><span data-connected={props.active} data-paused={props.paused}>{props.active?props.paused?'Session paused':props.captureActive?'Capture active':'Session connected':'No active session'}</span><button type="button" className="quiet" onClick={props.onClose}>Workspace</button></footer>
   </main>;
