@@ -317,7 +317,7 @@ export function AiConfiguration({
   }
 
   function submit(action: 'test' | 'save') {
-    if (!settings || missingRequired || configurationBlocked) return;
+    if (!settings || !canSubmit || working.current) return;
     const parsed = aiSettingsCommandSchema.safeParse({
       action,
       revision: settings.revision,
