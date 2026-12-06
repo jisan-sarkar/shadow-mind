@@ -1312,7 +1312,9 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
         const current = panel;
         play.addEventListener('click', () => {
           if (current.current.audio || current.current.controls?.audio === 'authorization') return;
-          const voices = speechSynthesis.getVoices().filter(({ localService }) => localService);
+          let voices: SpeechSynthesisVoice[];
+          try { voices = speechSynthesis.getVoices().filter(({ localService }) => localService); }
+          catch { voiceStatus.textContent = 'Local speech playback is unavailable.'; return; }
           const voice =
             voices.find(({ lang }) => lang === document.documentElement.lang) ?? voices[0];
           if (!voice) {
@@ -1332,7 +1334,7 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
           };
           const stop = () => {
             done('Playback stopped.');
-            speechSynthesis.cancel();
+            try { speechSynthesis.cancel(); } catch { /* A failed speech engine must not prevent overlay teardown. */ }
           };
           utterance.onend = () => done('Playback complete.');
           utterance.onerror = () => done('Playback is unavailable.');
@@ -1341,7 +1343,8 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
           pauseVoice.hidden = stopVoice.hidden = false;
           play.textContent = 'Replay answer';
           voiceStatus.textContent = 'Playing answer.';
-          speechSynthesis.speak(utterance);
+          try { speechSynthesis.speak(utterance); }
+          catch { done('Playback is unavailable.'); }
         });
         pauseVoice.addEventListener('click', () => {
           if (current.playback?.id !== card.id) return;
