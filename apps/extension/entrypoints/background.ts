@@ -886,16 +886,8 @@ export default defineBackground(() => {
           const meeting = { tabId: tab.id!, url, documentId };
           const verified = await workerCommand({ type: 'overlay-action', action: 'open-popup', meeting, session });
           if (!verified.ok) return verified;
-          if (action !== 'analyze-visible') {
-            if (message.authorizedUse !== true) return failure('Confirm consent before capturing.');
-            const grant = await workerCommand({
-              type: 'overlay-action',
-              action: 'allow-analysis',
-              meeting,
-              session,
-            });
-            if (!grant.ok) return grant;
-          }
+          if (action !== 'analyze-visible' && message.authorizedUse !== true) return failure('Confirm consent before capturing.');
+          if (!verified.status.analysisAllowed) return failure('Authorize on-demand analysis in the extension popup, then retry.');
           return demand(
             action === 'ask-attachment'
               ? 'attachment'
@@ -909,7 +901,7 @@ export default defineBackground(() => {
         void capture().then(
           async (reply) => {
             if (!reply.ok)
-              await feedback(reply.message, action === 'analyze-visible').catch(() => {});
+              await feedback(reply.message, action === 'analyze-visible' || reply.message.startsWith('Authorize on-demand analysis')).catch(() => {});
             respond(reply.ok ? true : reply.message);
           },
           () => respond(false),
