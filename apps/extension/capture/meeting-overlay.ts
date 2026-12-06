@@ -257,6 +257,40 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
       .status-row { padding: 7px 10px; border-bottom: 1px solid var(--border); gap: 7px; line-height: 1.3; }
       section > .session-tools, section > .notice, section > .question-preview, section > .composer { margin: 6px 8px; }
       .feed { margin: 0 8px; }
+      .b13-tools-row { display: flex; align-items: flex-start; gap: 6px; padding: 7px 8px; }
+      .b13-tools-row > details { flex: 1; min-width: 0; }
+      .b13-tools-row > button { min-height: 32px; font-size: 12px; padding: 4px 8px; }
+      .session-tools nav { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 5px; }
+      .session-tools nav select, .session-tools nav button:last-child { grid-column: 1/-1; }
+      .b13-feed-header { display: flex; align-items: center; gap: 4px; padding: 0 8px 6px; flex-wrap: wrap; }
+      .b13-feed-header button { min-height: 30px; padding: 3px 7px; font-size: 12px; border-color: transparent; background: transparent; }
+      .b13-feed-header button[aria-pressed='true'] { border-color: var(--border); color: var(--accent); background: var(--soft); }
+      .b13-count { margin-inline-start: auto; }
+      .feed { border: 0; background: transparent; padding: 4px 2px; }
+      .b13-answer { border-bottom: 1px solid var(--border); padding-bottom: 8px; }
+      .b13-answer h2 { font-size: var(--answer-size); font-weight: 600; }
+      .b13-answer .meta { font-size: 12px; color: var(--muted); }
+      .b13-answer[data-state='failed'] .meta, .b13-answer[data-state='cancelled'] .meta { color: var(--warning); }
+      .b13-retry { min-height: 32px; font-size: 12px; }
+      .b13-code { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--control); }
+      .b13-code > button { float: right; min-height: 26px; font-size: 12px; padding: 2px 6px; }
+      .b13-code pre { clear: both; margin: 0; }
+      .composer { border-radius: 12px; background: var(--panel); }
+      .composer textarea { min-height: 26px; max-height: 98px; resize: none; border: 0; padding: 2px 3px; line-height: 22px; }
+      .b13-consent { display: flex; gap: 6px; align-items: flex-start; color: var(--muted); }
+      .b13-consent input { flex: none; }
+      .ask-actions { justify-content: flex-end; }
+      .b13-chip { display: inline-flex; align-items: center; gap: 3px; border: 1px solid var(--border); border-radius: 6px; }
+      .b13-chip button { padding: 3px; min-height: 30px; border: 0; }
+      .b13-attachment-preview { display: grid; gap: 6px; }
+      .b13-attachment-preview img { max-width: 100%; max-height: 100px; object-fit: contain; }
+      .b13-confirm { margin: 6px 8px; padding: 10px; border: 1px solid var(--control-border); border-radius: 8px; background: var(--panel); }
+      .b13-confirm p { font-size: 12px; color: var(--muted); }
+      .b13-confirm button { margin: 4px 4px 0 0; min-height: 32px; }
+      footer .danger-text { color: var(--danger); }
+      section[data-narrow='true'] .b13-count { display: none; }
+      section[data-narrow='true'] .session-tools nav { grid-template-columns: minmax(0,1fr); }
+      section[data-narrow='true'] header strong { font-size: 12px; }
       footer { padding: 4px 8px; }
       section[data-collapsed='true'] { block-size: auto; }
       section[data-collapsed='true'] > .notice, section[data-collapsed='true'] > button { display: none; }
@@ -466,6 +500,7 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
     attachmentPreview.hidden = true;
     const actions = document.createElement('div');
     actions.className = 'ask-actions';
+    consent.className = 'b13-consent';
     let submitted: { id: string; draft: string } | undefined;
     function settleAsk() {
       if (!submitted) return;
@@ -503,9 +538,10 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
       const busy = Boolean(submitted || material.live?.cards.some(({ status, source }) => status === 'streaming' && (source === 'ask' || source === 'on-demand')));
       textarea.disabled = Boolean(material.controls?.paused || busy);
       authorized.disabled = Boolean(material.controls?.paused);
-      generate.disabled = Boolean(material.controls?.paused || busy || !material.live?.conversation?.candidate || !authorized.checked);
+      generate.disabled = Boolean(material.controls?.paused || busy || !material.live?.conversation?.candidate);
+      for (const control of created.body.querySelectorAll<HTMLButtonElement>('[data-retry]')) control.disabled = Boolean(material.controls?.paused || busy || textarea.value.trim());
       summary.textContent = !composer.open && textarea.value.trim() ? 'Ask AI · Draft' : 'Ask AI';
-      for (const control of created.body.querySelectorAll<HTMLButtonElement>('[data-refine]')) control.disabled = Boolean(material.controls?.paused || busy || !authorized.checked);
+      for (const control of created.body.querySelectorAll<HTMLButtonElement>('[data-refine]')) control.disabled = Boolean(material.controls?.paused || busy);
       send.disabled =
         Boolean(material.controls?.paused || submitted) ||
         send.getAttribute('aria-busy') === 'true' ||
@@ -533,9 +569,16 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
         ) ?? created.current.live?.cards.find(({ status }) => status === 'streaming');
       if (card) request(control, { type: 'stop', answerId: card.id });
     });
-    const generate = button('Generate Answer', (control) =>
-      request(control, { type: 'generate', authorizedUse: true }),
-    );
+    function reviewConsent() {
+      composer.open = true;
+      authorized.focus({ preventScroll: true });
+      authorized.scrollIntoView({ block: 'nearest' });
+      feedback.textContent = 'Confirm consent in Ask AI before requesting AI assistance.';
+    }
+    const generate = button('Generate Answer', (control) => {
+      if (!authorized.checked) { reviewConsent(); return; }
+      request(control, { type: 'generate', authorizedUse: true });
+    });
     const mode = document.createElement('select');
     mode.setAttribute('aria-label', 'Answer mode');
     for (const [value, label] of [
@@ -705,6 +748,7 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
         if (host.style.getPropertyValue(key) !== `${value}px`)
           host.style.setProperty(key, `${value}px`, 'important');
       }
+      section.dataset.narrow = String(box.width <= 320);
       const height = created.collapsed ? 'auto' : `${box.height}px`;
       host.style.setProperty('height', height, 'important');
       const maxHeight = `${screen.y + screen.height - box.y}px`;
@@ -882,7 +926,7 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
   panel.mode.value = data.controls?.answerPreferences?.mode ?? 'automatic';
   panel.mode.disabled = paused;
   panel.generate.hidden = panel.mode.value !== 'on-demand';
-  panel.generate.disabled = paused || !data.live?.conversation?.candidate || !panel.authorized.checked || Boolean(data.live?.cards.some(({ status }) => status === 'streaming'));
+  panel.generate.disabled = paused || !data.live?.conversation?.candidate || Boolean(data.live?.cards.some(({ status }) => status === 'streaming'));
   panel.feedCount.textContent = panel.showingTranscript ? (data.live?.conversation?.entries.length ?? 0) + ' entries' : (data.live?.cards.length ?? 0) + ' answers';
   panel.stop.hidden = !data.live?.cards.some(({ status }) => status === 'streaming');
   panel.updateSend();
@@ -1053,10 +1097,25 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
       }
       if (element.tagName === 'PRE') element.tabIndex = 0;
       appendMarkdown(element, node.children);
-      parent.append(element);
+      if (element.tagName === 'PRE') {
+        const block = document.createElement('div');
+        block.className = 'b13-code';
+        const copy = document.createElement('button');
+        copy.type = 'button';
+        copy.textContent = 'Copy code';
+        copy.setAttribute('aria-label', 'Copy code block');
+        copy.addEventListener('click', () => {
+          void navigator.clipboard.writeText(element.textContent ?? '').then(
+            () => { panel!.feedback.textContent = 'Code copied.'; },
+            () => { panel!.feedback.textContent = 'Could not copy code.'; },
+          );
+        });
+        block.append(copy, element);
+        parent.append(block);
+      } else parent.append(element);
     }
   }
-  const cards = [...(data.live?.cards ?? [])].reverse();
+  const cards = [...(data.live?.cards ?? [])].sort((a, b) => b.createdAt - a.createdAt);
   const shown = new Set(cards.map(({ id }) => id));
   const entries = new Map<string, HTMLElement>();
   for (const child of Array.from(panel.body.children) as HTMLElement[]) {
@@ -1078,9 +1137,10 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
       const question = document.createElement('h2');
       question.dir = 'auto';
       answer.dir = 'auto';
-      article.append(question, meta, answer);
+      article.className = 'b13-answer';
+      article.append(meta, question, answer);
     }
-    const [question, meta, answer] = Array.from(article.children) as HTMLElement[];
+    const [meta, question, answer] = Array.from(article.children) as HTMLElement[];
     if (question!.textContent !== card.question) question!.textContent = card.question;
     const metadata = [
       new Date(card.createdAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }),
@@ -1129,6 +1189,25 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
       details.append(label, list);
       article.append(details);
     } else if (!sources.length) article.querySelector('.answer-sources')?.remove();
+    article.dataset.state = card.status;
+    if (card.status !== 'completed') article.querySelector('.answer-actions')?.remove();
+    if (card.status === 'failed' || card.status === 'cancelled') {
+      if (!article.querySelector('.b13-retry')) {
+        const retry = document.createElement('button');
+        retry.type = 'button';
+        retry.className = 'b13-retry';
+        retry.dataset.retry = 'true';
+        retry.textContent = 'Review question to retry';
+        retry.addEventListener('click', () => {
+          if (panel!.textarea.value.trim() || panel!.current.controls?.paused) return;
+          panel!.composer.open = true;
+          panel!.setDraft(card.question);
+          panel!.textarea.focus({ preventScroll: true });
+          panel!.feedback.textContent = 'Review the question and any attachments before sending again.';
+        });
+        article.append(retry);
+      }
+    } else article.querySelector('.b13-retry')?.remove();
     if (card.status === 'completed' && !article.querySelector('.answer-actions')) {
       const actions = document.createElement('details');
       actions.className = 'answer-actions';
@@ -1222,14 +1301,16 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
         const control = document.createElement('button');
         control.type = 'button';
         control.textContent = label!;
-        control.addEventListener('click', () =>
-          panel!.request(control, {
-            type: 'refine',
-            answerId: card.id,
-            operation,
-            authorizedUse: true,
-          }),
-        );
+        control.dataset.refine = 'true';
+        control.addEventListener('click', () => {
+          if (!panel!.authorized.checked) {
+            panel!.composer.open = true;
+            panel!.authorized.focus({ preventScroll: true });
+            panel!.feedback.textContent = 'Confirm consent in Ask AI before requesting AI assistance.';
+            return;
+          }
+          panel!.request(control, { type: 'refine', answerId: card.id, operation, authorizedUse: true });
+        });
         actions.append(control);
       }
       article.append(actions);
@@ -1245,9 +1326,17 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
   if (!cards.length) {
     const empty = document.createElement('small');
     empty.className = 'empty-feed';
-    empty.textContent = 'Answers will appear here when you ask AI or a question is detected.';
+    empty.textContent = paused ? 'Session paused. Your answers will remain here.' : 'No answers yet. Ask AI or wait for a question to be detected.';
     panel.body.replaceChildren(empty);
   }
+  panel.transcript.querySelector('.b13-transcript-empty')?.remove();
+  if (!transcriptEntries.length) {
+    const empty = document.createElement('small');
+    empty.className = 'empty-feed b13-transcript-empty';
+    empty.textContent = paused ? 'Session paused. Your transcript is preserved.' : 'No transcript yet. Authorized audio or captions will appear here.';
+    panel.transcript.append(empty);
+  }
+  panel.updateSend();
   panel.restoreScroll();
   return true;
 }
