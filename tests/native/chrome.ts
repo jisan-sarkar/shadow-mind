@@ -483,6 +483,13 @@ try {
       return { badge, active: tabs.filter((tab) => tab.status === 'active').length };
     });
   }
+  async function browserTitle() {
+    const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker', { timeout: 5000 }));
+    return worker.evaluate(async () => {
+      const api = (globalThis as unknown as { chrome: { action: { getTitle: (details: object) => Promise<string> } } }).chrome;
+      return api.action.getTitle({});
+    });
+  }
   const capturing = { badge: 'ON', active: 1 };
   const stopped = { badge: '', active: 0 };
 
@@ -1579,6 +1586,7 @@ try {
         await expect.poll(popupText).toContain('Session paused');
         await toolbarShot('paused');
         await expect.poll(indicators).toEqual(stopped);
+        await expect.poll(browserTitle).toContain('Session paused');
         await expect.poll(popupText).toContain('What is pictured in the synthetic tab?');
         await authorize('Resume session');
         try {
@@ -1634,6 +1642,7 @@ try {
           website.getByRole('heading', { name: 'What is pictured in the synthetic tab?' }),
         ).toBeVisible();
         await expect.poll(indicators).toEqual(capturing);
+        await expect.poll(browserTitle).toContain('Overlay closed · Capture active');
         if (shots) await website.screenshot({ path: resolve(shots, 'phase2-companion.png') });
         console.log(
           'Native overlay moved, resized, minimized, and closed with synchronized capture and resume.',
@@ -2063,6 +2072,8 @@ try {
   popup = await openPopup();
   await expect.poll(popupText).toContain('Session expired');
   await toolbarShot('expired');
+  await expect.poll(browserTitle).toContain('Session expired');
+  await expect.poll(indicators).toEqual(stopped);
   await expiryPage.close();
   console.log(
     'Native companion rejected expired pairing and cleared the viewer and extension at session expiry.',
