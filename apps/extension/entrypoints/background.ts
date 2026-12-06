@@ -244,6 +244,7 @@ export default defineBackground(() => {
         shortcutIndicator = reply.status.takingScreenshot === true;
         void updateBadge().catch(() => {});
       }
+      if (reply.ok && actionNotice && !reply.status.notice) return { ...reply, status: { ...reply.status, notice: actionNotice }, ...(shortcut && { shortcut }) };
       return reply.ok && shortcut ? { ...reply, shortcut } : reply;
     }
     if (command.type === 'analyze-visible')
@@ -319,7 +320,7 @@ export default defineBackground(() => {
     const intent = { id: crypto.randomUUID(), tabId: meeting.tabId };
     pendingCapture = intent;
     try {
-      if (!(await activeDocument(meeting)) || pendingCapture !== intent) return fail();
+      if (!(await activeDocument(meeting)) || pendingCapture !== intent) return failure('The approved tab changed. Review authorization again.');
       const prepared = await workerCommand({
         type: 'prepare-live',
         meeting,
@@ -722,22 +723,26 @@ export default defineBackground(() => {
     try {
       await updateBadge();
       if (!(await sameDocument(intent))) return fail();
+      const mask = await frameMask(intent.meeting);
+      if (!mask.ok || !(await sameDocument(intent))) return failure('The approved tab changed.');
       const screenshot = await visibleScreenshot(intent.windowId, () => sameDocument(intent));
       if (!(await sameDocument(intent))) return fail();
       const frame = await normalizeVisibleFrame(
         screenshot,
         undefined,
-        undefined,
+        mask.mask,
         await readScreenshotQuality(),
       );
       if (!(await sameDocument(intent))) return fail();
       intent.frame = frame;
       intent.timer = setTimeout(() => discardImage(intent), 30_000);
       return { ...status, preview: { id: intent.id, url: 'data:image/jpeg;base64,' + frame.data } };
+    } catch (error) {
+      return failure(error instanceof UnsupportedTab ? error.message : 'Could not capture the approved tab. Check browser permissions and retry.');
     } finally {
       if (!intent.frame) discardImage(intent);
       capturingImage = false;
-      await updateBadge();
+      await updateBadge().catch(() => {});
     }
   }
   async function capture(command: Extract<PopupCommand, { type: 'begin' }>): Promise<Reply> {
