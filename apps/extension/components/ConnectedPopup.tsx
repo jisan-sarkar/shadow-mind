@@ -244,6 +244,63 @@ export function ConnectedHeader({
   );
 }
 
+export function QuickCommandsDialog({
+  items,
+  onClose,
+  onManage,
+}: {
+  items: readonly { label: string; key: string; assigned: boolean }[];
+  onClose: () => void;
+  onManage: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  const title = useId();
+  const description = useId();
+  useEffect(() => {
+    const element = dialog.current;
+    if (!element) return;
+    element.showModal();
+    closeButton.current?.focus();
+    return () => {
+      if (element.open) element.close();
+    };
+  }, []);
+  return (
+    <dialog
+      ref={dialog}
+      className="b04-quick-dialog"
+      aria-labelledby={title}
+      aria-describedby={description}
+      onCancel={(event) => {
+        event.preventDefault();
+        onClose();
+      }}
+    >
+      <h2 id={title}>Quick commands</h2>
+      <p id={description}>Actual shortcut assignments in your installed extension.</p>
+      <section className="b04-quick-panel">
+        <dl>
+          {items.map(({ label, key, assigned }) => (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd>{assigned ? <kbd>{key}</kbd> : key}</dd>
+            </div>
+          ))}
+        </dl>
+        <button className="quiet" type="button" onClick={onManage}>
+          Manage shortcuts
+        </button>
+      </section>
+      <div className="b04-quick-actions">
+        <button className="primary" type="button" ref={closeButton} onClick={onClose}>
+          Close
+        </button>
+      </div>
+    </dialog>
+  );
+}
+
 export function CaptureTile({
   input,
   state,

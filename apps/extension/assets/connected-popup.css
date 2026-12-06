@@ -740,3 +740,89 @@
     padding: 9px;
   }
 }
+
+/* The reference Quick commands panel is a modal, not an inline feed row. */
+.b04-quick-dialog {
+  width: min(440px, calc(100vw - 36px));
+  max-height: calc(100dvh - 36px);
+  overflow: auto;
+  padding: 24px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--panel);
+  color: var(--ink);
+  box-shadow: 0 20px 60px #0006;
+  scrollbar-width: auto;
+}
+
+.b04-quick-dialog::backdrop {
+  background: #0009;
+}
+
+.b04-quick-dialog h2 {
+  font-size: 18px;
+  font-weight: 650;
+  line-height: 1.35;
+}
+
+.b04-quick-dialog p {
+  margin-top: 6px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.b04-quick-panel {
+  margin-top: 14px;
+  padding: 10px;
+  border: 1px solid var(--control-border);
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+.b04-quick-panel dl {
+  display: grid;
+  gap: 7px;
+  margin: 8px 0;
+}
+
+.b04-quick-panel dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 10px;
+}
+
+.b04-quick-panel dd {
+  margin: 0;
+  color: var(--muted);
+  text-align: end;
+  overflow-wrap: anywhere;
+}
+
+.b04-quick-panel kbd {
+  padding: 3px 6px;
+  border: 1px solid var(--control-border);
+  border-radius: 5px;
+  background: var(--soft);
+  font-size: 10px;
+}
+
+.b04-quick-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.b04-quick-panel button,
+.b04-quick-actions button {
+  font-size: 13px;
+  min-height: 42px;
+}
+
+@media (max-width: 460px) {
+  .b04-quick-dialog {
+    padding: 16px;
+  }
+}

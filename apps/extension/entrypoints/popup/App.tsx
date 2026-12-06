@@ -12,6 +12,7 @@ import {
   ConnectedMode,
   ManualCaptureStrip,
   MasterTile,
+  QuickCommandsDialog,
 } from '../../components/ConnectedPopup';
 import '../../assets/connected-popup.css';
 import { BeforeConnection } from '../../components/BeforeConnection';
@@ -1286,7 +1287,7 @@ export default function App() {
           </div>
         </header>
       )}
-      {shortcutsOpen && status.phase === 'ready' && (
+      {shortcutsOpen && status.phase === 'ready' && !workspaceLayout && (
         <section id="popup-shortcuts" className="shortcut-panel stack" aria-label="Quick commands">
           <div className="row">
             <strong>Quick commands</strong>
@@ -1328,6 +1329,29 @@ export default function App() {
             Manage shortcuts
           </button>
         </section>
+      )}
+      {shortcutsOpen && status.phase === 'ready' && workspaceLayout && (
+        <QuickCommandsDialog
+          items={['assistant-toggle', 'audio-toggle', 'video-toggle', 'capture-and-answer']
+            .filter(isShortcut)
+            .map((id) => ({
+              label: commands[id].name,
+              key:
+                assignedKeys === undefined
+                  ? 'Checking…'
+                  : assignedKeys === null
+                    ? 'Unavailable'
+                    : assignedKeys[id]?.replaceAll('+', ' + ') || 'Unassigned',
+              assigned: Boolean(assignedKeys?.[id]),
+            }))}
+          onClose={() => setShortcutsOpen(false)}
+          onManage={() => {
+            setShortcutsOpen(false);
+            void chrome.tabs
+              .create({ url: chrome.runtime.getURL('options.html') + '#shortcut-heading' })
+              .catch(() => setError('Could not open keyboard shortcuts.'));
+          }}
+        />
       )}
       {!workspaceLayout && configurationPrompt}
       <p className="sr-only" aria-live="polite" aria-atomic="true">
@@ -1815,6 +1839,11 @@ export default function App() {
             {active && (
               <p className="sr-only" role="status">
                 {status.inputSince ? 'Session active' : 'Starting capture…'}
+              </p>
+            )}
+            {status.startedAt && !active && (
+              <p className="b04-paused" role="status">
+                <ConnectedIcon name="pause" /> Session paused · Capture suspended
               </p>
             )}
             {active && status.source === 'captions' && (
