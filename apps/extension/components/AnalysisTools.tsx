@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { maxAttachments, maxAttachmentInstructionChars } from '@shadow-mind/shared';
 import type { PopupCommand, Reply } from '../lib/messaging';
@@ -16,6 +16,7 @@ export function AnalysisTools({
   masterControl,
   afterCapture,
   readingArea,
+  authorizationRequest = 0,
 }: {
   status: SessionStatus;
   busy: boolean;
@@ -27,13 +28,31 @@ export function AnalysisTools({
   masterControl?: ReactNode;
   afterCapture?: ReactNode;
   readingArea?: ReactNode;
+  authorizationRequest?: number;
 }) {
   const [grant, setGrant] = useState(false);
+  const grantCheckbox = useRef<HTMLInputElement>(null);
+  const handledAuthorization = useRef(0);
   const [preview, setPreview] = useState<{ id: string; url: string }>();
   const [instruction, setInstruction] = useState('');
   const items = status.attachments ?? [];
   const paused = Boolean(status.controls?.paused);
   const blocked = busy || paused || status.analysisPending;
+  useEffect(() => {
+    setGrant(false);
+    setPreview(undefined);
+    setInstruction('');
+    handledAuthorization.current = authorizationRequest;
+    // Reset local permission UI whenever the underlying session changes.
+  }, [status.session]);
+  useEffect(() => {
+    if (authorizationRequest === handledAuthorization.current) return;
+    handledAuthorization.current = authorizationRequest;
+    if (!status.analysisAllowed && status.phase === 'ready' && !paused) setGrant(true);
+  }, [authorizationRequest, status.analysisAllowed, status.phase, paused]);
+  useEffect(() => {
+    if (grant && !status.analysisAllowed) grantCheckbox.current?.focus({ preventScroll: true });
+  }, [grant, status.analysisAllowed]);
   useEffect(() => {
     if (preview && !status.attachments?.some(({ id }) => id === preview.id)) setPreview(undefined);
     if (!status.attachments?.length) setInstruction('');
@@ -114,10 +133,11 @@ export function AnalysisTools({
           <label className="consent-check">
             <input
               type="checkbox"
-              disabled={busy || paused}
+              ref={grantCheckbox}
+              disabled={busy || paused || !status.session}
               onChange={(event) => {
                 if (!event.currentTarget.checked) return;
-                void run({ type: 'allow-analysis', authorized: true }).then((reply) => {
+                void run({ type: 'allow-analysis', authorized: true, session: status.session }).then((reply) => {
                   if (reply?.status.analysisAllowed) setGrant(false);
                   else if (event.target.isConnected) event.target.checked = false;
                 });
