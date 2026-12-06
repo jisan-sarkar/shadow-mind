@@ -8,6 +8,71 @@ function input(text: string, source: Transcript['source'] = 'remote_audio'): Tra
   return { id: randomUUID(), text, source, timestamp: Date.now(), final: true };
 }
 
+it('preserves split Unicode characters in automatic and explicit answer streams', async () => {
+  const question = 'How do HTTP caches handle revalidation?';
+  const live = new LiveAnswers(
+    {
+      async *stream(request) {
+        if (request.json) yield JSON.stringify({ kind: 'answer', question });
+        else {
+          yield 'Result: \uD83D';
+          yield '\uDE00.';
+        }
+      },
+    },
+    () => {},
+    () => true,
+  );
+  const id = randomUUID();
+  try {
+    live.arm(id);
+    await live.accept(id, input(question));
+    expect(live.snapshot(id).cards[0]).toMatchObject({
+      status: 'completed',
+      text: 'Result: 😀.',
+    });
+    const explicit = live.submitAnalysis(id, {
+      text: question,
+      images: [],
+      ask: { source: 'ask' },
+    });
+    await vi.waitFor(() =>
+      expect(live.snapshot(id).cards[0]).toMatchObject({
+        id: explicit,
+        status: 'completed',
+        text: 'Result: 😀.',
+      }),
+    );
+  } finally {
+    live.end(id);
+  }
+});
+
+it('reports an empty automatic answer as a provider failure', async () => {
+  const question = 'How do HTTP caches handle revalidation?';
+  const live = new LiveAnswers(
+    {
+      async *stream(request) {
+        if (request.json) yield JSON.stringify({ kind: 'answer', question });
+        else yield '   ';
+      },
+    },
+    () => {},
+    () => true,
+  );
+  const id = randomUUID();
+  try {
+    live.arm(id);
+    await live.accept(id, input(question));
+    expect(live.snapshot(id)).toMatchObject({
+      notice: 'provider',
+      cards: [{ status: 'failed' }],
+    });
+  } finally {
+    live.end(id);
+  }
+});
+
 it('keeps selected-text analysis running when automatic audio capture is turned off', async () => {
   const question = 'How do HTTP caches handle revalidation?';
   const finishSelection = Promise.withResolvers<void>();

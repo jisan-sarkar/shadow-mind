@@ -1,5 +1,5 @@
 import { RealtimeRequestError } from './realtime-error';
-import { LIMITS, PROTOCOL_VERSION, decodeServerEvent } from '@shadow-mind/shared';
+import { LIMITS, PROTOCOL_VERSION, decodeServerEvent, withinWireLimit } from '@shadow-mind/shared';
 import type { ClientEvent, ServerEvent } from '@shadow-mind/shared';
 import { SOCKET_URL } from './api';
 
@@ -40,16 +40,12 @@ export class RealtimeClient {
     return this.#authenticated && this.#socket?.readyState === WebSocket.OPEN;
   }
 
-  async connect(token: string): Promise<void> {
+  async connect(token: string, sessionId: string): Promise<void> {
     this.close();
     const socket = new WebSocket(SOCKET_URL);
     this.#socket = socket;
     socket.onmessage = (message) => {
-      if (
-        this.#socket !== socket ||
-        typeof message.data !== 'string' ||
-        new TextEncoder().encode(message.data).length > LIMITS.maxWireBytes
-      ) {
+      if (this.#socket !== socket || typeof message.data !== 'string') {
         socket.close();
         return;
       }
@@ -113,8 +109,15 @@ export class RealtimeClient {
       });
       if (this.#socket !== socket) throw new Error('Connection superseded');
       const auth = await this.request({ type: 'auth', token });
-      if (auth.type !== 'auth.ok' || auth.role !== 'capture' || this.#socket !== socket)
+      if (
+        auth.type !== 'auth.ok' ||
+        auth.role !== 'capture' ||
+        auth.snapshot.sessionId !== sessionId ||
+        this.#socket !== socket ||
+        socket.readyState !== WebSocket.OPEN
+      )
         throw new Error('Authentication failed');
+      if (auth.snapshot.expiresAt <= Date.now()) throw new Error('UNAUTHENTICATED');
       this.#authenticated = true;
       this.receive(auth);
       this.#heartbeat = setInterval(() => {
@@ -156,8 +159,7 @@ export class RealtimeClient {
       return Promise.reject(new Error('Connection unavailable'));
     const requestId = crypto.randomUUID();
     const message = JSON.stringify({ ...command, version: PROTOCOL_VERSION, requestId });
-    if (new TextEncoder().encode(message).length > LIMITS.maxWireBytes)
-      return Promise.reject(new Error('Message too large'));
+    if (!withinWireLimit(message)) return Promise.reject(new Error('Message too large'));
     return new Promise((resolve, reject) => {
       const timer = setTimeout(
         () => {

@@ -16,17 +16,17 @@ export class LiveVideo {
     video.srcObject = stream;
     this.#video = video;
     this.#stream = stream;
-    const track = stream.getVideoTracks()[0];
-    if (!track) throw new Error('No video track');
-    track.addEventListener(
-      'ended',
-      () => {
-        if (this.#video === video) ended();
-      },
-      { once: true },
-    );
     let timeout: ReturnType<typeof setTimeout> | undefined;
     try {
+      const track = stream.getVideoTracks()[0];
+      if (!track) throw new Error('No video track');
+      track.addEventListener(
+        'ended',
+        () => {
+          if (this.#video === video) ended();
+        },
+        { once: true },
+      );
       await Promise.race([
         video.play(),
         new Promise<never>((_, reject) => {
@@ -52,7 +52,11 @@ export class LiveVideo {
       track?.readyState !== 'live'
     )
       throw new Error('No frame available');
-    const scale = Math.min(1, 1280 / video.videoWidth, 720 / video.videoHeight);
+    const scale = Math.min(
+      1,
+      LIMITS.maxFrameWidth / video.videoWidth,
+      LIMITS.maxFrameHeight / video.videoHeight,
+    );
     const canvas = new OffscreenCanvas(
       Math.max(1, Math.floor(video.videoWidth * scale)),
       Math.max(1, Math.floor(video.videoHeight * scale)),
@@ -76,9 +80,13 @@ export class LiveVideo {
       blob.type !== 'image/jpeg'
     )
       throw new Error('Frame unavailable');
-    const data = base64(new Uint8Array(await blob.arrayBuffer()));
-    if (this.#video !== video || track.readyState !== 'live') throw new Error('Frame cancelled');
-    return { mimeType: 'image/jpeg', data };
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    try {
+      if (this.#video !== video || track.readyState !== 'live') throw new Error('Frame cancelled');
+      return { mimeType: 'image/jpeg', data: base64(bytes) };
+    } finally {
+      bytes.fill(0);
+    }
   }
 
   stop(): void {

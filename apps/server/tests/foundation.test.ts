@@ -1,4 +1,4 @@
-import { apiErrorResponseSchema, API_PATHS } from '@shadow-mind/shared';
+import { apiErrorResponseSchema, API_PATHS, healthResponseSchema } from '@shadow-mind/shared';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -67,6 +67,7 @@ describe('HTTP foundation', () => {
       headers: { 'request-id': 'untrusted-id' },
     });
     expect(result.statusCode).toBe(200);
+    expect(healthResponseSchema.parse(result.json())).toEqual({ status: 'ok' });
     expect(result.json()).toEqual({ status: 'ok' });
     expect(result.headers['cache-control']).toBe('no-store');
     expect(result.headers['x-content-type-options']).toBe('nosniff');

@@ -47,13 +47,14 @@ it('clears failed sends and requires the matching reply before confirming cleanu
   const lost = vi.fn();
   const client = new RealtimeClient(vi.fn(), lost);
   try {
-    const connecting = client.connect('fixture-token');
+    const sessionId = crypto.randomUUID();
+    const connecting = client.connect('A'.repeat(43), sessionId);
     const socket = Socket.current;
     await vi.waitFor(() => expect(socket.send).toHaveBeenCalledOnce());
     socket.reply('auth.ok', {
       role: 'capture',
       snapshot: {
-        sessionId: crypto.randomUUID(),
+        sessionId,
         expiresAt: Date.now() + 60_000,
         revision: 0,
         captureState: 'idle',
@@ -77,3 +78,37 @@ it('clears failed sends and requires the matching reply before confirming cleanu
     client.close();
   }
 });
+
+it.each(['wrong-session', 'viewer-role', 'expired'] as const)(
+  'rejects an authentication reply with %s before publishing it',
+  async (failure) => {
+    vi.stubGlobal('WebSocket', Socket);
+    const receive = vi.fn();
+    const client = new RealtimeClient(receive, vi.fn());
+    const sessionId = crypto.randomUUID();
+    try {
+      const connecting = client.connect('A'.repeat(43), sessionId);
+      const rejected = expect(connecting).rejects.toThrow(
+        failure === 'expired' ? 'UNAUTHENTICATED' : 'Authentication failed',
+      );
+      const socket = Socket.current;
+      await vi.waitFor(() => expect(socket.send).toHaveBeenCalledOnce());
+      socket.reply('auth.ok', {
+        role: failure === 'viewer-role' ? 'viewer' : 'capture',
+        snapshot: {
+          sessionId: failure === 'wrong-session' ? crypto.randomUUID() : sessionId,
+          expiresAt: Date.now() + (failure === 'expired' ? -1000 : 60_000),
+          revision: 0,
+          captureState: 'idle',
+          transcripts: [],
+          answers: [],
+        },
+      });
+      await rejected;
+      expect(client.ready).toBe(false);
+      expect(receive).not.toHaveBeenCalled();
+    } finally {
+      client.close();
+    }
+  },
+);

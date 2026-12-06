@@ -50,9 +50,14 @@ export class AudioSegment {
     // Gaps discard partial audio rather than fabricating contiguous speech.
     if (chunk.sequence !== this.#last + 1) this.clear(false);
     this.#last = chunk.sequence;
-    if (this.#size + pcm.length > SEGMENT_BYTES) this.clear(false);
-    this.#parts.push(pcm);
-    this.#size += pcm.length;
+    // A valid chunk can straddle the segment boundary. Keep its remainder for
+    // the next contiguous segment instead of discarding the accumulated speech.
+    const available = SEGMENT_BYTES - this.#size;
+    const remainder = pcm.length > available ? Buffer.from(pcm.subarray(available)) : undefined;
+    if (remainder) pcm.fill(0, available);
+    const part = pcm.subarray(0, Math.min(pcm.length, available));
+    this.#parts.push(part);
+    this.#size += part.length;
     if (this.#size < SEGMENT_BYTES) return null;
     let combined: Buffer | undefined;
     try {
@@ -62,6 +67,10 @@ export class AudioSegment {
     } finally {
       combined?.fill(0);
       this.clear(false);
+      if (remainder) {
+        this.#parts.push(remainder);
+        this.#size = remainder.length;
+      }
     }
   }
   clear(resetSequence = true): void {

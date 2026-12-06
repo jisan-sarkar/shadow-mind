@@ -9,13 +9,14 @@ export async function validateFrame(
   withSignature = false,
 ): Promise<ImageContext> {
   const bytes = Buffer.from(frame.data, 'base64');
-  if (!bytes.length || bytes.length > LIMITS.maxFrameBytes) throw new AppError('PAYLOAD_TOO_LARGE');
-  const jpeg = bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
-  const png = bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
-  if (frame.mimeType === 'image/jpeg' ? !jpeg : !png) throw new AppError('INVALID_MESSAGE');
   try {
+    if (!bytes.length || bytes.length > LIMITS.maxFrameBytes)
+      throw new AppError('PAYLOAD_TOO_LARGE');
+    const jpeg = bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+    const png = bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+    if (frame.mimeType === 'image/jpeg' ? !jpeg : !png) throw new AppError('INVALID_MESSAGE');
     const image = sharp(bytes, {
-      limitInputPixels: 1280 * 720,
+      limitInputPixels: LIMITS.maxFrameWidth * LIMITS.maxFrameHeight,
       failOn: 'warning',
       animated: false,
     });
@@ -24,8 +25,8 @@ export async function validateFrame(
       meta.format !== (jpeg ? 'jpeg' : 'png') ||
       !meta.width ||
       !meta.height ||
-      meta.width > 1280 ||
-      meta.height > 720 ||
+      meta.width > LIMITS.maxFrameWidth ||
+      meta.height > LIMITS.maxFrameHeight ||
       (meta.pages ?? 1) !== 1
     )
       throw new AppError('INVALID_MESSAGE');

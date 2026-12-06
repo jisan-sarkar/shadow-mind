@@ -269,6 +269,38 @@ it('filters silence and preserves meaningful pixel changes', () => {
   expect(visuallySimilar(background, drift)).toBe(false);
 });
 
+it('invalidates a detected question when the detection policy changes', async () => {
+  const live = new LiveAnswers(
+    {
+      async *stream() {
+        yield 'Fixture answer.';
+      },
+    },
+    () => {},
+    () => true,
+  );
+  const id = randomUUID();
+  try {
+    live.arm(id);
+    live.setSpeech(id, 'captions');
+    const onDemand = { ...defaultAnswerPreferences, mode: 'on-demand' as const };
+    live.setPreferences(id, onDemand);
+    const question = entry('What is a shared cache?');
+    live.rememberTranscript(id, question);
+    await live.accept(id, question, question.timestamp);
+    expect(live.snapshot(id).conversation?.candidate?.text).toBe(question.text);
+    live.setPreferences(id, {
+      ...onDemand,
+      intelligence: { ...defaultIntelligenceSettings, useContext: false },
+    });
+    expect(live.snapshot(id).conversation?.candidate).toBeUndefined();
+    await expect(live.generate(id)).rejects.toMatchObject({ code: 'NO_ANSWER_CONTEXT' });
+    expect(live.snapshot(id).conversation?.entries).toHaveLength(1);
+  } finally {
+    live.end(id);
+  }
+});
+
 it('keeps the latest question across mode switches and clears it when the source stops', async () => {
   const live = new LiveAnswers(
     {

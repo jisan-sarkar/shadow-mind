@@ -5,6 +5,7 @@ import { openTabStream, stopStream } from './tab-capture';
 
 // One explicitly requested tab-scoped frame. No video recording or continuous stream.
 export async function captureFrame(streamId: string, signal: AbortSignal): Promise<VisualFrame> {
+  if (signal.aborted) throw new Error('Cancelled');
   const stream = await openTabStream(streamId, 'video');
   const video = document.createElement('video');
   const stop = () => {
@@ -30,7 +31,11 @@ export async function captureFrame(streamId: string, signal: AbortSignal): Promi
     }
     if (signal.aborted || !video.videoWidth || !video.videoHeight)
       throw new Error('Frame unavailable');
-    const scale = Math.min(1, 1280 / video.videoWidth, 720 / video.videoHeight);
+    const scale = Math.min(
+      1,
+      LIMITS.maxFrameWidth / video.videoWidth,
+      LIMITS.maxFrameHeight / video.videoHeight,
+    );
     const canvas = document.createElement('canvas');
     canvas.width = Math.max(1, Math.floor(video.videoWidth * scale));
     canvas.height = Math.max(1, Math.floor(video.videoHeight * scale));
@@ -49,7 +54,13 @@ export async function captureFrame(streamId: string, signal: AbortSignal): Promi
       blob.size > LIMITS.maxFrameBytes
     )
       throw new Error('Frame rejected');
-    return { mimeType: 'image/jpeg', data: base64(new Uint8Array(await blob.arrayBuffer())) };
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    try {
+      if (signal.aborted) throw new Error('Cancelled');
+      return { mimeType: 'image/jpeg', data: base64(bytes) };
+    } finally {
+      bytes.fill(0);
+    }
   } finally {
     signal.removeEventListener('abort', stop);
     stop();

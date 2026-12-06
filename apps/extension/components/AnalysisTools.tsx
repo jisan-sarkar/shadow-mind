@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { maxAttachments, maxAttachmentInstructionChars } from '@shadow-mind/shared';
 import type { PopupCommand, Reply } from '../lib/messaging';
 import type { SessionStatus } from '../session/session-state';
+import { ConnectedIcon } from './ConnectedPopup';
 
 export function AnalysisTools({
   status,
@@ -12,6 +13,10 @@ export function AnalysisTools({
   compact,
   captureControls,
   captureAnswer,
+  masterControl,
+  afterCapture,
+  readingArea,
+  authorizationRequest = 0,
 }: {
   status: SessionStatus;
   busy: boolean;
@@ -20,13 +25,34 @@ export function AnalysisTools({
   compact?: boolean;
   captureControls?: ReactNode;
   captureAnswer?: (() => void) | undefined;
+  masterControl?: ReactNode;
+  afterCapture?: ReactNode;
+  readingArea?: ReactNode;
+  authorizationRequest?: number;
 }) {
   const [grant, setGrant] = useState(false);
+  const grantCheckbox = useRef<HTMLInputElement>(null);
+  const handledAuthorization = useRef(0);
   const [preview, setPreview] = useState<{ id: string; url: string }>();
   const [instruction, setInstruction] = useState('');
   const items = status.attachments ?? [];
   const paused = Boolean(status.controls?.paused);
   const blocked = busy || paused || status.analysisPending;
+  useEffect(() => {
+    setGrant(false);
+    setPreview(undefined);
+    setInstruction('');
+    handledAuthorization.current = authorizationRequest;
+    // Reset local permission UI whenever the underlying session changes.
+  }, [status.session]);
+  useEffect(() => {
+    if (authorizationRequest === handledAuthorization.current) return;
+    handledAuthorization.current = authorizationRequest;
+    if (!status.analysisAllowed && status.phase === 'ready' && !paused) setGrant(true);
+  }, [authorizationRequest, status.analysisAllowed, status.phase, paused]);
+  useEffect(() => {
+    if (grant && !status.analysisAllowed) grantCheckbox.current?.focus({ preventScroll: true });
+  }, [grant, status.analysisAllowed]);
   useEffect(() => {
     if (preview && !status.attachments?.some(({ id }) => id === preview.id)) setPreview(undefined);
     if (!status.attachments?.length) setInstruction('');
@@ -41,7 +67,10 @@ export function AnalysisTools({
   }
   if (!status.mediaEnabled && !compact) return null;
   return (
-    <section className="analysis-tools stack" aria-label="On-demand analysis">
+    <section
+      className={'analysis-tools stack' + (readingArea ? ' b04-analysis-workspace' : '')}
+      aria-label={readingArea ? 'Connected workspace' : 'On-demand analysis'}
+    >
       <div
         className={compact ? 'analysis-actions capture-grid' : 'analysis-actions'}
         role={compact ? 'group' : undefined}
@@ -55,22 +84,14 @@ export function AnalysisTools({
           type="button"
           onClick={() => void capture({ type: 'analyze-visible' })}
         >
-          <svg
-            aria-hidden="true"
-            width="16"
-            height="16"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.6"
-          >
-            <path d="M4 7h4l2-3h4l2 3h4v13H4z" />
-            <circle cx="12" cy="13" r="3" />
-          </svg>
+          <ConnectedIcon name="screenshot" />
           {compact ? 'Screenshot' : 'Analyze screenshot'}
           {!compact && shortcut && <kbd>{shortcut}</kbd>}
         </button>
+        {masterControl}
       </div>
+      {afterCapture}
+      {readingArea}
       <div className="analysis-actions secondary-inputs" hidden={!status.mediaEnabled}>
         {captureAnswer && (
           <button
@@ -104,25 +125,42 @@ export function AnalysisTools({
         </button>
       </div>
       {grant && !status.analysisAllowed && (
-        <div className="stack analysis-consent">
+        <section
+          className="stack analysis-consent b06-modal-auth"
+          aria-label="On-demand analysis authorization"
+        >
+          <div className="b06-auth-icon">
+            <ConnectedIcon name="screenshot" />
+          </div>
+          <h3>Authorize on-demand analysis</h3>
           <p>
-            Send screenshots and selected text from approved tabs to your configured AI provider
-            when you invoke an analysis.
+            Share screenshots or explicitly selected text from approved tabs with the configured AI
+            provider only when you invoke analysis.
           </p>
-          <label>
+          <small>One-time actions · Permission is limited to the current session.</small>
+          <label className="consent-check">
             <input
               type="checkbox"
-              disabled={busy}
+              ref={grantCheckbox}
+              disabled={busy || paused || !status.session}
               onChange={(event) => {
                 if (!event.currentTarget.checked) return;
-                void run({ type: 'allow-analysis', authorized: true }).then((reply) => {
+                void run({
+                  type: 'allow-analysis',
+                  authorized: true,
+                  session: status.session,
+                }).then((reply) => {
                   if (reply?.status.analysisAllowed) setGrant(false);
+                  else if (event.target.isConnected) event.target.checked = false;
                 });
               }}
             />
             Everyone has consented and this session permits AI assistance.
           </label>
-        </div>
+          <button type="button" className="quiet" disabled={busy} onClick={() => setGrant(false)}>
+            Cancel
+          </button>
+        </section>
       )}
       {status.analysisPending && (
         <p role="status" className="muted">

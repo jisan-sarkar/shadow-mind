@@ -4,6 +4,7 @@ import type {
   AiProvider,
   AiSettings,
   AiSettingsCommand,
+  AiSettingsErrorReason,
   SpeechProviderId,
 } from '@shadow-mind/shared';
 import type { ServerConfig } from '../config.js';
@@ -22,10 +23,7 @@ const unavailable: PipelineProviders = Object.freeze({
 });
 
 export class SettingsError extends Error {
-  constructor(
-    readonly reason:
-      'missing-key' | 'conflict' | 'busy' | 'storage' | 'disabled' | 'endpoint-not-allowed',
-  ) {
+  constructor(readonly reason: AiSettingsErrorReason) {
     super(reason);
   }
 }

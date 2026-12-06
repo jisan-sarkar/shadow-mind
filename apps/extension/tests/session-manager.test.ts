@@ -1,5 +1,5 @@
 import { PROTOCOL_VERSION } from '@shadow-mind/shared';
-import type { CaptureState, ServerEvent } from '@shadow-mind/shared';
+import type { CaptureState, LiveSnapshot, ServerEvent } from '@shadow-mind/shared';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { SessionManager } from '../session/session-manager';
 import { RealtimeRequestError } from '../lib/realtime-error';
@@ -15,6 +15,7 @@ const transport = vi.hoisted(() => ({
   create: vi.fn(),
   end: vi.fn(),
   connectionError: null as Error | null,
+  ready: true,
 }));
 const meeting = {
   tabId: 1,
@@ -42,11 +43,14 @@ beforeEach(() => {
   transport.check.mockReset().mockResolvedValue(undefined);
   transport.request.mockReset().mockResolvedValue({ type: 'ack' });
   transport.connectionError = null;
+  transport.ready = true;
   transport.captureState = 'idle';
 });
 vi.mock('../lib/websocket', () => ({
   RealtimeClient: class {
-    ready = true;
+    get ready() {
+      return transport.ready;
+    }
     request = transport.request;
     check = transport.check;
 
@@ -55,7 +59,7 @@ vi.mock('../lib/websocket', () => ({
       transport.lost.mockImplementation(lost);
     }
 
-    async connect() {
+    async connect(_token: string, sessionId: string) {
       if (transport.connectionError) throw transport.connectionError;
       transport.receive({
         type: 'auth.ok',
@@ -63,7 +67,7 @@ vi.mock('../lib/websocket', () => ({
         requestId: crypto.randomUUID(),
         role: 'capture',
         snapshot: {
-          sessionId: crypto.randomUUID(),
+          sessionId,
           revision: 1,
           captureState: transport.captureState,
           expiresAt: Date.now() + 60_000,
@@ -78,6 +82,93 @@ vi.mock('../lib/websocket', () => ({
 }));
 
 describe('capture session status', () => {
+  it('refreshes again when a newer feed gap arrives during a pending sync', async () => {
+    const manager = new SessionManager(false, vi.fn());
+    const snapshot = (revision: number): LiveSnapshot => ({
+      revision,
+      armed: true,
+      notice: null,
+      cards: [],
+    });
+    try {
+      await manager.execute({ type: 'create' });
+      transport.receive({
+        type: 'live.snapshot',
+        version: PROTOCOL_VERSION,
+        live: snapshot(1),
+      });
+      const delayed = Promise.withResolvers<ServerEvent>();
+      transport.request.mockImplementation((command: { type: string }) =>
+        command.type === 'live.sync' ? delayed.promise : Promise.resolve({ type: 'ack' }),
+      );
+      const gap = (revision: number) =>
+        transport.receive({
+          version: PROTOCOL_VERSION,
+          type: 'live.delta',
+          delta: { ...snapshot(revision), fromRevision: revision - 1 },
+        });
+      gap(3);
+      gap(5);
+      transport.request.mockImplementation(async (command: { type: string }) =>
+        command.type === 'live.sync'
+          ? { type: 'live.snapshot', live: snapshot(5) }
+          : { type: 'ack' },
+      );
+      delayed.resolve({
+        version: PROTOCOL_VERSION,
+        type: 'live.snapshot',
+        live: snapshot(3),
+      });
+      await vi.waitFor(() => expect(manager.feed?.revision).toBe(5));
+      expect(
+        transport.request.mock.calls.filter(([command]) => command.type === 'live.sync'),
+      ).toHaveLength(2);
+    } finally {
+      manager.dispose();
+    }
+  });
+
+  it('refreshes a stale cached feed when the popup reopens after a failed sync', async () => {
+    const manager = new SessionManager(false, vi.fn());
+    try {
+      await manager.execute({ type: 'create' });
+      const live: LiveSnapshot = { revision: 1, armed: true, notice: null, cards: [] };
+      transport.receive({ version: PROTOCOL_VERSION, type: 'live.snapshot', live });
+      transport.request.mockRejectedValueOnce(new Error('Request timed out'));
+      transport.receive({
+        version: PROTOCOL_VERSION,
+        type: 'live.delta',
+        delta: { ...live, fromRevision: 2, revision: 3 },
+      });
+      await vi.waitFor(() => expect(transport.request).toHaveBeenCalledWith({ type: 'live.sync' }));
+      transport.request.mockResolvedValueOnce({
+        type: 'live.snapshot',
+        live: { ...live, revision: 3 },
+      });
+      await manager.execute({ type: 'feed' });
+      expect(manager.feed?.revision).toBe(3);
+    } finally {
+      manager.dispose();
+    }
+  });
+
+  it('rejects an Ask shortcut belonging to a replaced session', async () => {
+    const manager = new SessionManager(false, vi.fn());
+    try {
+      const original = (await manager.execute({ type: 'create' })).session!;
+      await manager.execute({ type: 'end' });
+      await manager.execute({ type: 'create' });
+      transport.request.mockClear();
+      for (const operation of ['generate', 'stop', 'regenerate'] as const)
+        await expect(manager.askShortcut(operation, original)).rejects.toThrow(
+          'The session changed',
+        );
+      expect(transport.request).not.toHaveBeenCalled();
+    } finally {
+      manager.dispose();
+    }
+  });
+
   it('does not route a previous popup draft or Ask request to a new session', async () => {
     const manager = new SessionManager(false, vi.fn());
     try {
@@ -92,6 +183,28 @@ describe('capture session status', () => {
         manager.ask({ type: 'generate', authorizedUse: true }, undefined, original),
       ).rejects.toThrow('The session changed');
       expect(transport.request).not.toHaveBeenCalled();
+    } finally {
+      manager.dispose();
+    }
+  });
+
+  it('rejects a voice transcription returned after the session was replaced', async () => {
+    const manager = new SessionManager(false, vi.fn());
+    try {
+      const original = (await manager.execute({ type: 'create' })).session!;
+      const delayed = Promise.withResolvers<{ type: string; text: string }>();
+      transport.request.mockReturnValueOnce(delayed.promise);
+      const recording = manager.ask(
+        { type: 'voice', pcm: 'AAA=', authorizedUse: true },
+        undefined,
+        original,
+      );
+      const rejected = expect(recording).rejects.toThrow('The session changed');
+      await manager.execute({ type: 'end' });
+      const replacement = await manager.execute({ type: 'create' });
+      delayed.resolve({ type: 'ask.transcript', text: 'Old session question' });
+      await rejected;
+      expect(manager.status).toMatchObject({ phase: 'ready', session: replacement.session });
     } finally {
       manager.dispose();
     }
@@ -128,6 +241,26 @@ describe('capture session status', () => {
         credential,
         profileId,
       });
+    } finally {
+      manager.dispose();
+    }
+  });
+
+  it('does not publish a ready session after disconnecting during profile setup', async () => {
+    const manager = new SessionManager(false, vi.fn());
+    try {
+      transport.request.mockImplementationOnce(async () => {
+        transport.ready = false;
+        transport.lost();
+        throw new Error('Connection closed');
+      });
+      await expect(
+        manager.execute({
+          type: 'create',
+          knowledge: { profileId: crypto.randomUUID(), credential: 'a'.repeat(64) },
+        }),
+      ).resolves.toMatchObject({ phase: 'idle', outcome: 'failed', pairingCode: null });
+      expect(transport.end).toHaveBeenCalledOnce();
     } finally {
       manager.dispose();
     }
@@ -193,6 +326,57 @@ describe('capture session status', () => {
       await creating;
       expect(transport.end).toHaveBeenCalledWith(original.token);
       expect(manager.status.phase).toBe('ready');
+    } finally {
+      manager.dispose();
+    }
+  });
+
+  it('accepts a renewed pairing code after revoking the previous viewer', async () => {
+    const manager = new SessionManager(false, vi.fn());
+    try {
+      const original = await manager.execute({ type: 'create' });
+      transport.receive({
+        version: PROTOCOL_VERSION,
+        type: 'pairing.status',
+        paired: true,
+        mode: 'live',
+      });
+      transport.request.mockImplementationOnce(async () => {
+        transport.receive({ version: PROTOCOL_VERSION, type: 'pairing.status', paired: false });
+        return {
+          type: 'pairing.issued',
+          pairingCode: '654321',
+          pairingExpiresAt: Date.now() + 60_000,
+        };
+      });
+      await expect(manager.execute({ type: 'renew' })).resolves.toMatchObject({
+        phase: 'ready',
+        session: original.session,
+        viewerPaired: false,
+        pairingCode: '654321',
+      });
+    } finally {
+      manager.dispose();
+    }
+  });
+
+  it.each([
+    ['requested', 'ended', 'Session ended.'],
+    ['expired', 'expired', 'Session expired.'],
+    ['disconnected', 'failed', 'Connection lost'],
+    ['server_shutdown', 'failed', 'The backend stopped'],
+  ] as const)('reflects server termination reason %s', async (reason, outcome, notice) => {
+    const manager = new SessionManager(false, vi.fn());
+    try {
+      await manager.execute({ type: 'create' });
+      transport.receive({ version: PROTOCOL_VERSION, type: 'session.ended', revision: 2, reason });
+      expect(manager.status).toMatchObject({
+        phase: 'idle',
+        capture: 'idle',
+        pairingCode: null,
+        outcome,
+        notice: expect.stringContaining(notice),
+      });
     } finally {
       manager.dispose();
     }
@@ -467,6 +651,36 @@ describe('explicit capture operations', () => {
     }
   });
 
+  it('pauses audio after a non-retryable usage limit instead of continuing transcription', async () => {
+    const manager = await setupCapture();
+    try {
+      const stream = Promise.withResolvers<MediaStream>();
+      media.open.mockReturnValueOnce(stream.promise);
+      const start = manager.execute({
+        type: 'start',
+        tabId: 1,
+        intentId: 'first',
+        streamId: 'fixture',
+      });
+      const cancelled = expect(start).rejects.toThrow();
+      await vi.waitFor(() => expect(manager.status.capture).toBe('active'));
+      transport.receive({
+        type: 'error',
+        version: PROTOCOL_VERSION,
+        source: 'remote_audio',
+        error: { code: 'USAGE_LIMIT', retryable: false },
+      });
+      stream.reject(new Error('Cancelled'));
+      await cancelled;
+      expect(manager.status).toMatchObject({
+        capture: 'paused',
+        notice: expect.stringContaining('personal usage limit'),
+      });
+    } finally {
+      manager.dispose();
+    }
+  });
+
   it.each([
     ['RATE_LIMITED', 'a request limit was reached'],
     ['PROVIDER_UNAVAILABLE', 'the media provider is unavailable'],
@@ -495,6 +709,53 @@ describe('explicit capture operations', () => {
         capture: 'paused',
         notice: expect.stringContaining(notice),
       });
+    } finally {
+      manager.dispose();
+    }
+  });
+
+  it('stops a pending native stream when the server withdraws input authorization', async () => {
+    const manager = new SessionManager(true, vi.fn(), undefined, async () => true, {
+      render: async () => true,
+      openCompanion: async () => true,
+      mask: async () => undefined,
+    });
+    const stream = Promise.withResolvers<MediaStream>();
+    const stop = vi.fn();
+    media.open.mockReset().mockReturnValueOnce(stream.promise);
+    try {
+      await manager.execute({ type: 'create' });
+      transport.receive({
+        type: 'pairing.status',
+        version: PROTOCOL_VERSION,
+        paired: true,
+        mode: 'live',
+      });
+      const controls = {
+        revision: 1,
+        view: 'companion',
+        audio: 'authorization',
+        vision: 'off',
+        profileAttached: false,
+      } as const;
+      transport.receive({ type: 'live.controls', version: PROTOCOL_VERSION, controls });
+      await manager.execute({ type: 'prepare-live', meeting, intentId: 'first', input: 'audio' });
+      const start = manager.execute({
+        type: 'start-live',
+        meeting,
+        intentId: 'first',
+        streamId: 'late',
+      });
+      const cancelled = expect(start).rejects.toThrow('Capture cancelled');
+      transport.receive({
+        type: 'live.controls',
+        version: PROTOCOL_VERSION,
+        controls: { ...controls, revision: 2, audio: 'unavailable' },
+      });
+      stream.resolve({ getTracks: () => [{ stop }] } as unknown as MediaStream);
+      await cancelled;
+      expect(stop).toHaveBeenCalledOnce();
+      expect(manager.status.capture).not.toBe('active');
     } finally {
       manager.dispose();
     }

@@ -105,8 +105,15 @@ export function applyConversationDelta(
   const entries = new Map((previous?.entries ?? []).map((entry) => [entry.id, entry]));
   for (const entry of delta.entries) entries.set(entry.id, entry);
   const order = delta.order ?? previous?.entries.map(({ id }) => id) ?? [];
+  const orderedIds = new Set(order);
   const ordered = order.map((id) => entries.get(id));
-  if (new Set(order).size !== order.length || ordered.some((entry) => !entry)) return undefined;
+  if (
+    orderedIds.size !== order.length ||
+    ordered.some((entry) => !entry) ||
+    new Set(delta.entries.map(({ id }) => id)).size !== delta.entries.length ||
+    delta.entries.some(({ id }) => !orderedIds.has(id))
+  )
+    return undefined;
   const { transcription, waiting, candidate } = delta;
   return {
     entries: ordered as ConversationEntry[],

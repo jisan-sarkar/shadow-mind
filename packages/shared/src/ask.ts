@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { LIMITS } from './constants.js';
 import { boundedFrame, maxAttachments, maxSelectionChars } from './analysis-input.js';
 import { intelligenceSettingsSchema } from './conversation.js';
 import { idSchema } from './schemas.js';
@@ -35,12 +36,16 @@ export const maxDocuments = 2;
 export const maxDocumentBytes = 96 * 1024;
 export const maxDocumentText = 14_000;
 export const maxVoiceSeconds = 14;
-export const maxVoiceBytes = maxVoiceSeconds * 16_000 * 2;
+export const maxVoiceBytes = maxVoiceSeconds * LIMITS.audioSampleRate * 2;
 const encoded = (budget: number) =>
   z
     .base64()
     .min(4)
-    .max(Math.ceil(budget / 3) * 4);
+    .max(Math.ceil(budget / 3) * 4)
+    .refine(
+      (data) =>
+        (data.length * 3) / 4 - (data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0) <= budget,
+    );
 export const askDocumentSchema = z.strictObject({
   name: z
     .string()

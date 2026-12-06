@@ -49,27 +49,54 @@ describe('selected visible caption', () => {
   });
   it('does not read the selection after navigation to a different meeting URL', async () => {
     const expected = 'https://app.zoom.us/wc/12345678901/join';
-    const getSelection = vi.fn(() => '  What is a cache?  ');
+    const documentId = 'approved-document';
+    let returnedDocumentId = documentId;
+    class SelectionElement {
+      closest() {
+        return null;
+      }
+      querySelectorAll() {
+        return [];
+      }
+    }
+    const element = new SelectionElement();
+    const getSelection = vi.fn(() => ({
+      isCollapsed: false,
+      anchorNode: element,
+      focusNode: element,
+      rangeCount: 1,
+      getRangeAt: () => ({ commonAncestorContainer: element }),
+      toString: () => '  What is a cache?  ',
+    }));
     const location = { href: 'https://app.zoom.us/wc/98765432101/join' };
+    const executeScript = vi.fn(
+      async ({
+        func,
+        args,
+        target,
+      }: {
+        func: (url: string, limit: number) => string;
+        args: [string, number];
+        target: { tabId: number; documentIds: string[] };
+      }) => {
+        expect(target).toEqual({ tabId: 5, documentIds: [documentId] });
+        return [{ result: func(...args), documentId: returnedDocumentId }];
+      },
+    );
+    vi.stubGlobal('Element', SelectionElement);
     vi.stubGlobal('location', location);
     vi.stubGlobal('window', { getSelection });
-    vi.stubGlobal('chrome', {
-      scripting: {
-        executeScript: async ({
-          func,
-          args,
-        }: {
-          func: (url: string) => string;
-          args: [string];
-        }) => [{ result: func(...args) }],
-      },
-    });
+    vi.stubGlobal('chrome', { scripting: { executeScript } });
     try {
       await expect(readSelectedCaption(5, expected)).resolves.toBeNull();
+      expect(executeScript).not.toHaveBeenCalled();
+      await expect(readSelectedCaption(5, expected, documentId)).resolves.toBeNull();
       expect(getSelection).not.toHaveBeenCalled();
       location.href = expected;
-      await expect(readSelectedCaption(5, expected)).resolves.toBe('What is a cache?');
+      await expect(readSelectedCaption(5, expected, documentId)).resolves.toBe('What is a cache?');
       expect(getSelection).toHaveBeenCalledOnce();
+      returnedDocumentId = 'replacement-document';
+      await expect(readSelectedCaption(5, expected, documentId)).resolves.toBeNull();
     } finally {
       vi.unstubAllGlobals();
     }

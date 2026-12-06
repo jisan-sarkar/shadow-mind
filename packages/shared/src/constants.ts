@@ -21,7 +21,21 @@ export const LIMITS = {
   audioSampleRate: 16_000,
   maxAudioChunkBytes: 6_400,
   maxFrameBytes: 512 * 1024,
+  maxFrameWidth: 1280,
+  maxFrameHeight: 720,
 } as const;
+
+// JSON messages are limited by UTF-8 bytes, not UTF-16 string length.
+export function withinWireLimit(raw: string): boolean {
+  if (raw.length > LIMITS.maxWireBytes) return false;
+  let bytes = 0;
+  for (const character of raw) {
+    const point = character.codePointAt(0)!;
+    bytes += point <= 0x7f ? 1 : point <= 0x7ff ? 2 : point <= 0xffff ? 3 : 4;
+    if (bytes > LIMITS.maxWireBytes) return false;
+  }
+  return true;
+}
 
 export const API_PATHS = {
   health: '/health',
