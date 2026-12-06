@@ -1,0 +1,30 @@
+/* Batch 12 — initial scoped Privacy layout. */
+.b12-support { display: grid; gap: 20px; min-width: 0; }
+.b12-heading { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.b12-heading > div { min-width: 0; }
+.b12-heading h2 { font-size: 24px; margin: 0 0 4px; }
+.b12-heading p { margin: 0; color: var(--muted); font-size: 14px; }
+.b12-mark { display: grid; place-items: center; width: 42px; height: 42px; flex: none; background: var(--soft); border-radius: 8px; color: var(--accent); }
+.b12-mark svg { width: 22px; height: 22px; }
+.b12-panel { display: grid; gap: 16px; margin: 0; padding: 22px; min-width: 0; border: 1px solid var(--border); border-radius: 12px; background: var(--panel); }
+.b12-support h3 { font-size: 18px; margin: 0; }
+.b12-support p { margin: 0; line-height: 1.5; }
+.b12-support small, .b12-hint { font-size: 12px; line-height: 1.5; color: var(--muted); }
+.b12-row { display: flex; align-items: center; gap: 12px; min-width: 0; text-align: left; }
+.b12-row-copy { display: grid; gap: 3px; flex: 1; min-width: 0; }
+.b12-row-copy strong { font-size: 14px; font-weight: 600; line-height: 1.4; }
+.b12-list { display: grid; gap: 0; }
+.b12-list > .b12-row { padding: 12px 0; }
+.b12-list > .b12-row + .b12-row { border-top: 1px solid var(--border); }
+.b12-row .companion-link { flex: none; max-width: 100%; }
+.b12-row button { min-height: 42px; white-space: normal; }
+.b12-facts { display: grid; gap: 16px; }
+.b12-fact-icon { color: var(--muted); font-size: 18px; flex: none; }
+.b12-link { color: var(--accent); min-height: 38px; display: flex; align-items: center; }
+.b12-note { display: flex; gap: 8px; align-items: flex-start; font-size: 12px; color: var(--muted); }
+@media (max-width: 600px) {
+  .b12-support { gap: 16px; }
+  .b12-panel { padding: 14px; }
+  .b12-list > .b12-row { flex-wrap: wrap; }
+  .b12-list .b12-row-copy { flex-basis: 100%; }
+}
