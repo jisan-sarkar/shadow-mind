@@ -5,6 +5,34 @@ let active: { id: string; stop: () => void } | undefined;
 const voicePreferencesKey = 'shadow-mind.voice-playback';
 const rates = [0.75, 1, 1.25, 1.5, 2];
 
+const previewIcons = {
+  play: 'M8 5v14l11-7z',
+  pause: 'M8 5v14M16 5v14',
+  stop: 'M6 6h12v12H6z',
+  refresh: 'M20 8a9 9 0 0 0-15-2L3 9m0-6v6h6M4 16a9 9 0 0 0 15 2l2-3m0 6v-6h-6',
+  alert: 'M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18M12 7v6m0 3h.01',
+  info: 'M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18M12 11v5m0-9h.01',
+  audio: 'M3 9v6h4l5 4V5L7 9H3zM16 8a6 6 0 0 1 0 8M19 5a10 10 0 0 1 0 14',
+} as const;
+
+function PreviewIcon({ name }: { name: keyof typeof previewIcons }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="16"
+      height="16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d={previewIcons[name]} />
+    </svg>
+  );
+}
+
 function storedVoice(strict = false) {
   try {
     const value = JSON.parse(localStorage.getItem(voicePreferencesKey) ?? '{}') as {
@@ -307,7 +335,18 @@ export function AnswerVoice({
                 data-state={status}
                 role={status === 'failed' || status === 'load-error' ? 'alert' : 'status'}
               >
-                {description}
+                <PreviewIcon
+                  name={
+                    ['failed', 'blocked', 'unavailable', 'no-voices', 'load-error'].includes(
+                      status,
+                    )
+                      ? 'alert'
+                      : status === 'playing'
+                        ? 'audio'
+                        : 'info'
+                  }
+                />
+                <span>{description}</span>
               </p>
             )}
             {loadFailed && (
@@ -323,6 +362,7 @@ export function AnswerVoice({
                   disabled={audioBlocked || !voices.length || blocked}
                   onClick={play}
                 >
+                  <PreviewIcon name={playing ? 'refresh' : 'play'} />
                   {playing ? 'Replay' : state === 'unavailable' ? 'Retry preview' : 'Play preview'}
                 </button>
                 {playing && (
@@ -342,6 +382,7 @@ export function AnswerVoice({
                         }
                       }}
                     >
+                      <PreviewIcon name={state === 'paused' ? 'play' : 'pause'} />
                       {state === 'paused' ? 'Resume' : 'Pause'}
                     </button>
                     <button
@@ -352,13 +393,13 @@ export function AnswerVoice({
                         if (active?.id === id) active.stop();
                       }}
                     >
-                      Stop
+                      <PreviewIcon name="stop" />
                     </button>
                   </>
                 )}
               </div>
             )}
-            <small>Uses local browser voices, not an external speech service.</small>
+            {engine && <small>Uses local browser voices, not an external speech service.</small>}
             {saveNotice && (
               <p
                 className="b11-voice-status"

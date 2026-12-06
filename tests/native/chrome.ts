@@ -887,7 +887,7 @@ try {
   const restoreAppearance = settings.getByRole('button', { name: 'Restore appearance defaults' });
   await expect(restoreAppearance).toBeEnabled();
   await restoreAppearance.click();
-  const appearanceConfirmation = settings.getByRole('group', {
+  const appearanceConfirmation = settings.getByRole('dialog', {
     name: 'Restore appearance defaults',
   });
   const resetAppearance = appearanceConfirmation.getByRole('button', {
@@ -2282,7 +2282,7 @@ try {
       .getByRole('button', { name: 'Restore appearance defaults', exact: true })
       .click();
     await afterRestart
-      .getByRole('group', { name: 'Restore appearance defaults' })
+      .getByRole('dialog', { name: 'Restore appearance defaults' })
       .getByRole('button', { name: 'Restore defaults', exact: true })
       .click();
     await expect(afterRestart.locator('html')).toHaveAttribute('data-theme', 'dark');

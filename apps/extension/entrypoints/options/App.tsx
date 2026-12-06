@@ -327,6 +327,19 @@ export default function App() {
   const [appearanceError, setAppearanceError] = useState(false);
   const [appearanceSaving, setAppearanceSaving] = useState(false);
   const [appearanceResetOpen, setAppearanceResetOpen] = useState(false);
+  const appearanceResetDialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (!appearanceResetOpen || category !== 'appearance') return;
+    const dialog = appearanceResetDialog.current;
+    if (!dialog) return;
+    dialog.showModal();
+    return () => {
+      if (dialog.open) dialog.close();
+    };
+  }, [appearanceResetOpen, category]);
+  useEffect(() => {
+    if (category !== 'appearance') setAppearanceResetOpen(false);
+  }, [category]);
   useEffect(() => {
     if (appearanceNotice !== 'Appearance saved.') return;
     const timer = window.setTimeout(() => setAppearanceNotice(''), 3000);
@@ -605,19 +618,25 @@ export default function App() {
                   }
                   role={appearanceLoadFailed || appearanceError ? 'alert' : 'status'}
                 >
-                  <span aria-hidden="true">
-                    {appearanceSaving || (!appearanceReady && !appearanceLoadFailed)
-                      ? '↻'
-                      : appearanceNotice === 'Appearance saved.'
-                        ? '✓'
-                        : 'ⓘ'}
-                  </span>
+                  <SupportIcon
+                    name={
+                      appearanceLoadFailed || appearanceError
+                        ? 'alert'
+                        : appearanceSaving || !appearanceReady
+                          ? 'refresh'
+                          : appearanceNotice === 'Appearance saved.'
+                            ? 'check'
+                            : 'circle'
+                    }
+                  />
                   <span>
                     {!appearanceReady
                       ? appearanceLoadFailed
                         ? 'Could not load appearance. Retry preferences.'
                         : 'Loading appearance…'
-                      : appearanceNotice || 'Changes save automatically.'}
+                      : appearanceSaving
+                        ? 'Saving…'
+                        : appearanceNotice || 'Changes save automatically'}
                   </span>
                 </p>
                 {appearanceLoadFailed && (
@@ -635,12 +654,17 @@ export default function App() {
                 </button>
               </div>
               {appearanceResetOpen && (
-                <section
+                <dialog
+                  ref={appearanceResetDialog}
                   className="b11-reset-confirm"
-                  role="group"
+                  aria-labelledby="b11-reset-title"
                   aria-label="Restore appearance defaults"
+                  onCancel={(event) => {
+                    event.preventDefault();
+                    setAppearanceResetOpen(false);
+                  }}
                 >
-                  <strong>Restore appearance defaults?</strong>
+                  <h2 id="b11-reset-title">Restore appearance defaults?</h2>
                   <p>
                     Reset answer size, overlay size and saved overlay positioning. Voice and other
                     preferences will remain unchanged.
@@ -666,7 +690,7 @@ export default function App() {
                       Restore defaults
                     </button>
                   </div>
-                </section>
+                </dialog>
               )}
             </section>
           )}
