@@ -22,7 +22,7 @@ import { readVisibleCaption } from '../captions/visible-captions';
 import { ensureOffscreen, hasOffscreen } from '../lib/offscreen';
 import { workerCommand } from '../lib/messaging';
 import type { MeetingDocument, OverlayRender, PopupCommand, Reply } from '../lib/messaging';
-import { themeKey } from '../lib/theme';
+import { overlayResetToken, themeKey } from '../lib/theme';
 import { isShortcut, screenshotCommand } from '../lib/commands';
 import type { Shortcut } from '../lib/commands';
 import { initialStatus } from '../session/session-state';
@@ -354,6 +354,7 @@ export default defineBackground(() => {
             live: data.visible ? data.live : null,
             ...(presentation[0] && { shortcut: presentation[0] }),
             appearance: readAppearance((presentation[1] as Record<string, unknown>)[themeKey]),
+            overlayReset: overlayResetToken((presentation[1] as Record<string, unknown>)[themeKey]),
           }
         : null;
     const [frame] = await chrome.scripting.executeScript({
