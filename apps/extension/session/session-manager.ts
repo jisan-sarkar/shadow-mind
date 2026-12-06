@@ -1421,6 +1421,7 @@ export class SessionManager {
     const submittedDraft = meeting ? this.#overlayDraft : this.#state.askDraft;
     if (action.type === 'submit') {
       ids = this.#queue.items.map(({ id }) => id);
+      if ((ids.length || selection) && !this.#state.analysisAllowed) throw new Error('Review on-demand input authorization before sending captured material.');
       if (action.input.images.length + ids.length > maxAttachments)
         throw new Error('Attach up to three images, including captured screenshots.');
       const queued = [];
@@ -1439,12 +1440,15 @@ export class SessionManager {
         },
       };
     }
+    // Attachment decoding is asynchronous. Recheck the grant and exact queued material after it.
+    if (action.type === 'submit' && (ids.length || selection) && (!this.#state.analysisAllowed || ids.some((id) => !this.#queue.items.some((item) => item.id === id)) || this.#state.askSelection !== selection)) throw new Error('Captured material changed or authorization was revoked. Review attachments before sending.');
     const parsed = askActionSchema.safeParse(action);
     if (!parsed.success) throw new Error('Check the question and attachments before sending.');
     if (
       this.#state.phase !== 'ready' ||
       this.#state.session !== session ||
-      (action.type !== 'stop' && this.#state.controls?.paused)
+      (action.type !== 'stop' && this.#state.controls?.paused) ||
+      (meeting && (this.#overlay?.documentId !== meeting.documentId || this.#overlay.tabId !== meeting.tabId || this.#overlay.url !== meeting.url || this.#state.controls?.view !== 'overlay'))
     )
       throw new Error('The session changed. Review your draft and try again.');
     try {
@@ -1533,8 +1537,14 @@ export class SessionManager {
       case 'allow-analysis':
         if (!this.mediaEnabled || this.#state.phase !== 'ready')
           throw new Error('Create or reconnect to a session first.');
-        if (!command.authorized) this.#queue.remove();
-        this.#patch({ analysisAllowed: command.authorized === true, notice: '' });
+        if (!command.authorized) {
+          // Revoke before the queue callback publishes its next snapshot.
+          this.#patch({ analysisAllowed: false, askSelection: undefined, notice: '' });
+          this.#queue.remove();
+        } else {
+          if (this.#state.controls?.paused) throw new Error('Resume the session before authorizing analysis.');
+          this.#patch({ analysisAllowed: true, notice: '' });
+        }
         return this.status;
       case 'resume-prompt':
         this.#patch({ resumePrompt: command.visible && Boolean(this.#state.controls?.paused) });
@@ -1602,7 +1612,8 @@ export class SessionManager {
         if (
           this.#overlay?.documentId !== command.meeting.documentId ||
           this.#overlay.tabId !== command.meeting.tabId ||
-          this.#overlay.url !== command.meeting.url
+          this.#overlay.url !== command.meeting.url ||
+          (command.action !== 'close' && (this.#state.phase !== 'ready' || this.#ending || this.#state.controls?.view !== 'overlay'))
         )
           throw new Error('Overlay unavailable');
         if (command.action === 'close') await this.#overlayGone();
