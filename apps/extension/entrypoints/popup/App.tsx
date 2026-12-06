@@ -1009,7 +1009,7 @@ export default function App() {
     status.phase === 'ready' &&
     !manual &&
     !consent &&
-    (screen === 'ready' || screen === 'initial');
+    (screen === 'ready' || (screen === 'initial' && !status.viewerMode));
   if (createPending || createFailed || readyLauncher || disconnected) {
     const captureStatus = masterPaused
       ? 'Capture suspended'
@@ -1958,6 +1958,7 @@ export default function App() {
       )}
       {shareOpen && workspaceLayout && (
         <SessionShareDialog
+          inlineLink
           invitation={invitation}
           onClose={() => {
             setShareOpen(false);
