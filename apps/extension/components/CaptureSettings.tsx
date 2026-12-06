@@ -110,12 +110,12 @@ export function CaptureSettings({
   const { quality, phase, save, retry } = qualityState;
   const blocked = phase === 'loading' || phase === 'saving' || preferencesSaving || (!preferencesReady && !preferenceError);
   const error = phase === 'load-error' || phase === 'save-error' || preferenceError;
-  const status = error ? 'error' : blocked ? phase === 'saving' || preferencesSaving ? 'saving' : 'loading' : phase === 'saved' || preferenceNotice === 'Preferences saved.' ? 'saved' : 'idle';
+  const status = blocked ? phase === 'saving' || preferencesSaving ? 'saving' : 'loading' : error ? 'error' : phase === 'saved' || preferenceNotice === 'Preferences saved.' ? 'saved' : 'idle';
   const messages = [
     phase === 'load-error' ? 'Could not load screenshot quality.' : phase === 'save-error' ? 'Could not save screenshot quality. Try again.' : '',
     preferenceError ? preferenceNotice : '',
   ].filter(Boolean);
-  const feedback = error ? messages.join(' ') : status === 'loading' ? 'Loading preferences…' : status === 'saving' ? 'Saving preferences…' : preferenceNotice === 'Preferences saved.' ? 'Preferences saved.' : phase === 'saved' ? 'Screenshot quality saved.' : 'Changes save automatically.';
+  const feedback = status === 'loading' ? 'Loading preferences…' : status === 'saving' ? 'Saving preferences…' : status === 'error' ? messages.join(' ') : preferenceNotice === 'Preferences saved.' ? 'Preferences saved.' : phase === 'saved' ? 'Screenshot quality saved.' : 'Changes save automatically.';
   return (
     <section className="capture-settings b08-capture" aria-labelledby="capture">
       <div className="capture-page-heading">
@@ -197,7 +197,7 @@ export function CaptureSettings({
         <div><strong>Capture is always opt-in</strong><p>These preferences do not activate capture. Audio, captions and video are controlled from your session.</p></div>
       </div>
       <div className="b08-save" data-state={status}>
-        <span role={error ? 'alert' : 'status'} aria-live="polite"><span aria-hidden="true">{status === 'saved' ? '✓' : status === 'saving' || status === 'loading' ? '↻' : 'ⓘ'}</span> {feedback}</span>
+        <span role={status === 'error' ? 'alert' : 'status'} aria-live="polite"><span aria-hidden="true">{status === 'saved' ? '✓' : status === 'saving' || status === 'loading' ? '↻' : 'ⓘ'}</span> {feedback}</span>
         {phase === 'load-error' && <button type="button" disabled={blocked} onClick={retry}>Retry quality</button>}
         {!preferencesReady && preferenceError && <button type="button" disabled={blocked} onClick={retryPreferences}>Retry preferences</button>}
       </div>
