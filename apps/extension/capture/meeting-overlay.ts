@@ -243,7 +243,7 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
       .code-number, .code-string { color: var(--success); }
       .notice, h2 { overflow-wrap: anywhere; }
       /* Batch 13 initial reference window chrome. */
-      section { padding: 0; gap: 0; background: var(--bg); overflow: hidden; }
+      section { padding: 0; gap: 0; background: var(--bg); overflow: auto; }
       header { min-height: 42px; padding: 4px 8px; border-bottom: 1px solid var(--border); gap: 2px; flex-wrap: nowrap; }
       header strong { font-size: 13px; white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
       header button.icon { width: 28px; min-width: 28px; height: 30px; min-height: 30px; padding: 4px; }
@@ -253,7 +253,7 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
       .feed { margin: 0 8px; }
       footer { padding: 4px 8px; }
       section[data-collapsed='true'] { block-size: auto; }
-      section[data-collapsed='true'] > .notice { display: none; }
+      section[data-collapsed='true'] > .notice, section[data-collapsed='true'] > button { display: none; }
       @media (max-width: 400px) { header strong { font-size: 12px; } header button.icon { width: 26px; min-width: 26px; } .status-row { font-size: 11px; padding: 6px; } }
     `;
     const section = document.createElement('section');
