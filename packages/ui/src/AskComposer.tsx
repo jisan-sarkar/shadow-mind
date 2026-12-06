@@ -108,6 +108,9 @@ export function AskComposer({
   popupStyle = false,
   analyzeFrame,
   retryQuestion,
+  consentValue,
+  onConsentChange,
+  onReviewPermissions,
 }: {
   request: AskRequest;
   live: LiveSnapshot | null;
@@ -127,15 +130,24 @@ export function AskComposer({
   popupStyle?: boolean | undefined;
   analyzeFrame?: (() => Promise<unknown>) | undefined;
   retryQuestion?: { text: string } | undefined;
+  consentValue?: boolean | undefined;
+  onConsentChange?: ((authorized: boolean) => void) | undefined;
+  onReviewPermissions?: (() => void) | undefined;
 }) {
   const [draft, setDraft] = useState(initialDraft);
   const [files, setFiles] = useState<File[]>([]);
   const [preview, setPreview] = useState<{ name: string; url?: string; text?: string; capturedId?: string }>();
-  const [consent, setConsent] = useState(false);
+  const [localConsent, setLocalConsent] = useState(false);
+  const consent = consentValue ?? localConsent;
+  const setConsent = (value: boolean) => {
+    setLocalConsent(value);
+    onConsentChange?.(value);
+  };
   const [voiceReview, setVoiceReview] = useState<string>();
   const consentControl = useRef<HTMLInputElement>(null);
   const handledRetry = useRef<{ text: string } | undefined>(undefined);
-  const permission = useRef(false);
+  const permission = useRef(consent);
+  permission.current = consent;
   const disabledNow = useRef(disabled);
   disabledNow.current = disabled;
   const [submitted, setSubmitted] = useState<string>();
@@ -184,7 +196,13 @@ export function AskComposer({
     if (preview?.capturedId && !capturedImages?.some(({ id }) => id === preview.capturedId))
       setPreview(undefined);
   }, [capturedImages, preview]);
-  useEffect(() => () => voice.current?.abort(), []);
+  useEffect(() => {
+    if (!consent) voice.current?.abort();
+  }, [consent]);
+  useEffect(() => () => {
+    permission.current = false;
+    voice.current?.abort();
+  }, []);
   useEffect(() => {
     if (disabled) voice.current?.abort();
   }, [disabled]);
@@ -568,7 +586,7 @@ export function AskComposer({
                 <button type="button" disabled={!screenshot || !consent || imageCount >= maxAttachments} onClick={() => { close(); if (screenshot) void run(screenshot); }}><PopupAskIcon name="shot" /> Attach screenshot</button>
                 <button type="button" disabled={!selectText || !consent} onClick={() => { close(); if (selectText) void run(selectText); }}><PopupAskIcon name="text" /> Attach selected text</button>
                 <button type="button" disabled={!analyzeFrame || !consent} onClick={() => { close(); if (analyzeFrame) void run(analyzeFrame); }}><PopupAskIcon name="video" /> Analyze video frame</button>
-                <button type="button" onClick={() => { close(); consentControl.current?.focus(); }}><PopupAskIcon name="shield" /> Review permissions</button>
+                <button type="button" onClick={() => { close(); if (onReviewPermissions) onReviewPermissions(); else consentControl.current?.focus(); }}><PopupAskIcon name="shield" /> Review permissions</button>
                 <small>Images: 3 · Documents: 2, 96 KiB each</small>
               </>}
             </PopupAskMenu>
