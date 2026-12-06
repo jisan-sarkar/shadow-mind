@@ -155,6 +155,7 @@ export function AiConfiguration({
   const [busy, setBusy] = useState(false);
   const [operationLabel, setOperationLabel] = useState('');
   const [readAttempt, setReadAttempt] = useState(0);
+  const [recoverySettings, setRecoverySettings] = useState(false);
   const working = useRef<AbortController | null>(null);
   const providerGroupRef = useRef<HTMLDivElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
@@ -191,7 +192,7 @@ export function AiConfiguration({
     if (extensionLayout && feedback?.area === area) {
       return (
         <div className={'b07-feedback' + (feedback.error ? ' bad' : '')} role={feedback.error ? 'alert' : 'status'}>
-          <strong>{feedback.error ? 'Request failed' : area === 'cleanup' ? 'Credentials removed' : area === 'maintenance' ? 'Configuration updated' : 'Configuration feedback'}</strong>
+          <strong>{feedback.error ? 'Request failed' : area === 'cleanup' ? 'Credentials removed' : area === 'maintenance' ? 'Configuration updated' : feedback.text.startsWith('Connection test passed.') ? 'Connection verified' : feedback.text.startsWith('Configuration verified and saved') ? 'Configuration saved' : feedback.text.startsWith('Credential removed') ? 'Credential removed' : 'Configuration feedback'}</strong>
           <p>{feedback.text}</p>
         </div>
       );
@@ -302,7 +303,7 @@ export function AiConfiguration({
           : primary === 'claude' && speech && !speechKey.trim() && !availableKey(settings.credentials[speech])
             ? 'Enter the API key for the selected speech provider.'
             : '';
-  const configurationBlocked = extensionLayout && (capabilities?.configuration === 'disabled' || capabilities?.configuration === 'unavailable' || !capabilities?.settingsEnabled);
+  const configurationBlocked = extensionLayout && (!capabilities?.settingsEnabled || (!recoverySettings && (capabilities.configuration === 'disabled' || capabilities.configuration === 'unavailable')));
   const canSubmit = !missingRequired && (!extensionLayout || !validation) && !configurationBlocked;
   function resetDraft() {
     if (!settings) return;
@@ -427,7 +428,8 @@ export function AiConfiguration({
           <h3>{capabilities.configuration === 'disabled' ? 'AI processing is disabled' : 'Configuration unavailable'}</h3>
           <p>{capabilities.configuration === 'disabled' ? 'Your backend administrator must enable AI processing.' : 'The backend credential store could not be read. Check the secret-store path, encryption key and file permissions.'}</p>
           {troubleshooting}
-          <button type="button" className="quiet" onClick={() => { setFeedback(undefined); setCapabilities(undefined); setSettings(undefined); setToken(''); setKey(''); setSpeechKey(''); setReadAttempt((n) => n + 1); }}>Retry configuration check</button>
+          {capabilities.settingsEnabled && !recoverySettings && <button type="button" className="quiet" onClick={() => setRecoverySettings(true)}>Manage credentials with admin access</button>}
+          <button type="button" className="quiet" disabled={busy} onClick={() => { setFeedback(undefined); setCapabilities(undefined); setSettings(undefined); setRecoverySettings(false); setToken(''); setKey(''); setSpeechKey(''); setReadAttempt((n) => n + 1); }}>Retry configuration check</button>
         </div>
       )}
       {capabilities && !capabilities.settingsEnabled && (!extensionLayout || (capabilities.configuration !== 'disabled' && capabilities.configuration !== 'unavailable')) && (
