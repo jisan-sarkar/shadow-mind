@@ -50,6 +50,135 @@ export function AnswerBehavior({
     </>
   );
 
+  if (compact && extensionLayout) {
+    const toggle = (
+      key: 'useContext' | 'suppressDuplicates' | 'formatAnswers' | 'includeVoiceContext' | 'ignoreOwnSpeech',
+      title: string,
+      help: string,
+    ) => (
+      <label className="b09-toggle">
+        <span className="b09-toggle-copy"><strong>{title}</strong><small id={prefix + key + '-help'}>{help}</small></span>
+        <input
+          type="checkbox"
+          role="switch"
+          aria-label={title}
+          aria-describedby={prefix + key + '-help'}
+          checked={intelligence[key]}
+          disabled={key === 'ignoreOwnSpeech' && !intelligence.includeVoiceContext}
+          onChange={({ currentTarget }) => changeIntelligence(key, currentTarget.checked)}
+        />
+        <span className="b09-switch" aria-hidden="true" />
+      </label>
+    );
+    const textField = (key: 'language' | 'programmingLanguage', label: string, placeholder: string, help: string) => (
+      <div className="behavior-field">
+        <label htmlFor={prefix + key}>{label}</label>
+        <input
+          id={prefix + key}
+          type="text"
+          maxLength={30}
+          defaultValue={preferences[key]}
+          key={preferences[key]}
+          placeholder={placeholder}
+          aria-describedby={prefix + key + '-help'}
+          onBlur={({ currentTarget }) => {
+            const value = currentTarget.value.trim();
+            if (value !== preferences[key]) change({ ...preferences, [key]: value });
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') {
+              event.preventDefault();
+              event.currentTarget.blur();
+            }
+          }}
+        />
+        <small id={prefix + key + '-help'}>{help}</small>
+      </div>
+    );
+    const languageField = (key: 'transcriptionLanguage' | 'detectionLanguage', title: string, help: string) => (
+      <div className="behavior-field">
+        <label htmlFor={prefix + key}>{title}</label>
+        <select id={prefix + key} value={intelligence[key]} aria-describedby={prefix + key + '-help'} onChange={({ currentTarget }) => changeIntelligence(key, currentTarget.value as IntelligenceSettings[typeof key])}>
+          {hints}
+        </select>
+        <small id={prefix + key + '-help'}>{help}</small>
+      </div>
+    );
+    return (
+      <>
+        <section className="behavior-response-card b09-response" aria-labelledby={prefix + 'response'}>
+          <div className="b09-head"><h3 id={prefix + 'response'}>Response preferences</h3><p>Default behavior for new sessions.</p></div>
+          <fieldset disabled={disabled}>
+            <div className="behavior-field b09-mode-field">
+              <span id={prefix + 'mode-label'}>Answer mode</span>
+              <div className="b09-mode" role="radiogroup" aria-labelledby={prefix + 'mode-label'} aria-describedby={prefix + 'mode-help'}>
+                {([['automatic', 'Automatic'], ['on-demand', 'On-demand']] as const).map(([value, label]) => (
+                  <label key={value}>
+                    <input type="radio" name={prefix + 'mode'} value={value} checked={preferences.mode === value} onChange={() => change({ ...preferences, mode: value })} />
+                    {label}
+                  </label>
+                ))}
+              </div>
+              <small id={prefix + 'mode-help'}>{preferences.mode === 'automatic' ? 'Generate answers when relevant questions are detected from authorized inputs.' : 'Detect questions, but generate answers only when requested.'}</small>
+            </div>
+            <div className="behavior-preference-grid">
+              <div className="behavior-field">
+                <label htmlFor={prefix + 'length'}>Response length</label>
+                <select id={prefix + 'length'} value={preferences.length} onChange={({ currentTarget }) => change({ ...preferences, length: currentTarget.value as AnswerPreferences['length'] })}>
+                  <option value="concise">Concise</option>
+                  <option value="balanced">Balanced</option>
+                  <option value="detailed">Detailed</option>
+                </select>
+              </div>
+              <div className="behavior-field">{toneField}</div>
+              {textField('language', 'Answer language', 'Automatic', 'Language of the generated answer.')}
+              {languageField('transcriptionLanguage', 'Transcription language', 'Language spoken in the captured tab audio.')}
+            </div>
+            <div className="b09-line" />
+            {toggle('useContext', 'Use current session context', 'Use the ongoing conversation to improve answer relevance.')}
+          </fieldset>
+        </section>
+        <details className="behavior-advanced-card b09-advanced">
+          <summary>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16M8 3v6m8 0v6m-6 0v6" /></svg>
+            <span><strong>Advanced settings</strong><small>Question detection, formatting and voice context</small></span>
+            <svg className="b09-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+          </summary>
+          <fieldset className="b09-advanced-body" disabled={disabled}>
+            <div className="b09-group">
+              <h4>Question detection</h4>
+              <div className="behavior-preference-grid">
+                <div className="behavior-field">
+                  <label htmlFor={prefix + 'sensitivity'}>Detection sensitivity</label>
+                  <select id={prefix + 'sensitivity'} value={intelligence.sensitivity} aria-describedby={prefix + 'sensitivity-help'} onChange={({ currentTarget }) => changeIntelligence('sensitivity', currentTarget.value as IntelligenceSettings['sensitivity'])}>
+                    <option value="conservative">Conservative</option>
+                    <option value="balanced">Balanced</option>
+                    <option value="responsive">Responsive</option>
+                  </select>
+                  <small id={prefix + 'sensitivity-help'}>{{ conservative: 'Prioritize clearer questions and reduce unnecessary detections.', balanced: 'Balance question detection and unnecessary responses.', responsive: 'Detect more potential questions, including less explicit ones.' }[intelligence.sensitivity]}</small>
+                </div>
+                {languageField('detectionLanguage', 'Question detection language', 'Language of questions to detect in the conversation.')}
+              </div>
+              {toggle('suppressDuplicates', 'Prevent duplicate automatic answers', 'Reduce repeated automatic answers.')}
+            </div>
+            <div className="b09-line" />
+            <div className="b09-group">
+              <h4>Answer formatting</h4>
+              {textField('programmingLanguage', 'Preferred programming language', 'Any', 'Preference for code examples and technical answers.')}
+              {toggle('formatAnswers', 'Adaptive answer formatting', 'Adapt answer structure to the question.')}
+            </div>
+            <div className="b09-line" />
+            <div className="b09-group">
+              <h4>Voice question context</h4>
+              {toggle('includeVoiceContext', 'Include my recorded questions', 'Add transcribed voice questions to session context.')}
+              {toggle('ignoreOwnSpeech', 'Exclude from automatic context', intelligence.includeVoiceContext ? 'Exclude your recorded questions from automatic answer context.' : 'Available when recorded questions are included.')}
+            </div>
+          </fieldset>
+        </details>
+      </>
+    );
+  }
+
   if (compact) {
     return (
       <>
@@ -59,23 +188,9 @@ export function AnswerBehavior({
         >
           <legend>Response preferences</legend>
           <p className="behavior-section-description">
-            {extensionLayout ? 'Default behavior for new sessions.' : 'Choose your default response style and language.'}
+            Choose your default response style and language.
           </p>
           <div className="behavior-preference-grid">
-            {extensionLayout ? (
-              <div className="behavior-field b09-mode-field">
-                <span id={prefix + 'mode-label'}>Answer mode</span>
-                <div className="b09-mode" role="radiogroup" aria-labelledby={prefix + 'mode-label'} aria-describedby={prefix + 'mode-help'}>
-                  {([['automatic', 'Automatic'], ['on-demand', 'On-demand']] as const).map(([value, label]) => (
-                    <label key={value}>
-                      <input type="radio" name={prefix + 'mode'} value={value} checked={preferences.mode === value} onChange={() => change({ ...preferences, mode: value })} />
-                      {label}
-                    </label>
-                  ))}
-                </div>
-                <small id={prefix + 'mode-help'}>{preferences.mode === 'automatic' ? 'Generate answers when relevant questions are detected from authorized inputs.' : 'Detect questions, but generate answers only when requested.'}</small>
-              </div>
-            ) : (
             <div className="behavior-field">
               <label htmlFor={prefix + 'mode'}>Answer mode</label>
               <select
@@ -89,7 +204,6 @@ export function AnswerBehavior({
                 <option value="on-demand">On-demand</option>
               </select>
             </div>
-            )}
             <div className="behavior-field">
               <label htmlFor={prefix + 'length'}>Response length</label>
               <select
