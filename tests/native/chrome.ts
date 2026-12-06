@@ -400,6 +400,15 @@ try {
     return current;
   }
   let popup = await openPopup();
+  async function expectToolbarPopupClosed() {
+    await expect
+      .poll(async () =>
+        (await targets()).targetInfos.some(
+          (entry) => entry.url === `chrome-extension://${extensionId}/popup.html`,
+        ),
+      )
+      .toBe(false);
+  }
   async function toolbarShot(name: string) {
     if (shots) await popup.screenshot(resolve(shots, `toolbar-${name}.png`));
   }
@@ -1592,6 +1601,7 @@ try {
       ).toBeVisible();
       await expect.poll(indicators).toEqual(capturing);
       await click('In-Tab Overlay');
+      await expectToolbarPopupClosed();
       await expect(
         website.getByText('Live answers are displayed in the In-Tab Overlay.'),
       ).toBeVisible();
@@ -1611,6 +1621,7 @@ try {
         )
         .toBe(true);
       await expect.poll(indicators).toEqual(capturing);
+      popup = await openPopup();
       await expect.poll(popupText).toContain('What is pictured in the synthetic tab?');
       await toolbarShot('capture-on-completed-answer');
       await meeting.bringToFront();
@@ -1882,6 +1893,9 @@ try {
   );
   expect(genericInvite).toContain('#join=');
   await click('In-Tab Overlay');
+  await expectToolbarPopupClosed();
+  await expect.poll(() => overlayBounds(meeting)).not.toBeNull();
+  popup = await openPopup();
   await expect
     .poll(() =>
       popup<boolean>(
@@ -2131,6 +2145,7 @@ try {
     await analysisViewer.screenshot({ path: resolve(shots, 'phase3-answer-feed-dark.png') });
   popup = await openPopup();
   await click('In-Tab Overlay');
+  await expectToolbarPopupClosed();
   await expect(
     analysisViewer.getByText('Live answers are displayed in the In-Tab Overlay.'),
   ).toBeVisible();
@@ -2200,6 +2215,7 @@ try {
     await expect.poll(() => overlayBounds(meeting)).toBeNull();
     await expect.poll(() => sessions.size).toBe(1);
     await click('In-Tab Overlay');
+    await expectToolbarPopupClosed();
     await expect.poll(() => overlayBounds(meeting)).not.toBeNull();
     const restoredNodes = await analysisOverlay.send('DOM.getDocument', {
       depth: -1,

@@ -433,17 +433,27 @@ export default function App() {
       source: source === 'captions' && !reply.captionsAvailable ? 'tab_audio' : source,
     });
   }
+  async function dismissToolbarPopup() {
+    // A standalone extension page is not a toolbar popup and must not be closed.
+    const tab = await chrome.tabs.getCurrent().catch(() => undefined);
+    if (!tab && !document.documentElement.hasAttribute('data-popup-tab')) window.close();
+  }
+
+  async function openOverlay() {
+    const reply = await run({ type: 'inspect-overlay' });
+    if (!reply?.meeting) return;
+    const opened = await run({ type: 'enable-overlay', meeting: reply.meeting });
+    if (!opened) return;
+    // Only dismiss after the worker accepts the document-bound overlay launch.
+    await dismissToolbarPopup();
+  }
+
   async function selectOverlay() {
     if (overlayVisible) {
-      return Boolean(await run({ type: 'hide-overlay' }));
+      await run({ type: 'hide-overlay' });
+      return;
     }
-    if (status.overlayReady) {
-      return Boolean(await run({ type: 'control', action: { type: 'view', view: 'overlay' } }));
-    }
-    const reply = await run({ type: 'inspect-overlay' });
-    return Boolean(
-      reply?.meeting && (await run({ type: 'enable-overlay', meeting: reply.meeting })),
-    );
+    await openOverlay();
   }
   async function askLive(input: 'audio' | 'vision' | 'resume') {
     const reply = await run({ type: 'inspect-meeting' });
@@ -1076,11 +1086,7 @@ export default function App() {
             invitation={invitation}
             busy={busy}
             captureStatus={captureStatus}
-            onOverlay={() => {
-              void (async () => {
-                if (overlayVisible || (await selectOverlay())) setScreen('session');
-              })();
-            }}
+            onOverlay={() => void openOverlay()}
             onWeb={() => {
               void (async () => {
                 if (await run({ type: 'open-companion' })) setScreen('session');
