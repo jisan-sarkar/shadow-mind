@@ -54,7 +54,6 @@ function Disclosure({
 export function SessionOptions({
   busy,
   profile,
-  profileControls,
   extraActions,
   instructionsActive,
   instructionsDraft,
@@ -82,7 +81,6 @@ export function SessionOptions({
 }: {
   busy: boolean;
   profile: ReactNode;
-  profileControls: ReactNode;
   extraActions?: ReactNode;
   instructionsActive: boolean;
   instructionsDraft: string;
@@ -111,8 +109,19 @@ export function SessionOptions({
   const [pending, setPending] = useState(false);
   const [notice, setNotice] = useState('');
   const [confirmation, setConfirmation] = useState<
-    'clear-context' | 'revoke-all' | AudioPreference
+    'clear-context' | 'revoke-all' | 'discard-edits' | AudioPreference
   >();
+  const confirmDialog = useRef<HTMLDialogElement>(null);
+  const confirmTitle = useId();
+  useEffect(() => {
+    if (!confirmation) return;
+    const dialog = confirmDialog.current;
+    if (!dialog) return;
+    dialog.showModal();
+    return () => {
+      if (dialog.open) dialog.close();
+    };
+  }, [confirmation]);
   const blocked = busy || pending;
   const instructionChanged = instructionsDraft !== (appliedInstructions ?? '');
   const contextChanged = contextDraft !== (appliedContext ?? '');
@@ -144,7 +153,15 @@ export function SessionOptions({
   };
   return (
     <section className="stack b06-options" aria-label="Session actions">
-      <button className="quiet back-button" type="button" disabled={pending} onClick={onBack}>
+      <button
+        className="quiet back-button"
+        type="button"
+        disabled={pending}
+        onClick={() => {
+          if (instructionChanged || contextChanged) setConfirmation('discard-edits');
+          else onBack();
+        }}
+      >
         <SessionIcon name="back" /> Back to session
       </button>
       <div>
@@ -156,12 +173,15 @@ export function SessionOptions({
           <ConnectedIcon name="folder" /> Context
         </h3>
         {profile}
-        <div className="b06-profile-actions">{profileControls}</div>
         <div className="b06-group">
           <Disclosure
             title="Session instructions"
             status={
-              instructionChanged ? 'Unsaved changes' : instructionsActive ? 'Active' : 'Not set'
+              instructionChanged
+                ? 'Unsaved changes'
+                : instructionsActive
+                  ? 'Applied to this session'
+                  : 'Optional response guidance'
             }
             icon={<PopupAskIcon name="file" />}
           >
@@ -230,7 +250,13 @@ export function SessionOptions({
           {canContext && (
             <Disclosure
               title="Additional context"
-              status={contextChanged ? 'Unsaved changes' : contextActive ? 'Attached' : 'Not set'}
+              status={
+                contextChanged
+                  ? 'Unsaved draft'
+                  : contextActive
+                    ? 'Context attached'
+                    : 'Role, résumé or project details'
+              }
               icon={<PopupAskIcon name="file" />}
             >
               {contextActive && appliedContext === undefined && (
@@ -402,16 +428,28 @@ export function SessionOptions({
         </p>
       )}
       {confirmation && (
-        <section className="b06-confirm" role="group" aria-label="Confirm change">
-          <strong>
-            {confirmation === 'clear-context'
+        <dialog
+          ref={confirmDialog}
+          className="v617-share-dialog b06-confirm-dialog"
+          aria-labelledby={confirmTitle}
+          onCancel={(event) => {
+            event.preventDefault();
+            setConfirmation(undefined);
+          }}
+        >
+          <h2 id={confirmTitle}>
+            {confirmation === 'discard-edits'
+              ? 'Discard unsaved changes?'
+              : confirmation === 'clear-context'
               ? 'Clear additional context?'
               : confirmation === 'revoke-all'
                 ? 'Revoke all input permissions?'
                 : 'Switch audio source?'}
-          </strong>
+          </h2>
           <p className="muted">
-            {confirmation === 'clear-context'
+            {confirmation === 'discard-edits'
+              ? 'Your unapplied changes will be discarded. Previously applied context will remain unchanged.'
+              : confirmation === 'clear-context'
               ? 'This information will no longer be used for future answers in this session.'
               : confirmation === 'revoke-all'
                 ? 'Active capture will stop and local input permissions will be revoked. Existing answers remain available.'
@@ -423,12 +461,18 @@ export function SessionOptions({
             </button>
             <button
               type="button"
-              className="primary"
+              className={
+                confirmation === 'revoke-all' ? 'primary v617-destructive' : 'primary'
+              }
               disabled={blocked}
               onClick={() => {
                 const selected = confirmation;
                 setConfirmation(undefined);
-                if (selected === 'clear-context')
+                if (selected === 'discard-edits') {
+                  onInstructionsDraft(appliedInstructions ?? '');
+                  onContextDraft(appliedContext ?? '');
+                  onBack();
+                } else if (selected === 'clear-context')
                   void perform(() => saveContext(null), 'Context cleared.');
                 else if (selected === 'revoke-all')
                   void perform(revokeAll, 'Input permissions revoked.');
@@ -439,14 +483,16 @@ export function SessionOptions({
                   );
               }}
             >
-              {confirmation === 'clear-context'
-                ? 'Clear context'
-                : confirmation === 'revoke-all'
-                  ? 'Revoke all'
-                  : 'Continue'}
+              {confirmation === 'discard-edits'
+                ? 'Discard changes'
+                : confirmation === 'clear-context'
+                  ? 'Clear context'
+                  : confirmation === 'revoke-all'
+                    ? 'Revoke all'
+                    : 'Continue'}
             </button>
           </div>
-        </section>
+        </dialog>
       )}
     </section>
   );
@@ -564,7 +610,7 @@ export function InputPermissionsDialog({
               </button>
               <button
                 type="button"
-                className="primary"
+                className="primary v617-destructive"
                 disabled={blocked}
                 onClick={() => void perform(revokeAll, 'Input permissions revoked.')}
               >

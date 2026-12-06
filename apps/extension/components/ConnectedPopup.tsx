@@ -146,6 +146,9 @@ export function ConnectedHeader({
   shareButton,
   moreButton,
   onShare,
+  showShare = true,
+  statusLabel = 'Connected',
+  statusTone = 'good',
   onSettings,
   onHistory,
   onQuickCommands,
@@ -155,6 +158,9 @@ export function ConnectedHeader({
   shareButton: RefObject<HTMLButtonElement | null>;
   moreButton?: RefObject<HTMLButtonElement | null>;
   onShare: () => void;
+  showShare?: boolean;
+  statusLabel?: string;
+  statusTone?: 'good' | 'warn' | 'pending';
   onSettings: () => void;
   onHistory: () => void;
   onQuickCommands: () => void;
@@ -186,20 +192,22 @@ export function ConnectedHeader({
         <strong>Shadow Mind</strong>
       </div>
       <div className="pre-header-actions">
-        <span className="pre-status good">
+        <span className={'pre-status ' + statusTone}>
           <i aria-hidden="true" />
-          Connected
+          {statusLabel}
         </span>
-        <button
-          className="icon v617-share-action"
-          type="button"
-          ref={shareButton}
-          aria-label="Share session"
-          title="Share session"
-          onClick={onShare}
-        >
-          <SessionIcon name="share" />
-        </button>
+        {showShare && (
+          <button
+            className="icon v617-share-action"
+            type="button"
+            ref={shareButton}
+            aria-label="Share session"
+            title="Share session"
+            onClick={onShare}
+          >
+            <SessionIcon name="share" />
+          </button>
+        )}
         <button
           className="icon"
           type="button"

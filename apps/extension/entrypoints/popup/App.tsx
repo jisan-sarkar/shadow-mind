@@ -638,7 +638,7 @@ export default function App() {
   const connectedProfile = status.controls?.knowledgeProfile;
   const profileOptions = (
     <>
-      <option value="">No context profile</option>
+      <option value="">General assistance</option>
       {library?.profiles.map(({ id, name }) => (
         <option key={id} value={id}>
           {name}
@@ -650,19 +650,41 @@ export default function App() {
     </>
   );
   const selectProfile = (
-    <label className="knowledge-picker">
-      Context profile
-      <select
-        aria-label="Context profile"
-        disabled={busy}
-        value={connectedProfile?.id ?? ''}
-        onChange={({ currentTarget }) =>
-          void run({ type: 'knowledge-profile', profileId: currentTarget.value || null })
-        }
-      >
-        {profileOptions}
-      </select>
-    </label>
+    <div className="b06-profile-field">
+      <div className="pre-profile-label">
+        <label htmlFor="b06-profile">Context profile</label>
+        <button
+          type="button"
+          className="pre-manage"
+          onClick={() =>
+            void openHistory('context').catch(() => setError('Could not open context profiles.'))
+          }
+        >
+          Manage profiles <SessionIcon name="external" />
+        </button>
+      </div>
+      <div className="v617-ended-select">
+        <span aria-hidden="true">
+          <ConnectedIcon name={connectedProfile ? 'folder' : 'spark'} />
+        </span>
+        <select
+          id="b06-profile"
+          aria-describedby="b06-profile-help"
+          disabled={busy}
+          value={connectedProfile?.id ?? ''}
+          onChange={({ currentTarget }) =>
+            void run({ type: 'knowledge-profile', profileId: currentTarget.value || null })
+          }
+        >
+          {profileOptions}
+        </select>
+      </div>
+      <p className="pre-helper" id="b06-profile-help" aria-live="polite">
+        {connectedProfile
+          ? 'Use the selected saved context profile.'
+          : 'No additional profile context.'}
+      </p>
+    </div>
   );
   async function revokeAskPermission() {
     if (status.session) setPopupConsent({ session: status.session, authorized: false });
@@ -876,6 +898,8 @@ export default function App() {
   const manualLayout =
     status.phase === 'ready' && status.viewerMode === 'manual' && !consent && screen === 'session';
   const workspaceLayout = connectedLayout || manualLayout;
+  const optionsLayout = status.phase === 'ready' && (screen === 'actions' || Boolean(consent));
+  const sessionChrome = workspaceLayout || optionsLayout;
   const showConfigurationPrompt =
     status.phase !== 'idle' &&
     configurationNotice &&
@@ -1178,12 +1202,29 @@ export default function App() {
     );
   }
   return (
-    <main className={workspaceLayout ? 'popup connected-popup b04-popup' : 'popup'}>
-      {workspaceLayout ? (
+    <main
+      className={
+        optionsLayout
+          ? 'popup connected-popup b04-popup b06-popup'
+          : workspaceLayout
+            ? 'popup connected-popup b04-popup'
+            : 'popup'
+      }
+    >
+      {sessionChrome ? (
         <ConnectedHeader
           shareButton={shareButton}
           moreButton={shortcutsButton}
           onShare={() => setShareOpen(true)}
+          showShare={!optionsLayout}
+          statusLabel={
+            optionsLayout && !status.viewerMode
+              ? code
+                ? 'Awaiting pairing'
+                : 'Code expired'
+              : 'Connected'
+          }
+          statusTone={optionsLayout && !status.viewerMode ? (code ? 'pending' : 'warn') : 'good'}
           onSettings={openSettings}
           onHistory={openSessionHistory}
           onQuickCommands={() => setShortcutsOpen((open) => !open)}
@@ -1288,7 +1329,7 @@ export default function App() {
           </div>
         </header>
       )}
-      {shortcutsOpen && status.phase === 'ready' && !workspaceLayout && (
+      {shortcutsOpen && status.phase === 'ready' && !sessionChrome && (
         <section id="popup-shortcuts" className="shortcut-panel stack" aria-label="Quick commands">
           <div className="row">
             <strong>Quick commands</strong>
@@ -1331,7 +1372,7 @@ export default function App() {
           </button>
         </section>
       )}
-      {shortcutsOpen && status.phase === 'ready' && workspaceLayout && (
+      {shortcutsOpen && status.phase === 'ready' && sessionChrome && (
         <QuickCommandsDialog
           items={['assistant-toggle', 'audio-toggle', 'video-toggle', 'capture-and-answer']
             .filter(isShortcut)
@@ -1489,14 +1530,6 @@ export default function App() {
           key={status.session ?? 'session-options'}
           busy={busy}
           profile={selectProfile}
-          profileControls={
-            <>
-              <button type="button" className="quiet" onClick={openSettings}>
-                Manage context profiles
-              </button>
-              {historyButton}
-            </>
-          }
           extraActions={
             <div className="b06-actions">
               {status.viewerMode === 'live' && (

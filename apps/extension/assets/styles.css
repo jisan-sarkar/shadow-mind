@@ -1835,3 +1835,78 @@ button kbd {
   margin: 0 0 12px;
   line-height: 1.5;
 }
+
+/* Batch 06: keep the reference header flush, with one scrollable popup. */
+.popup.connected-popup.b04-popup.b06-popup {
+  display: block;
+  height: auto;
+  max-height: 598px;
+  padding: 0;
+}
+.b06-popup .pre-status.warn {
+  color: var(--warning);
+}
+.b06-popup .pre-status.pending {
+  color: var(--accent);
+}
+.b06-popup .b04-header .b04-more {
+  right: 8px;
+}
+.popup .b06-options > div > .muted,
+.popup .b06-auth > div > .muted {
+  font-size: 12px;
+  line-height: 1.5;
+}
+.b06-source-card {
+  background: var(--panel);
+}
+.b06-tab > span {
+  min-width: 0;
+}
+.b06-source-meta > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.b06-profile-field {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.b06-profile-field select {
+  background: var(--panel);
+  width: 100%;
+}
+.b06-confirm-dialog .b06-actions {
+  justify-content: flex-end;
+  margin-top: 16px;
+}
+.b06-confirm-dialog .b06-actions button {
+  min-height: 42px;
+  font-size: 13px;
+}
+.b06-options .b06-disclosure,
+.b06-auth-buttons,
+.b06-actions,
+.b06-perm-row {
+  min-width: 0;
+}
+.popup .b06-auth-buttons {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+}
+.popup .b06-auth-buttons button,
+.popup .b06-actions button {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+@media (min-width: 461px) {
+  .popup .b06-options {
+    gap: 16px;
+  }
+}
+@media (max-width: 460px) {
+  .popup .b06-options,
+  .popup .b06-auth {
+    padding: 12px;
+    gap: 12px;
+  }
+}
