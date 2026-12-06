@@ -311,7 +311,7 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
       .capture-status::before { flex: none; margin-inline-end: 0; }
       .b13-input-status { font-size: 11px; white-space: nowrap; }
       .status-row > span:last-child:not(:empty) { flex-basis: 100%; }
-      .b13-body { display: flex; flex: 1; flex-direction: column; gap: 6px; padding: 8px;
+      section > .b13-body { display: flex; flex: 1; flex-direction: column; gap: 6px; padding: 8px;
         min-height: 0; overflow: auto; scrollbar-width: thin; }
       .b13-body > :not(.b13-feed-panel) { flex: none; min-width: 0; }
       .b13-tools-row { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 5px; padding: 0; }
@@ -986,7 +986,7 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
         if (host.style.getPropertyValue(key) !== `${value}px`)
           host.style.setProperty(key, `${value}px`, 'important');
       }
-      section.dataset.narrow = String(box.width <= 400);
+      section.dataset.narrow = String(screen.width <= 400);
       const height = created.collapsed ? 'auto' : `${box.height}px`;
       host.style.setProperty('height', height, 'important');
       const maxHeight = `${screen.y + screen.height - box.y}px`;
@@ -1137,8 +1137,12 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
     mark.setAttribute('aria-hidden', 'true');
     const markBackground = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
     for (const [key, value] of Object.entries({
-      width: '64', height: '64', rx: '18', fill: '#f1f1f2',
-    })) markBackground.setAttribute(key, value);
+      width: '64',
+      height: '64',
+      rx: '18',
+      fill: '#f1f1f2',
+    }))
+      markBackground.setAttribute(key, value);
     const markPath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
     markPath.setAttribute('d', 'M32 12 52 32 32 52 12 32Z M32 22 22 32 32 42 42 32Z');
     markPath.setAttribute('fill', '#242425');
@@ -1164,7 +1168,7 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
     feedPanel.append(feedHeader, body, transcript);
     content.append(toolsRow, feedback, questionRow, feedPanel, stop, composer, endConfirm);
     section.append(header, statusRow, content, footer);
-    section.querySelector('header')?.setAttribute('aria-label', 'Overlay window controls');
+    header.setAttribute('aria-label', 'Overlay window controls');
     root.append(style, section);
     document.documentElement.append(host);
     observer.observe(document.documentElement, { childList: true });
