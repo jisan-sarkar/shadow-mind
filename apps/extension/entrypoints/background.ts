@@ -4,6 +4,7 @@ import {
   idSchema,
   answerPreferencesSchema,
   answerPreferencesKey,
+  defaultAnswerPreferences,
   maxAttachmentBytes,
   maxAttachments,
   maxAskText,
@@ -201,7 +202,7 @@ export default defineBackground(() => {
           const saved = await chrome.storage.local.get(answerPreferencesKey).catch(() => ({}));
           if (pendingConnection !== attempt) return fail();
           const preferences = answerPreferencesSchema.safeParse(
-            (saved as Record<string, unknown>)[answerPreferencesKey],
+            (saved as Record<string, unknown>)[answerPreferencesKey] ?? defaultAnswerPreferences,
           );
           if (preferences.success) {
             const updated = await workerCommand({
@@ -1152,7 +1153,11 @@ export default defineBackground(() => {
   });
   chrome.storage?.onChanged.addListener((changes, area) => {
     if (area === 'local' && changes[answerPreferencesKey]) {
-      const preferences = answerPreferencesSchema.safeParse(changes[answerPreferencesKey].newValue);
+      const preferences = answerPreferencesSchema.safeParse(
+        changes[answerPreferencesKey].newValue === undefined
+          ? defaultAnswerPreferences
+          : changes[answerPreferencesKey].newValue,
+      );
       if (preferences.success)
         void workerCommand({
           type: 'control',

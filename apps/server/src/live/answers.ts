@@ -630,13 +630,28 @@ export class LiveAnswers {
 
   setPreferences(id: string, preferences: AnswerPreferences): void {
     const state = this.#sessions.get(id) ?? this.#createState(id);
-    if (state.preferences.mode !== preferences.mode) {
+    const previous = this.#settings(state);
+    const next = preferences.intelligence ?? defaultIntelligenceSettings;
+    const detectionChanged =
+      previous.sensitivity !== next.sensitivity ||
+      previous.detectionLanguage !== next.detectionLanguage ||
+      previous.suppressDuplicates !== next.suppressDuplicates ||
+      previous.useContext !== next.useContext ||
+      previous.includeVoiceContext !== next.includeVoiceContext ||
+      previous.ignoreOwnSpeech !== next.ignoreOwnSpeech;
+    if (state.preferences.mode !== preferences.mode || detectionChanged) {
       state.pending = [];
       state.controller?.abort();
       this.#cancelAutomatic(state);
       this.#clearWaiting(state);
     }
-    if (!preferences.intelligence?.includeVoiceContext && state.snapshot.conversation)
+    if (detectionChanged) {
+      // A candidate classified under an older policy is not a fresh detection.
+      state.candidate = null;
+      state.fragments = [];
+      this.#resetDetected(state);
+    }
+    if (!next.includeVoiceContext && state.snapshot.conversation)
       this.#conversation(state, {
         entries: state.snapshot.conversation.entries.filter(({ source }) => source !== 'voice'),
       });
