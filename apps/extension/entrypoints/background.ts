@@ -252,7 +252,11 @@ export default defineBackground(() => {
       pendingCapture = null;
       if (!command.speechOnly && !command.sourceChange) pendingDemand = null;
     }
-    if (command.type === 'inspect-meeting' || command.type === 'inspect-overlay' || command.type === 'inspect-live') {
+    if (
+      command.type === 'inspect-meeting' ||
+      command.type === 'inspect-overlay' ||
+      command.type === 'inspect-live'
+    ) {
       const overlayOnly = command.type !== 'inspect-meeting';
       const { id, url } = await activeTab(overlayOnly);
       let meeting: MeetingDocument;
@@ -346,12 +350,12 @@ export default defineBackground(() => {
       return reply.ok && shortcut ? { ...reply, shortcut } : reply;
     }
     if (command.type === 'analyze-visible')
-      return demand(command.attachment ? 'attachment' : 'screenshot', command.meeting ? {
-        id: command.meeting.tabId,
-        url: command.meeting.url,
-        documentId: command.meeting.documentId,
-        session: command.session,
-      } : undefined);
+      return demand(
+        command.attachment ? 'attachment' : 'screenshot',
+        command.meeting
+          ? { id: command.meeting.tabId, url: command.meeting.url, documentId: command.meeting.documentId, session: command.session }
+          : undefined,
+      );
     if (command.type === 'analyze-selection')
       return demand('selection', undefined, Boolean(command.attachment));
     if (command.type === 'preview-image') return previewImage(command, owner);

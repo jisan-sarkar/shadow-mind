@@ -354,7 +354,7 @@ export class SessionManager {
     }
     if (event.type === 'pairing.status') {
       this.#companionMode = event.mode;
-      if (!event.mode && this.#state.viewerMode && !this.#overlay && !this.#liveMeeting) {
+      if (!event.mode && this.#state.viewerMode && !this.#overlay && !this.#liveMeeting && !this.#state.workspaceReady) {
         this.#stopLocal();
         this.#visionActivation = null;
         this.#imageMeeting = null;
@@ -362,7 +362,7 @@ export class SessionManager {
       }
       this.#patch({
         viewerPaired: event.paired,
-        viewerMode: event.mode ?? (this.#overlay || this.#liveMeeting ? 'live' : undefined),
+        viewerMode: event.mode ?? (this.#overlay || this.#liveMeeting || this.#state.workspaceReady ? 'live' : undefined),
         ...(event.paired && { pairingCode: null, pairingExpiresAt: null }),
       });
       return;
@@ -886,6 +886,13 @@ export class SessionManager {
       });
   }
 
+  #boundCapture(): boolean {
+    const controls = this.#state.controls;
+    return Boolean(this.#liveIntent || this.#audioNative || this.#videoNative ||
+      controls?.paused?.audio || controls?.paused?.vision ||
+      controls?.audio === 'active' || controls?.vision === 'active');
+  }
+
   async #mountOverlay(meeting: MeetingDocument, select = false): Promise<void> {
     if (
       this.#overlayStarting ||
@@ -895,7 +902,7 @@ export class SessionManager {
       this.#state.viewerMode === 'manual'
     )
       throw new Error('Overlay unavailable');
-    if (this.#liveMeeting && this.#liveMeeting.documentId !== meeting.documentId)
+    if (this.#liveMeeting && this.#liveMeeting.documentId !== meeting.documentId && this.#boundCapture())
       throw new Error('End capture on the other tab first');
     this.#overlayStarting = true;
     const confirmOverlay = this.platform.confirmOverlay ?? this.confirmMeeting;
@@ -954,7 +961,7 @@ export class SessionManager {
     this.#removeOverlay();
     this.#patch({
       overlayReady: false,
-      viewerMode: this.#companionMode ?? (this.#liveMeeting ? 'live' : undefined),
+      viewerMode: this.#companionMode ?? (this.#liveMeeting || this.#state.workspaceReady ? 'live' : undefined),
     });
     if (this.#client.ready)
       await this.#client.request({ type: 'live.overlay', ready: false }).catch(() => {});
@@ -1104,7 +1111,7 @@ export class SessionManager {
       throw new Error('The session changed. Review authorization again.');
     if (command.reuseAuthorization && !hasLiveGrant(this.#state, meeting, input))
       throw new Error('Capture authorization changed. Review permissions and try again.');
-    if (this.#liveMeeting && this.#liveMeeting.documentId !== meeting.documentId)
+    if (this.#liveMeeting && this.#liveMeeting.documentId !== meeting.documentId && this.#boundCapture())
       throw new Error('End capture on the other tab first');
     const current = this.#state.controls?.[input];
     if (current !== 'authorization')
@@ -1818,6 +1825,17 @@ export class SessionManager {
           if (command.action.type === 'pause' && this.#token === token) this.#lost();
           throw error;
         }
+        return this.status;
+      }
+      case 'open-workspace': {
+        if (this.#state.phase !== 'ready' || !this.#client.ready || this.#state.viewerMode === 'manual')
+          throw new Error('Workspace unavailable');
+        const token = this.#token;
+        const reply = await this.#client.request({ type: 'live.workspace' });
+        if (token !== this.#token || this.#state.phase !== 'ready' || reply.type !== 'live.snapshot')
+          throw new Error('The session changed. Open the workspace again.');
+        this.#storeFeed(reply.live);
+        this.#patch({ workspaceReady: true, viewerMode: 'live' });
         return this.status;
       }
       case 'open-companion':

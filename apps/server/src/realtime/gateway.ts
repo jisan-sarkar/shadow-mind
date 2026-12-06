@@ -56,6 +56,7 @@ type SessionTransport = {
   withCaptions?: true;
   overlayReady?: true;
   overlayAuthorized?: true;
+  workspaceAuthorized?: true;
   controls?: LiveControls;
   knowledge?: SessionKnowledge;
   audioChangedAt?: number;
@@ -329,7 +330,8 @@ export class RealtimeGateway {
   #readyLive(id: string, state: SessionTransport): Peer | undefined {
     const viewer = this.#liveViewer(id);
     if (viewer) return viewer;
-    if (state.overlayAuthorized) return this.#connections.role(id, 'capture');
+    if (state.overlayAuthorized || state.workspaceAuthorized)
+      return this.#connections.role(id, 'capture');
   }
 
   #updateControls(
@@ -744,6 +746,15 @@ export class RealtimeGateway {
         })();
         return;
       }
+      case 'live.workspace': {
+        if (this.sessions.isPractice(id) || identity.role !== 'capture')
+          throw new AppError('FORBIDDEN');
+        const viewer = this.#connections.role(id, 'viewer');
+        if (viewer && this.#viewers.get(viewer) === 'manual') throw new AppError('INVALID_STATE');
+        state.workspaceAuthorized = true;
+        this.#sendLive(peer, this.#inputs.live.snapshot(id), event.requestId);
+        return;
+      }
       case 'live.overlay': {
         if (this.sessions.isPractice(id)) throw new AppError('FORBIDDEN');
         const viewer = this.#connections.role(id, 'viewer');
@@ -917,7 +928,7 @@ export class RealtimeGateway {
         return;
       }
       case 'viewer.ready': {
-        if (this.sessions.isPractice(id) || state.overlayAuthorized)
+        if (this.sessions.isPractice(id) || state.overlayAuthorized || state.workspaceAuthorized)
           throw new AppError('FORBIDDEN');
         if (!this.#viewers.has(peer)) this.#viewers.set(peer, 'manual');
         this.#send(peer, { version, type: 'ack', requestId: event.requestId });
@@ -1417,7 +1428,7 @@ export class RealtimeGateway {
     }
     if (identity.role === 'viewer' && !this.sessions.isPractice(identity.sessionId)) {
       this.#viewers.delete(peer);
-      if (transport?.overlayAuthorized) {
+      if (transport?.overlayAuthorized || transport?.workspaceAuthorized) {
         this.viewerPaired(identity.sessionId);
         if (transport.overlayReady && transport.controls?.view === 'companion')
           this.#loseView(identity.sessionId, transport);
@@ -1463,6 +1474,7 @@ export class RealtimeGateway {
     if (identity.role !== 'capture') return;
     delete state.overlayReady;
     delete state.overlayAuthorized;
+    delete state.workspaceAuthorized;
     delete state.analysisRequest;
     delete state.source;
     delete state.withCaptions;

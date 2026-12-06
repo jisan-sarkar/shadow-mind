@@ -249,6 +249,49 @@ describe('realtime gateway', () => {
     ).toMatchObject({ type: 'error' });
   });
 
+  it('authorizes the owner workspace independently of an overlay or viewer', async () => {
+    const server = await start({
+      language: new MockLanguageProvider(),
+      speech: { transcribe: async () => 'Synthetic speech.' },
+      live: true,
+      media: true,
+      vision: false,
+    });
+    const owner = server.sessions.create();
+    const capture = await RuntimeClient.open(address, origin);
+    sockets.push(capture.socket);
+    await capture.request({ type: 'auth', token: owner.token });
+    expect(await capture.request({ type: 'live.workspace' })).toMatchObject({
+      type: 'live.snapshot',
+      live: { cards: [] },
+    });
+    expect(await capture.request({ type: 'live.enable', authorizedUse: true })).toMatchObject({
+      type: 'ack',
+    });
+    const approved = capture.waitFor(
+      (event) => event.type === 'live.controls' && event.controls.audio === 'authorization',
+    );
+    await capture.request({ type: 'live.controls', action: { type: 'audio', enabled: true } });
+    const grant = await approved;
+    if (grant.type !== 'live.controls') throw new Error('Missing authorization');
+    const activation = randomUUID();
+    expect(await capture.request({
+      type: 'capture.state',
+      state: 'active',
+      source: 'tab_audio',
+      authorizedUse: true,
+      authorizationRevision: grant.controls.revision,
+      activation,
+    })).toMatchObject({ type: 'ack' });
+    expect(await capture.request({ type: 'live.input-ready', input: 'audio', activation })).toMatchObject({ type: 'ack' });
+    await capture.request({ type: 'live.controls', action: { type: 'pause' } });
+    expect(await capture.request({ type: 'session.sync' })).toMatchObject({
+      type: 'session.snapshot',
+      snapshot: { captureState: 'paused' },
+    });
+    await capture.request({ type: 'session.end' });
+  });
+
   it('keeps an overlay and invited companions synchronized without letting guests switch the host view', async () => {
     const language = new MockLanguageProvider();
     const server = await start({

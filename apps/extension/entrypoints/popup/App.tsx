@@ -131,6 +131,7 @@ export default function App() {
     meeting: MeetingDocument;
     source: CaptureSource;
     input?: 'audio' | 'vision' | 'resume';
+    session?: string;
   }>();
   const [profile, setProfile] = useState('');
   const [appliedProfile, setAppliedProfile] = useState<string>();
@@ -479,6 +480,7 @@ export default function App() {
           ? 'tab_audio'
           : 'frame',
       input,
+      session: reply.status.session,
     });
   }
   function cancelConsent() {
@@ -488,7 +490,12 @@ export default function App() {
     requestAnimationFrame(() => sessionActionsButton.current?.focus());
   }
   async function confirm() {
-    if (!consent || !acknowledged || busy) return;
+    if (!consent || (!consent.input && !acknowledged) || busy) return;
+    if (consent.input && consent.session !== status.session) {
+      cancelConsent();
+      setError('The session changed. Authorize the current session again.');
+      return;
+    }
     setConsent(undefined);
     setAcknowledged(false);
     setScreen('session');
@@ -497,7 +504,7 @@ export default function App() {
         type: 'authorize-live',
         meeting: consent.meeting,
         input: consent.input,
-        ...(status.session && { session: status.session }),
+        ...(consent.session && { session: consent.session }),
         authorized: true,
       });
     } else {
@@ -593,8 +600,8 @@ export default function App() {
     [status.session, askAuthorized],
   );
   async function attachmentCommand(command: PopupCommand) {
-    if (!askAuthorized || status.phase !== 'ready' || masterPaused)
-      throw new Error('Confirm consent in an active session before attaching input.');
+    if (status.phase !== 'ready' || masterPaused)
+      throw new Error('Resume the active session before analyzing or attaching input.');
     if (!status.analysisAllowed) {
       setAnalysisAuthorizationRequest((value) => value + 1);
       throw new Error('Authorize on-demand analysis, then retry the attachment.');
@@ -1115,7 +1122,9 @@ export default function App() {
                 if (await run({ type: 'open-companion' })) setScreen('session');
               })();
             }}
-            onContinue={() => setScreen('session')}
+            onContinue={() => void (async () => {
+              if (status.viewerMode === 'live' || await run({ type: 'open-workspace' })) setScreen('session');
+            })()}
             onEnd={() => setEndConfirmOpen(true)}
           />
         )}
@@ -1720,6 +1729,9 @@ export default function App() {
               </div>
             )}
           </div>
+          {consent.input ? (
+            <p className="muted">By enabling this input, you confirm that everyone has consented and this session permits AI assistance. You can turn it off or revoke permission at any time.</p>
+          ) : (
           <label className="consent consent-check">
             <input
               ref={permission}
@@ -1727,11 +1739,12 @@ export default function App() {
               checked={acknowledged}
               onChange={(event) => setAcknowledged(event.target.checked)}
             />
-            Everyone has consented to this input and the session permits AI assistance. You can toggle this input off or revoke permission at any time.
+            Everyone has consented to this input and the session permits AI assistance.
           </label>
+          )}
           <div className="actions b06-auth-buttons">
             <button onClick={cancelConsent}>Cancel</button>
-            <button className="primary" disabled={!acknowledged || busy} onClick={confirm}>
+            <button className="primary" disabled={(!consent.input && !acknowledged) || busy} onClick={confirm}>
               {consent.input === 'resume'
                 ? 'Resume capture'
                 : consent.input === 'vision'

@@ -469,8 +469,8 @@ try {
       if (!adaptive && (label === 'In-Tab Overlay' || label === 'Hide overlay' || label === 'Web Companion'))
         await click('Answer view');
       if (adaptive && label === 'Share session') await click('More actions');
-      if (adaptive && (label === 'Attach image' || label === 'Analyze selected text')) {
-        const action = label === 'Attach image' ? 'Attach screenshot' : 'Analyze selected text';
+      if (adaptive && (label === 'Attach image' || label === 'Analyze selected text' || label === 'Analyze video frame')) {
+        const action = label === 'Attach image' ? 'Attach screenshot' : label;
         await click('More input tools');
         const invoke = () => popup(`[...document.querySelectorAll('.ask-composer button')].find(button => button.textContent.trim() === ${JSON.stringify(action)} && !button.disabled && button.getClientRects().length).click()`);
         await invoke();
@@ -550,6 +550,15 @@ try {
   }
   async function authorize(action: string) {
     await click(action);
+    const liveAction = action === 'Resume session' || action.startsWith('Audio · ') || action.startsWith('Video · ');
+    if (liveAction) {
+      const outcome = await expect.poll(() => popup<string>(`document.querySelector('section[aria-label="Capture authorization"]') ? 'confirm' : [...document.querySelectorAll('button')].some(button => button.getAttribute('aria-label') === ${JSON.stringify(action.startsWith('Audio') ? 'Audio · On' : action.startsWith('Video') ? 'Video · On' : 'Pause session')}) ? 'direct' : 'waiting'`)).not.toBe('waiting');
+      void outcome;
+      if (!(await popup<boolean>(`Boolean(document.querySelector('section[aria-label="Capture authorization"]'))`))) return;
+      const confirmation = await popup<string>(`document.querySelector('section[aria-label="Capture authorization"] button.primary').textContent.trim()`);
+      await click(confirmation);
+      return;
+    }
     await expect.poll(popupText).toContain('Everyone has consented');
     await expectPopupFits();
     if (action === 'Resume session') await toolbarShot('consent-resume');
@@ -1943,10 +1952,7 @@ try {
       .getByText('Context profile · Orchid practice'),
   ).toBeVisible();
   popup = await openPopup();
-  // Ask consent is not an implicit on-demand analysis grant.
-  await popup(
-    `(() => { const checkbox = document.querySelector('.ask-composer input[type="checkbox"]'); if (!checkbox.checked) checkbox.click(); })()`,
-  );
+  // On-demand capture still needs explicit permission, independently of Ask AI.
   await click('More input tools');
   await click('Attach screenshot');
   await expect.poll(popupText).toContain('Authorize on-demand analysis');
@@ -1956,13 +1962,9 @@ try {
   await click('Analyze screenshot');
   await expect.poll(popupText).toContain('Authorize on-demand analysis');
   await toolbarShot('consent-analysis');
-  await popup(
-    `document.querySelector('section[aria-label="On-demand analysis authorization"] input[type="checkbox"]').click()`,
-  );
-  await expect.poll(popupText).not.toContain('Authorize on-demand analysis');
-  await expect.poll(indicators).toEqual(stopped);
   visionIssue = 'invalid-key';
-  await click('Analyze screenshot');
+  await click('Authorize and analyze');
+  await expect.poll(popupText).not.toContain('Authorize on-demand analysis');
   await expect.poll(popupText).toContain('API key');
   assert.equal(submitted.length, 0);
   visionIssue = 'model-unavailable';

@@ -65,6 +65,7 @@ export type PopupCommand =
   | { type: 'analyze-selection'; attachment?: true }
   | Simple<'status' | 'end' | 'renew' | 'inspect-meeting' | 'inspect-overlay' | 'feed' | 'hide-overlay'>
   | { type: 'inspect-live' }
+  | { type: 'open-workspace' }
   | { type: 'connect'; profileId?: string | null }
   | { type: 'knowledge-profile'; profileId: string | null }
   | { type: 'pause'; sourceChange?: true; speechOnly?: true }
@@ -101,6 +102,7 @@ export type WorkerCommand =
   | { type: 'tab-gone'; tabId: number }
   | { type: 'control'; action: LiveControlAction }
   | { type: 'open-companion' }
+  | { type: 'open-workspace' }
   | { type: 'overlay-ready'; meeting: MeetingDocument; select?: true }
   | {
       type: 'overlay-action';

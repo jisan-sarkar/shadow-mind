@@ -19,6 +19,7 @@ export type SessionStatus = {
   askFocus?: number;
   popupAskAuthorized?: boolean;
   liveGrants?: Partial<Record<'audio' | 'vision', MeetingDocument>>;
+  workspaceReady?: boolean;
   askDraft?: string | undefined;
   askSelection?: string | undefined;
   resumePrompt?: boolean | undefined;

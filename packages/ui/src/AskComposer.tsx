@@ -738,8 +738,7 @@ export function AskComposer({
                     disabled={!screenshot || (!consent && !onRequestConsent) || imageCount >= maxAttachments}
                     onClick={() => {
                       close();
-                      if (!consent) onRequestConsent?.();
-                      else if (screenshot) void run(screenshot);
+                      if (screenshot) void run(screenshot);
                     }}
                   >
                     <PopupAskIcon name="shot" /> Attach screenshot
@@ -749,8 +748,7 @@ export function AskComposer({
                     disabled={!selectText || (!consent && !onRequestConsent)}
                     onClick={() => {
                       close();
-                      if (!consent) onRequestConsent?.();
-                      else if (selectText) void run(selectText);
+                      if (selectText) void run(selectText);
                     }}
                   >
                     <PopupAskIcon name="text" /> Attach selected text
@@ -761,8 +759,7 @@ export function AskComposer({
                       disabled={!consent && !onRequestConsent}
                       onClick={() => {
                         close();
-                        if (!consent) onRequestConsent?.();
-                        else void run(analyzeSelection);
+                        void run(analyzeSelection);
                       }}
                     >
                       <PopupAskIcon name="text" /> Analyze selected text
@@ -773,8 +770,7 @@ export function AskComposer({
                     disabled={!analyzeFrame || (!consent && !onRequestConsent)}
                     onClick={() => {
                       close();
-                      if (!consent) onRequestConsent?.();
-                      else if (analyzeFrame) void run(analyzeFrame);
+                      if (analyzeFrame) void run(analyzeFrame);
                     }}
                   >
                     <PopupAskIcon name="video" /> Analyze video frame

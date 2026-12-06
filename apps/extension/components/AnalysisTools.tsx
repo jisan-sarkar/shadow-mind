@@ -34,7 +34,7 @@ export function AnalysisTools({
 }) {
   const [grant, setGrant] = useState(false);
   const [pendingScreenshot, setPendingScreenshot] = useState<Extract<PopupCommand, { type: 'analyze-visible' }>>();
-  const grantCheckbox = useRef<HTMLInputElement>(null);
+  const grantCheckbox = useRef<HTMLButtonElement>(null);
   const handledAuthorization = useRef(0);
   const [preview, setPreview] = useState<{ id: string; url: string }>();
   const [instruction, setInstruction] = useState('');
@@ -148,29 +148,29 @@ export function AnalysisTools({
           </p>
           <small>One-time actions · Permission is limited to the current session.</small>
           {pendingScreenshot?.meeting && <p>Screenshot source: {new URL(pendingScreenshot.meeting.url).hostname}. Confirm to analyze this tab now.</p>}
-          <label className="consent-check">
-            <input
-              type="checkbox"
-              ref={grantCheckbox}
-              disabled={busy || paused || !status.session}
-              onChange={(event) => {
-                if (!event.currentTarget.checked) return;
-                void run({
-                  type: 'allow-analysis',
-                  authorized: true,
-                  session: status.session,
-                }).then(async (reply) => {
-                  if (reply?.status.analysisAllowed) {
-                    setGrant(false);
-                    const requested = pendingScreenshot;
-                    setPendingScreenshot(undefined);
-                    if (requested) await run(requested);
-                  } else if (event.target.isConnected) event.target.checked = false;
-                });
-              }}
-            />
-            Everyone has consented and this session permits AI assistance.
-          </label>
+          <p className="muted">By confirming, you agree that everyone has consented and the session permits AI assistance.</p>
+          <button
+            className="primary"
+            type="button"
+            ref={grantCheckbox}
+            disabled={busy || paused || !status.session}
+            onClick={() => {
+              void run({
+                type: 'allow-analysis',
+                authorized: true,
+                session: status.session,
+              }).then(async (reply) => {
+                if (reply?.status.analysisAllowed) {
+                  setGrant(false);
+                  const requested = pendingScreenshot;
+                  setPendingScreenshot(undefined);
+                  if (requested) await run(requested);
+                }
+              });
+            }}
+          >
+            {pendingScreenshot ? 'Authorize and analyze' : 'Authorize analysis'}
+          </button>
           <button type="button" className="quiet" disabled={busy} onClick={() => { setGrant(false); setPendingScreenshot(undefined); }}>
             Cancel
           </button>
