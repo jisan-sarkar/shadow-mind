@@ -106,25 +106,27 @@ export function AnalysisTools({
         </button>
       </div>
       {grant && !status.analysisAllowed && (
-        <div className="stack analysis-consent">
-          <p>
-            Send screenshots and selected text from approved tabs to your configured AI provider
-            when you invoke an analysis.
-          </p>
-          <label>
+        <section className="stack analysis-consent b06-modal-auth" aria-label="On-demand analysis authorization">
+          <div className="b06-auth-icon"><ConnectedIcon name="screenshot" /></div>
+          <h3>Authorize on-demand analysis</h3>
+          <p>Share screenshots or explicitly selected text from approved tabs with the configured AI provider only when you invoke analysis.</p>
+          <small>One-time actions · Permission is limited to the current session.</small>
+          <label className="consent-check">
             <input
               type="checkbox"
-              disabled={busy}
+              disabled={busy || paused}
               onChange={(event) => {
                 if (!event.currentTarget.checked) return;
                 void run({ type: 'allow-analysis', authorized: true }).then((reply) => {
                   if (reply?.status.analysisAllowed) setGrant(false);
+                  else if (event.target.isConnected) event.target.checked = false;
                 });
               }}
             />
             Everyone has consented and this session permits AI assistance.
           </label>
-        </div>
+          <button type="button" className="quiet" disabled={busy} onClick={() => setGrant(false)}>Cancel</button>
+        </section>
       )}
       {status.analysisPending && (
         <p role="status" className="muted">
