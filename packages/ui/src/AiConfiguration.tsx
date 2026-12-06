@@ -693,7 +693,11 @@ export function AiConfiguration({
                           : '',
                       );
                       setFeedback(undefined);
-                      setSpeech(settings.primary === 'claude' ? settings.speech : null);
+                      setSpeech(
+                        provider === 'claude' && settings.primary === 'claude'
+                          ? settings.speech
+                          : null,
+                      );
                       setKey('');
                       setSpeechKey('');
                     }}

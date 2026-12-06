@@ -1,5 +1,9 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
-import { aiSettingsCommandSchema, aiSettingsPaths } from '@shadow-mind/shared';
+import {
+  aiSettingsCommandSchema,
+  aiSettingsFailureSchema,
+  aiSettingsPaths,
+} from '@shadow-mind/shared';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { ServerConfig } from '../config.js';
 import { AppError } from '../lib/errors.js';
@@ -97,13 +101,13 @@ export function registerSettingsRoutes(
         if (error instanceof SettingsError)
           return reply
             .code(error.reason === 'busy' || error.reason === 'conflict' ? 409 : 422)
-            .send({ reason: error.reason });
+            .send(aiSettingsFailureSchema.parse({ reason: error.reason }));
         if (signal.aborted || (error instanceof Error && error.name === 'TimeoutError'))
-          return reply.code(504).send({ reason: 'timeout' });
+          return reply.code(504).send(aiSettingsFailureSchema.parse({ reason: 'timeout' }));
         if (error instanceof AppError && error.code === 'INVALID_MESSAGE') throw error;
         const reason = providerFailure(error);
         const code = reason === 'rate-limit' ? 429 : reason === 'provider-unavailable' ? 503 : 422;
-        return reply.code(code).send({ reason });
+        return reply.code(code).send(aiSettingsFailureSchema.parse({ reason }));
       } finally {
         reply.raw.off('close', onClose);
       }

@@ -1,12 +1,14 @@
 import {
   aiCapabilitiesSchema,
   aiSettingsPaths,
+  aiSettingsFailureSchema,
+  apiErrorResponseSchema,
   aiSettingsSchema,
   providerIssueMessage,
 } from '@shadow-mind/shared';
-import type { AiSettingsCommand } from '@shadow-mind/shared';
+import type { AiSettingsCommand, AiSettingsFailure } from '@shadow-mind/shared';
 
-const messages: Record<string, string> = {
+const messages: Record<AiSettingsFailure['reason'], string> = {
   'endpoint-not-allowed': 'Choose the custom endpoint approved by the backend operator.',
   'missing-key': 'Enter the API key required by this provider selection.',
   conflict: 'Settings changed in another tab. Reload the saved settings and try again.',
@@ -46,6 +48,9 @@ export function createAiSettingsClient(server: string, dashboard?: () => Promise
         signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
       });
     } catch {
+      if (signal?.aborted) throw signal.reason;
+      if (timeout.aborted)
+        throw new Error('The backend request timed out. Reload settings before retrying.');
       throw new Error(
         'Could not reach the Shadow Mind backend. Check that it is running and reachable.',
       );
@@ -59,14 +64,16 @@ export function createAiSettingsClient(server: string, dashboard?: () => Promise
             : 'Ask the backend operator to enable Settings for this extension.',
         );
       const failure: unknown = await response.json().catch(() => null);
-      const reason =
-        failure && typeof failure === 'object' && 'reason' in failure ? failure.reason : undefined;
+      const settingsFailure = aiSettingsFailureSchema.safeParse(failure);
+      if (settingsFailure.success) throw new Error(messages[settingsFailure.data.reason]);
+      const apiFailure = apiErrorResponseSchema.safeParse(failure);
+      if (
+        response.status === 429 ||
+        (apiFailure.success && apiFailure.data.error.code === 'RATE_LIMITED')
+      )
+        throw new Error('Too many backend settings requests. Wait briefly and try again.');
       throw new Error(
-        typeof reason === 'string' && Object.hasOwn(messages, reason)
-          ? messages[reason]
-          : response.status === 429
-            ? messages['rate-limit']
-            : 'The backend could not update Settings. Check that it is running and try again.',
+        'The backend could not update Settings. Check that it is running and try again.',
       );
     }
     const parsed = schema.safeParse(await response.json().catch(() => null));
