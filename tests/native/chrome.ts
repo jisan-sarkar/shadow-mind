@@ -1968,7 +1968,7 @@ try {
     await afterRestart.getByText('Advanced options', { exact: true }).click();
     afterRestart.once('dialog', (dialog) => void dialog.accept());
     await afterRestart
-      .getByRole('button', { name: 'Remove all saved AI credentials before uninstall' })
+      .getByRole('button', { name: 'Remove all saved credentials', exact: true })
       .click();
     await expect(
       afterRestart.getByText(
