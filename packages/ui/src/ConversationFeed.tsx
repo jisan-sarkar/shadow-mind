@@ -35,6 +35,8 @@ export function ConversationFeed({
   const [following, setFollowing] = useState(true);
   const [notice, setNotice] = useState('');
   const viewport = useRef<HTMLDivElement>(null);
+  const answersPanel = useRef<HTMLDivElement>(null);
+  const [answerAway, setAnswerAway] = useState(false);
   const entries = conversation?.entries ?? [];
   useEffect(() => {
     if (!transcript || !following || !viewport.current) return;
@@ -86,9 +88,30 @@ export function ConversationFeed({
         >
           Transcript
         </button>
-        {popupStyle && !transcript && <span className="b05-feed-count">{answerCount} {answerCount === 1 ? 'answer' : 'answers'}</span>}
+        {popupStyle && !transcript && (
+          <>
+            <span className="b05-feed-count">{answerCount} {answerCount === 1 ? 'answer' : 'answers'}</span>
+            {answerAway && answerCount > 0 && (
+              <button type="button" className="quiet b05-jump" aria-label="Jump to latest" onClick={() => {
+                const scroll = answersPanel.current?.querySelector<HTMLElement>('.recent-scroll');
+                if (scroll) { scroll.scrollTop = 0; scroll.focus({ preventScroll: true }); }
+                setAnswerAway(false);
+              }}><PopupAskIcon name="jump" /> Latest</button>
+            )}
+          </>
+        )}
       </div>
-      <div id={id + '-answers'} className="conversation-answers" hidden={transcript}>
+      <div
+        id={id + '-answers'}
+        ref={answersPanel}
+        className="conversation-answers"
+        hidden={transcript}
+        onScrollCapture={popupStyle ? (event) => {
+          const element = event.target;
+          if (element instanceof HTMLElement && element.classList.contains('recent-scroll') && element.clientHeight)
+            setAnswerAway(element.scrollTop >= 12);
+        } : undefined}
+      >
         {children}
       </div>
       <section
