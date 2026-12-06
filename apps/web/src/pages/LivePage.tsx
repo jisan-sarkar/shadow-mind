@@ -117,7 +117,7 @@ export default function LivePage() {
       setBehaviorNotice('Could not save the answer preferences.');
     }
   }
-  const overlay = controls?.view === 'overlay';
+  const overlay = !session.invited && controls?.view === 'overlay';
   const controlsDisabled = phase !== 'connected' || session.ending || session.updating;
   const showingFeed = phase === 'connected' || phase === 'reconnecting';
   const providerNotice = live?.providerIssue
@@ -242,7 +242,7 @@ export default function LivePage() {
         <label>
           Answer view
           <select
-            value={controls?.view ?? 'companion'}
+            value={session.invited ? 'companion' : (controls?.view ?? 'companion')}
             disabled={controlsDisabled}
             onChange={(event) => {
               void session
@@ -289,7 +289,7 @@ export default function LivePage() {
             Context profile · {controls.knowledgeProfile.name}
           </p>
         )}
-        {controls?.requestedView && (
+        {!session.invited && controls?.requestedView && (
           <div className="switch-status">
             <p role="status">
               {controls.requestedView === 'overlay'
