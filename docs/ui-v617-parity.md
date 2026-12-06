@@ -1,6 +1,6 @@
 # V6.17 UI parity — implementation preflight
 
-Status: All 15 extension batches (00–14) have completed their source implementation pass within existing contracts. Batches 00–04 retain historical scoped approvals; Batches 05–14 have deferred verification by owner direction. Draft PR #3 is prepared for source review, not merge or release. Exact visual/interaction parity and current-head acceptance are NOT established.
+Status: All 15 extension batches (00–14) have completed their source implementation pass within existing contracts. Batches 00–04 retain historical scoped approvals; Batches 05–14 have deferred verification by owner direction. The follow-up source quality and security audit is recorded below. Draft PR #3 remains for source review, not merge or release. Exact visual/interaction parity and current-head acceptance are NOT established.
 
 ## Current scope — extension UI/UX only (owner direction)
 
@@ -279,3 +279,33 @@ Review basis: the current integration files, frozen reference, historical parity
 - Preserve the documented intentional product/reference differences: backend-gated invitation/restore capabilities; actual consent instead of mock permissions; explicit popup-local grants; browser-owned prompts/menus/indicators; real local-only speech; authorized companion navigation; overlay popup handoff and fail-closed teardown. Batch 15 joined Web Companion and Batch 16 full-stack integration from the original wider plan are outside the owner's 15-batch extension-only scope.
 - Open verification work: compile/typecheck, lint/format, unit/component, native integration, package/smoke and same-environment visual comparisons, including reruns of the earlier scoped approvals. Known historical native credential-removal failure is not considered resolved merely because the locator was changed. No fresh image results or interaction pass counts exist for Batches 05–14. The latest head may contain further regressions or formatting/type errors; source inspection does not certify absence of such errors.
 - Review PR #3 as draft, with these limitations visible at the top. Do not mark verified, merge, deploy, start monitoring, or widen scope without explicit owner direction.
+
+
+## Final source quality and security audit — follow-up pass
+
+Scope: source inspection of principal extension production components and interaction paths across batches 00–14, shared UI components used by the extension, all extension stylesheets, and relevant regression assertions. No CI status inspection, monitoring, compilation, test execution, or visual capture was performed. Findings below describe implemented source changes, not demonstrated runtime results.
+
+| Batch | Review and disposition |
+|---|---|
+| 00 | Rechecked scope and immutable reference; keep integration branch isolated. |
+| 01 | Reviewed token and stylesheet references across shared and extension styles; no undefined custom-property names found in the lexical scan. Computed styles and cascade still need browser review. |
+| 02–04 | Corrected outside-focus dismissal, stale share-dialog close handling, and initial focus on an enabled connected-menu item. |
+| 05–06 | Enforced popup consent for generation/refinement and separate on-demand analysis grants for captured attachments. Revalidate captured input before submission, clear selection and queued images on revocation, cancel pending capture, preserve unconfirmed drafts, and position menus within viewport bounds. |
+| 07 | Apply provider validation consistently on submit; ignore aborted capability results and hide cleared token. Existing authenticated provider API unchanged. |
+| 08 | Parse stored screenshot quality strictly; observe external preference updates and retain retry behavior. |
+| 09 | Merge changed preference fields against the latest stored record, preserve sample cadence during behavior reset, and correct feedback text wrapping. |
+| 10 | Reviewed shortcut assignment component and existing command registry; no command or manifest changes. |
+| 11 | Reject malformed appearance and voice preferences while preserving valid legacy theme values; surface storage-read failures. |
+| 12 | Clear stale health-check timestamp when a new request begins. |
+| 13 | Bind overlay requests to session identity and visible approved document, discard stale responses, sanitize hidden state, correct mode control busy/restore behavior, and handle speech engine failures during teardown. |
+| 14 | Require document identity for selected captions and use editable-safe selection extraction. Existing browser permissions and shortcut definitions preserved. |
+
+Native regression source updated to exercise explicit attachment authorization separately from Ask AI consent, verify no attachment/provider submission before authorization, scope consent locators, and reflect recovery after corrected quality storage. Assertions are unexecuted.
+
+### Remaining risks and review boundaries
+
+- Direct keyboard Generate/Regenerate retain the original explicit shortcut-invocation semantics; they do not inherit the popup-local Ask AI checkbox. This policy remains a separate security/UX review item. Popup and overlay consent remain separate. No claim of a universal authorization gate or formal security proof.
+- Revocation cannot recall information already transmitted to a provider. Concurrent storage read-modify-write operations across windows are not atomic. Browser-owned permission prompts and overlay document lifecycle need native verification.
+- This pass inspected principal components and relevant paths rather than exhaustively proving every line, dependency, race, or browser state. Type/format compatibility, runtime security, interactions and exact rendered parity remain unverified. Historical credential-removal failure is not certified resolved.
+- All 15 batches remain source-implemented. Historical scoped approvals are not current-head approvals. No release authorization or merge is implied.
+- Audit implementation changes restricted to extension/shared UI source and native test assertions; the frozen V6.17 fixture, command registry, manifest configuration, backend, shared transport schemas, workflows, main and dev remain unchanged by this pass.
