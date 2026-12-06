@@ -1,3 +1,4 @@
+import { LIMITS } from '@shadow-mind/shared';
 import { normalizeCaption } from './caption-adapter';
 // Explicit selection only; no continuous observation or access to hidden captions.
 export async function readSelectedCaption(
@@ -5,13 +6,9 @@ export async function readSelectedCaption(
   expectedUrl: string,
   documentId?: string,
 ): Promise<string | null> {
-  const results = await chrome.scripting.executeScript({
-    target: documentId ? { tabId, documentIds: [documentId] } : { tabId },
-    args: [expectedUrl],
-    func: (url) => (location.href === url ? (window.getSelection()?.toString() ?? '') : ''),
-  });
-  const text: unknown = results[0]?.result;
-  return typeof text === 'string' ? normalizeCaption(text) : null;
+  if (!documentId) return null;
+  const text = await readSelection(tabId, documentId, expectedUrl, LIMITS.maxTextChars);
+  return text.length <= LIMITS.maxTextChars ? normalizeCaption(text) : null;
 }
 
 export async function readSelection(tabId: number, documentId: string, url: string, limit: number) {
@@ -37,5 +34,5 @@ export async function readSelection(tabId: number, documentId: string, url: stri
       return text.slice(0, Number(maxChars) + 1);
     },
   });
-  return typeof result?.result === 'string' ? result.result : '';
+  return result?.documentId === documentId && typeof result.result === 'string' ? result.result : '';
 }
