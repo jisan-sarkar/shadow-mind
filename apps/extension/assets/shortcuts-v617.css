@@ -1,0 +1,18 @@
+/* Batch 10 initial browser assignment and group layout. */
+.b10-shortcuts.shortcut-settings { display: grid; gap: 20px; min-width: 0; }
+.b10-shortcuts .shortcut-page-heading { margin: 0; }
+.b10-shortcuts .b10-assignment { display: grid; gap: 8px; padding: 20px; border: 1px solid var(--border); border-radius: 12px; background: var(--panel); min-width: 0; }
+.b10-assignment-top { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.b10-assignment-copy { display: grid; gap: 4px; min-width: 0; }
+.b10-assignment-copy strong { font-size: 14px; font-weight: 650; }
+.b10-shortcuts small { color: var(--muted); font-size: 12px; line-height: 1.5; }
+.b10-assignment .shortcut-manage-button { min-height: 42px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.b10-shortcuts .shortcut-essential-card { display: grid; gap: 16px; min-width: 0; padding: 20px; border-radius: 12px; }
+.b10-group { min-width: 0; }
+.b10-group h4 { font-size: 12px; font-weight: 650; color: var(--muted); margin: 0 0 3px; }
+.b10-group + .b10-group { border-top: 1px solid var(--border); padding-top: 14px; }
+.b10-shortcuts .shortcut-more-content { display: grid; gap: 16px; }
+@media (max-width: 600px) {
+  .b10-shortcuts.shortcut-settings { gap: 16px; }
+  .b10-shortcuts .b10-assignment, .b10-shortcuts .shortcut-essential-card { padding: 14px; }
+}
