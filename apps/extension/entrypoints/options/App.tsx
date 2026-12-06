@@ -248,6 +248,8 @@ export default function App() {
               <AiConfiguration
                 client={aiSettingsClient}
                 onChange={providerChanged}
+                extensionLayout
+                troubleshooting={<a className="quiet" href="#about">Troubleshooting</a>}
                 advanced={
                   <CompanionLink
                     page="settings"
