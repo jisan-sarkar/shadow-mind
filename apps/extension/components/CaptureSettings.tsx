@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import '../assets/capture-v617.css';
 import type { IntelligenceSettings } from '@shadow-mind/shared';
-import { readScreenshotQuality, saveScreenshotQuality } from '../lib/capture-preferences';
+import { readStoredScreenshotQuality, saveScreenshotQuality } from '../lib/capture-preferences';
 import type { ScreenshotQuality } from '../lib/capture-preferences';
 
 type SampleInterval = NonNullable<IntelligenceSettings['visualSampleMs']>;
@@ -39,53 +39,83 @@ function QualityIcon({ quality }: { quality: ScreenshotQuality }) {
   return <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={path} /></svg>;
 }
 
+// Keep this state in the Settings page, so switching categories cannot lose an
+// in-flight write or replace an unread preference with a guessed saved value.
+export function useCaptureQuality() {
+  const [quality, setQuality] = useState<ScreenshotQuality | undefined>();
+  const [phase, setPhase] = useState<'loading' | 'idle' | 'saving' | 'saved' | 'load-error' | 'save-error'>('loading');
+  const [attempt, setAttempt] = useState(0);
+  const writing = useRef(false);
+  useEffect(() => {
+    let active = true;
+    setPhase('loading');
+    void readStoredScreenshotQuality().then(
+      (choice) => {
+        if (!active) return;
+        setQuality(choice);
+        setPhase('idle');
+      },
+      () => {
+        if (!active) return;
+        setQuality(undefined);
+        setPhase('load-error');
+      },
+    );
+    return () => { active = false; };
+  }, [attempt]);
+
+  async function save(choice: ScreenshotQuality) {
+    if (writing.current || quality === undefined || phase === 'loading' || choice === quality) return;
+    writing.current = true;
+    const previous = quality;
+    setQuality(choice);
+    setPhase('saving');
+    try {
+      await saveScreenshotQuality(choice);
+      setPhase('saved');
+    } catch {
+      setQuality(previous);
+      setPhase('save-error');
+    } finally {
+      writing.current = false;
+    }
+  }
+  function retry() {
+    if (writing.current) return;
+    setPhase('loading');
+    setAttempt((n) => n + 1);
+  }
+  return { quality, phase, save, retry };
+}
+
 export function CaptureSettings({
+  qualityState,
   sampleInterval,
   onSampleInterval,
   preferencesReady,
+  preferencesSaving,
   preferenceNotice,
   preferenceError,
+  retryPreferences,
 }: {
+  qualityState: ReturnType<typeof useCaptureQuality>;
   preferencesReady: boolean;
+  preferencesSaving: boolean;
   sampleInterval: SampleInterval;
   onSampleInterval: (interval: SampleInterval) => void;
   preferenceNotice: string;
   preferenceError: boolean;
+  retryPreferences: () => void;
 }) {
-  const [quality, setQuality] = useState<ScreenshotQuality>('balanced');
-  const [qualityNotice, setQualityNotice] = useState('');
-  const [qualityLoading, setQualityLoading] = useState(true);
-  const [qualitySaving, setQualitySaving] = useState(false);
-
-  useEffect(() => {
-    let active = true;
-    void readScreenshotQuality().then((choice) => {
-      if (!active) return;
-      setQuality(choice);
-      setQualityLoading(false);
-    });
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  async function saveQuality(choice: ScreenshotQuality) {
-    if (qualitySaving || qualityLoading || choice === quality) return;
-    const previous = quality;
-    setQuality(choice);
-    setQualitySaving(true);
-    setQualityNotice('Saving…');
-    try {
-      await saveScreenshotQuality(choice);
-      setQualityNotice('Screenshot quality saved.');
-    } catch {
-      setQuality(previous);
-      setQualityNotice('Could not save screenshot quality. Try again.');
-    } finally {
-      setQualitySaving(false);
-    }
-  }
-
+  const { quality, phase, save, retry } = qualityState;
+  const blocked = phase === 'loading' || phase === 'saving' || preferencesSaving || (!preferencesReady && !preferenceError);
+  const error = phase === 'load-error' || phase === 'save-error' || preferenceError;
+  const status = error ? 'error' : blocked ? phase === 'saving' || preferencesSaving ? 'saving' : 'loading' : phase === 'saved' || preferenceNotice === 'Preferences saved.' ? 'saved' : 'idle';
+  const messages = [
+    phase === 'load-error' ? 'Could not load screenshot quality.' : phase === 'save-error' ? 'Could not save screenshot quality. Try again.' : '',
+    preferenceError ? preferenceNotice : '',
+  ].filter(Boolean);
+  const feedback = error ? messages.join(' ') : status === 'loading' ? 'Loading preferences…' : status === 'saving' ? 'Saving preferences…' : preferenceNotice === 'Preferences saved.' ? 'Preferences saved.' : phase === 'saved' ? 'Screenshot quality saved.' : 'Changes save automatically.';
   return (
     <section className="capture-settings b08-capture" aria-labelledby="capture">
       <div className="capture-page-heading">
@@ -97,7 +127,7 @@ export function CaptureSettings({
         <fieldset
           className="capture-quality-fieldset"
           aria-describedby="screenshot-quality-help"
-          disabled={qualityLoading || qualitySaving}
+          disabled={blocked || quality === undefined}
         >
           <legend>Screenshot quality</legend>
           <p id="screenshot-quality-help" className="capture-setting-description">
@@ -123,25 +153,13 @@ export function CaptureSettings({
                   name="screenshot-quality"
                   value={option.value}
                   checked={quality === option.value}
-                  onChange={() => void saveQuality(option.value)}
+                  onChange={() => void save(option.value)}
                 />
               </label>
             ))}
           </div>
         </fieldset>
-        {qualityLoading && (
-          <p className="capture-feedback" role="status">
-            Loading saved screenshot quality…
-          </p>
-        )}
-        {qualityNotice && (
-          <p
-            className="capture-feedback"
-            role={qualityNotice.startsWith('Could not') ? 'alert' : 'status'}
-          >
-            {qualityNotice}
-          </p>
-        )}
+
       </div>
 
       <div className="capture-setting-section">
@@ -155,36 +173,33 @@ export function CaptureSettings({
           <label htmlFor="sample-interval">Sampling interval</label>
           <select
             id="sample-interval"
-            value={sampleInterval}
-            disabled={!preferencesReady}
+            value={preferencesReady ? sampleInterval : ''}
+            disabled={!preferencesReady || blocked}
             aria-describedby="sample-interval-help"
             onChange={(event) =>
               onSampleInterval(Number(event.currentTarget.value) as SampleInterval)
             }
           >
+            {!preferencesReady && <option value="">Preference unavailable</option>}
             <option value={1800}>Every 1.8 seconds</option>
             <option value={3000}>Every 3 seconds</option>
             <option value={5000}>Every 5 seconds</option>
           </select>
           <p id="sample-interval-help" className="capture-setting-description">
-            {sampleInterval === 1800 ? 'More frequent visual updates for changing screen content.' : sampleInterval === 3000 ? 'A middle ground between update frequency and data usage.' : 'Fewer visual samples, suitable for relatively static content.'}
+            {!preferencesReady ? 'Load the saved preference to choose an interval.' : sampleInterval === 1800 ? 'More frequent visual updates for changing screen content.' : sampleInterval === 3000 ? 'A middle ground between update frequency and data usage.' : 'Fewer visual samples, suitable for relatively static content.'}
           </p>
         </div>
-        {!preferencesReady && (
-          <p className="capture-feedback" role="status">
-            Loading saved video sampling preference…
-          </p>
-        )}
-        {preferenceNotice && (
-          <p className="capture-feedback" role={preferenceError ? 'alert' : 'status'}>
-            {preferenceNotice}
-          </p>
-        )}
+
       </div>
 
       <div className="capture-session-note b08-note">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.75" aria-hidden="true"><path d="M12 3l8 3v6c0 5-8 9-8 9s-8-4-8-9V6z" /></svg>
         <div><strong>Capture is always opt-in</strong><p>These preferences do not activate capture. Audio, captions and video are controlled from your session.</p></div>
+      </div>
+      <div className="b08-save" data-state={status}>
+        <span role={error ? 'alert' : 'status'} aria-live="polite"><span aria-hidden="true">{status === 'saved' ? '✓' : status === 'saving' || status === 'loading' ? '↻' : 'ⓘ'}</span> {feedback}</span>
+        {phase === 'load-error' && <button type="button" disabled={blocked} onClick={retry}>Retry quality</button>}
+        {!preferencesReady && preferenceError && <button type="button" disabled={blocked} onClick={retryPreferences}>Retry preferences</button>}
       </div>
     </section>
   );
