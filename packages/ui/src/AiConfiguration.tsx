@@ -46,6 +46,7 @@ function ProviderKey({
   disabled,
   custom,
   showLink = true,
+  extensionLayout = false,
 }: {
   provider: AiProvider;
   status: AiSettings['credentials'][AiProvider];
@@ -54,10 +55,14 @@ function ProviderKey({
   disabled: boolean;
   custom?: boolean;
   showLink?: boolean;
+  extensionLayout?: boolean;
 }) {
   const [visible, setVisible] = useState(false);
   const { name, keys } = providers[provider];
   const label = custom ? 'Custom endpoint' : name;
+  useEffect(() => {
+    if (!value || disabled) setVisible(false);
+  }, [value, disabled]);
   return (
     <div className="field ai-provider-key">
       <label htmlFor={'key-' + provider}>{label} API key</label>
@@ -82,7 +87,7 @@ function ProviderKey({
           aria-label={(visible ? 'Hide ' : 'Show ') + label + ' API key'}
           onClick={() => setVisible((current) => !current)}
         >
-          <svg viewBox="0 0 24 24" aria-hidden="true">
+          {extensionLayout ? (visible ? 'Hide' : 'Show') : <svg viewBox="0 0 24 24" aria-hidden="true">
             {visible ? (
               <>
                 <path d="M3 3l18 18" />
@@ -96,11 +101,14 @@ function ProviderKey({
                 <circle cx="12" cy="12" r="3" />
               </>
             )}
-          </svg>
+          </svg>}
         </button>
       </div>
       <div className="key-meta ai-key-meta">
-        <span id={'status-' + provider}>{credentialLabels[status]}</span>
+        <span id={'status-' + provider} data-credential={status}>
+          {extensionLayout && <span aria-hidden="true">{availableKey(status) ? '✓' : 'ⓘ'} </span>}
+          {credentialLabels[status]}
+        </span>
         {showLink && (
           <a href={keys} target="_blank" rel="noreferrer">
             Get {name} API key
@@ -123,11 +131,15 @@ export function AiConfiguration({
   onChange,
   children,
   advanced,
+  extensionLayout = false,
+  troubleshooting,
 }: {
   client: AiSettingsClient;
   onChange?: (value: AiSettings['capabilities']) => void;
   children?: ReactNode;
   advanced?: ReactNode;
+  extensionLayout?: boolean;
+  troubleshooting?: ReactNode;
 }) {
   const [capabilities, setCapabilities] = useState<AiSettings['capabilities']>();
   const [settings, setSettings] = useState<AiSettings>();
@@ -141,6 +153,8 @@ export function AiConfiguration({
   const [tokenVisible, setTokenVisible] = useState(false);
   const [feedback, setFeedback] = useState<Feedback>();
   const [busy, setBusy] = useState(false);
+  const [operationLabel, setOperationLabel] = useState('');
+  const [readAttempt, setReadAttempt] = useState(0);
   const working = useRef<AbortController | null>(null);
   const providerGroupRef = useRef<HTMLDivElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
@@ -158,7 +172,7 @@ export function AiConfiguration({
       controller.abort();
       working.current?.abort();
     };
-  }, [client]);
+  }, [client, readAttempt]);
   useEffect(() => {
     if (unlocked) providerGroupRef.current?.focus();
   }, [unlocked]);
@@ -174,6 +188,14 @@ export function AiConfiguration({
   }, [busy, feedback]);
 
   function feedbackAt(area: FeedbackArea) {
+    if (extensionLayout && feedback?.area === area) {
+      return (
+        <div className={'b07-feedback' + (feedback.error ? ' bad' : '')} role={feedback.error ? 'alert' : 'status'}>
+          <strong>{feedback.error ? 'Request failed' : area === 'cleanup' ? 'Credentials removed' : area === 'maintenance' ? 'Configuration updated' : 'Configuration feedback'}</strong>
+          <p>{feedback.text}</p>
+        </div>
+      );
+    }
     return feedback?.area === area ? (
       <p
         role={feedback.error ? 'alert' : 'status'}
@@ -189,6 +211,7 @@ export function AiConfiguration({
     operation: (signal: AbortSignal) => Promise<AiSettings>,
     success?: string,
     keepDraft = false,
+    label = 'Updating configuration…',
   ) {
     if (working.current) return;
     const controller = new AbortController();
@@ -196,6 +219,8 @@ export function AiConfiguration({
     returnFocus.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setBusy(true);
+    setOperationLabel(label);
+    setTokenVisible(false);
     setFeedback(undefined);
     try {
       const result = await operation(controller.signal);
@@ -221,6 +246,7 @@ export function AiConfiguration({
     } finally {
       if (working.current === controller) working.current = null;
       setBusy(false);
+      setOperationLabel('');
     }
   }
 
@@ -236,6 +262,7 @@ export function AiConfiguration({
       },
       success,
       command.action === 'test',
+      command.action === 'test' ? 'Testing connection…' : command.action === 'save' ? 'Verifying and saving…' : 'Updating configuration…',
     );
   }
 
@@ -264,6 +291,19 @@ export function AiConfiguration({
       speechKey.trim()),
   );
 
+  const validation = !settings ? '' : !key.trim() && (!keyStatus || !availableKey(keyStatus))
+    ? 'Enter the API key for the selected provider.'
+    : /[^\x21-\x7e]/.test(key.trim()) || (primary === 'claude' && speech && /[^\x21-\x7e]/.test(speechKey.trim()))
+      ? 'API keys must contain printable characters without spaces.'
+      : model.trim() && !aiModelSchema.safeParse(model.trim()).success
+        ? 'Enter a supported model ID without spaces.'
+        : endpoint && !model.trim()
+          ? 'A custom endpoint requires an explicit model ID.'
+          : primary === 'claude' && speech && !speechKey.trim() && !availableKey(settings.credentials[speech])
+            ? 'Enter the API key for the selected speech provider.'
+            : '';
+  const configurationBlocked = extensionLayout && (capabilities?.configuration === 'disabled' || capabilities?.configuration === 'unavailable' || !capabilities?.settingsEnabled);
+  const canSubmit = !missingRequired && (!extensionLayout || !validation) && !configurationBlocked;
   function resetDraft() {
     if (!settings) return;
     setPrimary(settings.primary ?? 'groq');
@@ -276,7 +316,7 @@ export function AiConfiguration({
   }
 
   function submit(action: 'test' | 'save') {
-    if (!settings || missingRequired) return;
+    if (!settings || missingRequired || configurationBlocked) return;
     const parsed = aiSettingsCommandSchema.safeParse({
       action,
       revision: settings.revision,
@@ -322,7 +362,13 @@ export function AiConfiguration({
   }
 
   const statusLabel =
-    settings && draftDirty
+    extensionLayout && capabilities?.configuration === 'disabled'
+      ? 'AI disabled'
+      : extensionLayout && capabilities?.configuration === 'unavailable'
+        ? 'Unavailable'
+        : extensionLayout && capabilities?.settingsEnabled && !settings
+          ? 'Admin access required'
+          : settings && draftDirty
       ? 'Unsaved changes'
       : !capabilities
         ? 'Checking…'
@@ -341,7 +387,7 @@ export function AiConfiguration({
       <div className="ai-config-heading">
         <div>
           <h2 id="ai">AI Configuration</h2>
-          <p>Choose a provider, add credentials, and select a model.</p>
+          <p>{extensionLayout ? 'Manage your AI provider and model.' : 'Choose a provider, add credentials, and select a model.'}</p>
         </div>
         <span
           className={
@@ -357,30 +403,38 @@ export function AiConfiguration({
       </div>
 
       {!capabilities && feedback?.area !== 'configuration' && (
-        <p className="ai-loading" role="status">
-          Checking backend configuration…
-        </p>
+        extensionLayout ? <div className="b07-unavailable" role="status"><span className="b07-state-icon" aria-hidden="true">↻</span><h3>Checking configuration…</h3><p>Retrieving provider status from the backend.</p></div> : <p className="ai-loading" role="status">Checking backend configuration…</p>
       )}
       {feedbackAt('configuration')}
+      {extensionLayout && feedback?.area === 'configuration' && feedback.error && <button className="quiet b07-retry" type="button" onClick={() => { setFeedback(undefined); setCapabilities(undefined); setReadAttempt((n) => n + 1); }}>Retry configuration check</button>}
 
-      {capabilities?.configuration === 'unavailable' && (
+      {!extensionLayout && capabilities?.configuration === 'unavailable' && (
         <p className="ai-inline-error" role="alert">
           The backend credential store could not be read. Check the server's secret-store path,
           encryption key and file permissions before changing providers.
         </p>
       )}
-      {capabilities?.configuration === 'disabled' && (
+      {!extensionLayout && capabilities?.configuration === 'disabled' && (
         <p className="ai-inline-notice" role="status">
           AI processing is disabled by the backend. Provider settings will remain unavailable until
           the server operator enables the required AI policy.
         </p>
       )}
 
-      {capabilities && !capabilities.settingsEnabled && (
+      {extensionLayout && (capabilities?.configuration === 'unavailable' || capabilities?.configuration === 'disabled') && (
+        <div className="b07-unavailable" role="status">
+          <span className="b07-state-icon" aria-hidden="true">ⓘ</span>
+          <h3>{capabilities.configuration === 'disabled' ? 'AI processing is disabled' : 'Configuration unavailable'}</h3>
+          <p>{capabilities.configuration === 'disabled' ? 'Your backend administrator must enable AI processing.' : 'The backend credential store could not be read. Check the secret-store path, encryption key and file permissions.'}</p>
+          {troubleshooting}
+          <button type="button" className="quiet" onClick={() => { setFeedback(undefined); setCapabilities(undefined); setSettings(undefined); setToken(''); setKey(''); setSpeechKey(''); setReadAttempt((n) => n + 1); }}>Retry configuration check</button>
+        </div>
+      )}
+      {capabilities && !capabilities.settingsEnabled && (!extensionLayout || (capabilities.configuration !== 'disabled' && capabilities.configuration !== 'unavailable')) && (
         <div className="ai-setup-required">
           <div className="ai-setup-heading">
             <span className="ai-setup-kicker">SERVER SETUP REQUIRED</span>
-            <h3>Enable secure provider management</h3>
+            <h3>{extensionLayout ? 'Managed by your server' : 'Enable secure provider management'}</h3>
             <p>
               Provider editing is disabled on this backend. Enable encrypted managed settings to
               choose a provider and manage API keys here.
@@ -409,7 +463,7 @@ export function AiConfiguration({
         </div>
       )}
 
-      {capabilities?.settingsEnabled && !settings && (
+      {capabilities?.settingsEnabled && !settings && !configurationBlocked && (
         <form
           className="ai-admin-form"
           aria-label="Admin access required"
@@ -458,10 +512,11 @@ export function AiConfiguration({
             {busy ? 'Verifying access…' : 'Unlock settings'}
           </button>
           {feedbackAt('unlock')}
+          {extensionLayout && advanced}
         </form>
       )}
 
-      {settings && (
+      {settings && !configurationBlocked && (
         <form
           className="ai-provider-form"
           onSubmit={(event) => {
@@ -472,8 +527,8 @@ export function AiConfiguration({
           <fieldset disabled={busy}>
             <div className="ai-provider-section">
               <div className="ai-section-heading">
-                <h3 id="ai-provider-selection">Select AI provider</h3>
-                <p>This provider powers AI answers and analysis.</p>
+                <h3 id="ai-provider-selection">{extensionLayout ? 'AI provider' : 'Select AI provider'}</h3>
+                {!extensionLayout && <p>This provider powers AI answers and analysis.</p>}
               </div>
               <div
                 ref={providerGroupRef}
@@ -518,7 +573,7 @@ export function AiConfiguration({
                     </span>
                     <span className="ai-provider-card-copy">
                       <strong>{providers[provider].name}</strong>
-                      <small>{providers[provider].description}</small>
+                      <small data-active={extensionLayout && provider === settings.primary && capabilities?.configuration === 'configured'}>{extensionLayout ? provider === settings.primary && capabilities?.configuration === 'configured' ? 'Active provider' : primary === provider ? 'Selected' : 'Available to configure' : providers[provider].description}</small>
                     </span>
                     <span className="ai-provider-indicator" aria-hidden="true" />
                   </button>
@@ -531,7 +586,7 @@ export function AiConfiguration({
                 <div className="ai-config-card-heading">
                   <div>
                     <h3 id="ai-provider-config-title">{providers[primary].name} configuration</h3>
-                    <p>Configure your credentials and model.</p>
+                    <p>{extensionLayout ? draftDirty ? 'Unsaved changes' : 'Applies to new sessions' : 'Configure your credentials and model.'}</p>
                   </div>
                   <a
                     className="ai-provider-key-link"
@@ -555,6 +610,7 @@ export function AiConfiguration({
                   }}
                   disabled={busy}
                   showLink={false}
+                  extensionLayout={extensionLayout}
                 />
 
                 <div className="field">
@@ -575,7 +631,7 @@ export function AiConfiguration({
                     aria-describedby="model-help"
                   />
                   <p id="model-help" className="ai-field-hint">
-                    Leave blank to use the provider's default model.
+                    {endpoint ? 'An approved custom endpoint requires an explicit model ID.' : "Leave blank to use the provider's default model."}
                   </p>
                 </div>
 
@@ -681,6 +737,7 @@ export function AiConfiguration({
                                 setFeedback(undefined);
                               }}
                               disabled={busy}
+                              extensionLayout={extensionLayout}
                             />
                           )}
                           {speech && availableKey(settings.credentials[speech]) && (
@@ -763,7 +820,7 @@ export function AiConfiguration({
               <aside className="ai-capability-card" aria-labelledby="ai-capabilities-title">
                 <div className="ai-capability-heading">
                   <h3 id="ai-capabilities-title">Available capabilities</h3>
-                  <p>Enabled by your backend configuration.</p>
+                  <p>{extensionLayout ? 'Based on saved provider configuration.' : 'Enabled by your backend configuration.'}</p>
                 </div>
                 <ul className="ai-capability-list">
                   {[
@@ -777,22 +834,23 @@ export function AiConfiguration({
                         {available ? '✓' : '–'}
                       </span>
                       <span>{label}</span>
-                      <strong>{available ? 'Available' : 'Off'}</strong>
+                      <strong>{available ? 'Available' : extensionLayout ? capabilities?.configuration === 'configured' ? 'Unavailable' : 'Not verified' : 'Off'}</strong>
                     </li>
                   ))}
                 </ul>
                 <p className="ai-capability-note">
-                  Feature availability is controlled by the backend and may vary by deployment.
+                  {extensionLayout ? 'Testing a draft does not change saved capabilities. Availability is reported by the backend.' : 'Feature availability is controlled by the backend and may vary by deployment.'}
                 </p>
               </aside>
             </div>
 
+            {extensionLayout && validation && <p className="b07-validation" role="status">{validation}</p>}
             <div className="ai-action-footer">
               <div className="ai-action-secondary">
                 <button
                   type="button"
                   className="ai-test-button"
-                  disabled={missingRequired}
+                  disabled={!canSubmit}
                   onClick={() => submit('test')}
                 >
                   Test Connection
@@ -807,13 +865,13 @@ export function AiConfiguration({
                   Reset
                 </button>
               </div>
-              <button className="primary ai-save-button" type="submit" disabled={missingRequired}>
+              <button className="primary ai-save-button" type="submit" disabled={!canSubmit}>
                 Save Configuration
               </button>
             </div>
             {busy && (
               <p className="ai-saving-status" role="status">
-                Verifying configuration…
+                {extensionLayout ? operationLabel : 'Verifying configuration…'}
               </p>
             )}
             {feedbackAt('provider')}
