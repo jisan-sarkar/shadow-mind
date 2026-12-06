@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { maxKnowledgeInstructions } from '@shadow-mind/shared';
 import { PopupAskIcon } from '@shadow-mind/ui';
@@ -221,5 +221,70 @@ export function SessionOptions({
         </section>
       )}
     </section>
+  );
+}
+
+export function InputPermissionsDialog({
+  permissions,
+  busy,
+  revokeAll,
+  onClose,
+}: {
+  permissions: SessionPermission[];
+  busy: boolean;
+  revokeAll: () => Promise<boolean>;
+  onClose: () => void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const title = useId();
+  const [pending, setPending] = useState(false);
+  const [confirmAll, setConfirmAll] = useState(false);
+  const [notice, setNotice] = useState('');
+  useEffect(() => {
+    const dialog = ref.current;
+    if (dialog && !dialog.open) dialog.showModal();
+    return () => { if (dialog?.open) dialog.close(); };
+  }, []);
+  const blocked = pending || busy;
+  async function perform(action: () => Promise<boolean> | boolean, message: string) {
+    if (blocked) return;
+    setPending(true);
+    setNotice('');
+    try {
+      setNotice(await action() ? message : 'The action could not be confirmed. Review current permissions.');
+    } catch {
+      setNotice('Could not complete the action. Review current permissions.');
+    } finally {
+      setPending(false);
+      setConfirmAll(false);
+    }
+  }
+  return (
+    <dialog
+      ref={ref}
+      className="v617-share-dialog b06-permission-dialog"
+      aria-labelledby={title}
+      onClose={onClose}
+      onCancel={(event) => { if (blocked) event.preventDefault(); }}
+    >
+      <div className="v617-dialog-head">
+        <h2 id={title}>Input permissions</h2>
+        <button className="icon" type="button" aria-label="Close input permissions" disabled={blocked} onClick={() => ref.current?.close()}>
+          <SessionIcon name="close" />
+        </button>
+      </div>
+      <p className="muted">Permissions apply to the current session. Authorization does not necessarily mean collection is active. Ask AI authorization here applies only to this popup.</p>
+      <div className="b06-permissions">
+        {permissions.map(({ id, label, status, granted, suspended, revoke }) => (
+          <div className="b06-perm-row" key={id}>
+            <div><strong>{label}</strong><small className={suspended ? 'b06-warning' : granted ? 'good' : 'muted'}>{status}</small></div>
+            {granted && <button type="button" className="quiet danger-text" disabled={blocked} aria-label={'Revoke ' + label} onClick={() => void perform(revoke, label + ' permission revoked.')}>Revoke</button>}
+          </div>
+        ))}
+        {!confirmAll && <button type="button" className="quiet danger-text b06-revoke-all" disabled={blocked || !permissions.some(({ granted }) => granted)} onClick={() => setConfirmAll(true)}>Revoke all input permissions</button>}
+        {confirmAll && <div className="b06-confirm"><strong>Revoke all permissions?</strong><p className="muted">Active capture will stop and input permissions will be revoked. Existing answers remain available.</p><div className="b06-actions"><button type="button" disabled={blocked} onClick={() => setConfirmAll(false)}>Cancel</button><button type="button" className="primary" disabled={blocked} onClick={() => void perform(revokeAll, 'Input permissions revoked.')}>Revoke all</button></div></div>}
+      </div>
+      {notice && <p role="status">{notice}</p>}
+    </dialog>
   );
 }
