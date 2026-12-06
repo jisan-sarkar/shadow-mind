@@ -1046,9 +1046,7 @@ try {
   await settings.setViewportSize(desktopViewport);
   await settingsNav.getByRole('link', { name: 'AI behavior', exact: true }).click();
   await expect(settingsNav.getByRole('link')).toHaveCount(7);
-  await expect(
-    settings.getByRole('link', { name: 'Open voice preferences', exact: true }),
-  ).toBeVisible();
+  await expect(settings.getByRole('heading', { name: 'AI Behavior', exact: true })).toBeVisible();
   await expect(settings.getByLabel('Transcription language')).toBeVisible();
   await expect(settings.getByLabel('Response tone')).toBeVisible();
   if (shots) {
@@ -1123,7 +1121,7 @@ try {
     const storedBeforeReset = await settings.evaluate(() => chrome.storage.local.get(null));
     await settingsNav.getByRole('link', { name: 'AI behavior', exact: true }).click();
     await settings.getByRole('button', { name: 'Restore defaults', exact: true }).click();
-    const reset = settings.getByRole('group', { name: 'Restore AI Behavior defaults' });
+    const reset = settings.getByRole('dialog', { name: 'Restore AI Behavior defaults?' });
     await reset.getByRole('button', { name: 'Cancel', exact: true }).click();
     await expect(settings.getByLabel('Response tone')).toHaveValue('technical');
     await settings.getByRole('button', { name: 'Restore defaults', exact: true }).click();
@@ -1167,7 +1165,14 @@ try {
     await settings.reload();
     console.log('Acceptance settings persisted advanced AI behavior changes across reload.');
   }
-  await settings.getByRole('link', { name: 'Open voice preferences', exact: true }).click();
+  const openVoicePreferences = async () => {
+    await settingsNav.getByRole('link', { name: 'Appearance', exact: true }).click();
+    const voiceDetails = settings.locator('details#voice');
+    await expect(voiceDetails).toBeVisible();
+    if ((await voiceDetails.getAttribute('open')) === null)
+      await voiceDetails.locator('summary').click();
+  };
+  await openVoicePreferences();
   const speedGroup = settings.getByRole('group', { name: 'Playback speed' });
   await speedGroup.getByRole('button', { name: '1.25×', exact: true }).click();
   await expect(settings.getByText('Voice preference saved.')).toBeVisible();
@@ -1176,7 +1181,7 @@ try {
   await expect(settings.getByText('Preferences saved.')).toBeVisible();
   await settings.reload();
   await expect(settings.getByLabel('Response length')).toHaveValue('detailed');
-  await settings.getByRole('link', { name: 'Open voice preferences', exact: true }).click();
+  await openVoicePreferences();
   await expect(speedGroup.getByRole('button', { name: '1.25×', exact: true })).toHaveAttribute(
     'aria-pressed',
     'true',

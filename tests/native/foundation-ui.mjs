@@ -289,11 +289,12 @@ try {
           const values = [];
           const interactionImages = [];
           for (const [i, page] of pages.entries()) {
-            // Isolate keyboard paint from previously focused/pressed controls.
+            // Start each interaction with fresh markup and a pointer outside the fixture.
+            // Never compare a reused hover/pressed paint against a fresh document.
             await page.bringToFront();
-            if (state === 'focus') await renderFixture(page, surface, i === 0);
-            const control = page.locator('#' + id);
             await page.mouse.move(0, 690);
+            await renderFixture(page, surface, i === 0);
+            const control = page.locator('#' + id);
             await page.evaluate(() => {
               const root =
                 globalThis.document.querySelector('#overlay-host')?.shadowRoot ??
