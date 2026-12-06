@@ -658,8 +658,27 @@ export default function App() {
   async function revokeAnalysisPermission() {
     const revoked = await run({ type: 'allow-analysis', authorized: false });
     if (!revoked) return false;
-    if (status.askSelection && !(await run({ type: 'clear-selection' }))) return false;
+    if (!(await run({ type: 'clear-selection' }))) return false;
     return true;
+  }
+  async function revokeContinuousInput(input: 'audio' | 'vision') {
+    if (manual && input === 'audio') return Boolean(await run({ type: 'pause', speechOnly: true }));
+    if (input === 'vision' && !status.controls)
+      return Boolean(await run({ type: 'vision', enabled: false }));
+    if (!masterPaused)
+      return Boolean(await run({ type: 'control', action: { type: input, enabled: false } }));
+    // The existing protocol rejects input toggles while master-paused.
+    // Resume the controls only (no authorize-live or capture operation), remove
+    // the requested input, then restore the paused state of the remaining input.
+    if (!(await run({ type: 'control', action: { type: 'resume' } }))) return false;
+    let removed = false;
+    try {
+      removed = Boolean(await run({ type: 'control', action: { type: input, enabled: false } }));
+    } finally {
+      const paused = await run({ type: 'control', action: { type: 'pause' } });
+      if (!paused) removed = false;
+    }
+    return removed;
   }
   const audioGranted = manual ? manualAudio : audioState === 'active' || audioState === 'authorization' || Boolean(masterPaused?.audio);
   const videoGranted = visionState === 'active' || visionState === 'authorization' || Boolean(masterPaused?.vision);
@@ -668,13 +687,13 @@ export default function App() {
       id: 'audio', label: 'Audio / captions',
       granted: audioGranted, suspended: Boolean(masterPaused?.audio),
       status: masterPaused?.audio ? 'Suspended' : manualAudio || audioState === 'active' ? 'Capturing' : audioState === 'authorization' ? 'Awaiting authorization' : 'Not authorized',
-      revoke: async () => Boolean(await run(manual ? { type: 'pause', speechOnly: true } : { type: 'control', action: { type: 'audio', enabled: false } })),
+      revoke: () => revokeContinuousInput('audio'),
     },
     {
       id: 'video', label: 'Video sampling',
       granted: videoGranted, suspended: Boolean(masterPaused?.vision),
       status: masterPaused?.vision ? 'Suspended' : visionState === 'active' ? 'Capturing' : visionState === 'authorization' ? 'Awaiting authorization' : 'Not authorized',
-      revoke: async () => Boolean(await run(status.controls ? { type: 'control', action: { type: 'vision', enabled: false } } : { type: 'vision', enabled: false })),
+      revoke: () => revokeContinuousInput('vision'),
     },
     { id: 'ask', label: 'Ask AI input', granted: askAuthorized, status: askAuthorized ? 'Authorized in this popup' : 'Not authorized in this popup', revoke: revokeAskPermission },
     { id: 'analysis', label: 'On-demand analysis', granted: Boolean(status.analysisAllowed), status: status.analysisAllowed ? 'Authorized' : 'Not authorized', revoke: revokeAnalysisPermission },
@@ -684,7 +703,12 @@ export default function App() {
     // Try every applicable revocation even if one command fails. Never report
     // all permissions revoked after a partial failure.
     for (const permission of inputPermissions) {
-      if (permission.granted && !(await permission.revoke())) success = false;
+      if (!permission.granted) continue;
+      try {
+        if (!(await permission.revoke())) success = false;
+      } catch {
+        success = false;
+      }
     }
     return success;
   }
