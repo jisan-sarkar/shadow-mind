@@ -78,8 +78,8 @@ export default defineBackground(() => {
         await chrome.action.setBadgeText({ text });
         const presentation = JSON.stringify([text, title]);
         if (lastPresentation !== presentation) {
-          await chrome.action.setTitle({ title });
-          lastPresentation = presentation;
+          // A title failure must not invalidate a successfully updated capture badge.
+          try { await chrome.action.setTitle({ title }); lastPresentation = presentation; } catch { /* Retry on the next state update. */ }
         }
       });
     badgeUpdate = next;
@@ -891,6 +891,12 @@ export default defineBackground(() => {
       }).then(
         async (reply) => {
           if (!reply?.ok) { respond(reply?.message ?? false); return; }
+          if (action === 'end-session' || (control.success && control.data.type === 'pause')) {
+            pendingCapture = null;
+            pendingResume = null;
+            pendingDemand = null;
+            discardImage();
+          }
           if (action === 'open-popup' || (control.success && ((control.data.type === 'resume' && reply.status.resumePrompt) || ((control.data.type === 'audio' || control.data.type === 'vision') && control.data.enabled)))) {
             try {
               if (!chrome.action.openPopup) throw new Error('Popup unavailable');
