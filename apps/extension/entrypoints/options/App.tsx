@@ -9,6 +9,7 @@ import {
 import '@shadow-mind/ui/ask.css';
 import '../../assets/ai-v617.css';
 import '../../assets/behavior-v617.css';
+import '../../assets/preferences-v617.css';
 import { CaptureSettings, useCaptureQuality } from '../../components/CaptureSettings';
 import { ShortcutSettings } from '../../components/ShortcutSettings';
 import { openHistory } from '../../lib/history';
@@ -330,69 +331,63 @@ export default function App() {
             </>
           )}
           {category === 'appearance' && (
-            <section aria-labelledby="appearance">
-              <h2 id="appearance">Appearance</h2>
-              <p>
-                The extension uses a consistent dark appearance. Text and overlay sizes apply to the
-                popup and in-tab overlay.
-              </p>
-              {!appearanceReady && (
-                <p role={appearanceLoadFailed ? 'alert' : 'status'}>
-                  {appearanceLoadFailed
-                    ? 'Could not load appearance. Reload Settings to try again.'
-                    : 'Loading appearance…'}
+            <section className="b11-preferences" aria-labelledby="appearance">
+              <header className="b11-heading">
+                <h2 id="appearance">Preferences</h2>
+                <p>Personalize reading comfort and voice playback.</p>
+              </header>
+              <section className="b11-appearance" aria-labelledby="b11-appearance-heading">
+                <div>
+                  <h3 id="b11-appearance-heading">Appearance</h3>
+                  <small>Adjust how answers and the overlay are displayed.</small>
+                </div>
+                <fieldset disabled={!appearanceReady || appearanceSaving}>
+                  <legend id="b11-font-label">Answer font size</legend>
+                  <div className="b11-options" role="group" aria-labelledby="b11-font-label">
+                    {answerSizes.map((size, index) => (
+                      <button type="button" key={size} aria-label={size + ' answer font size'} aria-pressed={appearance.answerSize === size} onClick={() => void saveAppearance({ answerSize: size })}>
+                        <span className="b11-aa" style={{ fontSize: [21, 23, 25][index] }}>Aa</span>
+                        <strong>{size === 'small' ? 'Small' : size === 'medium' ? 'Medium' : 'Large'}</strong>
+                        <small>{[14, 16, 18][index]}px</small>
+                      </button>
+                    ))}
+                  </div>
+                </fieldset>
+                <div className="b11-sample">
+                  <small>Answer preview</small>
+                  <div className="b11-answer" style={{ fontSize: appearance.answerSize === 'small' ? 14 : appearance.answerSize === 'large' ? 18 : 16 }}>
+                    <strong>What is a cache?</strong>
+                    <p>A cache stores frequently accessed data in a faster storage layer.</p>
+                  </div>
+                </div>
+                <div className="b11-divider" />
+                <div className="b11-field">
+                  <label htmlFor="overlay-size">Default overlay size</label>
+                  <select
+                    id="overlay-size"
+                    value={appearance.overlaySize}
+                    disabled={!appearanceReady || appearanceSaving}
+                    onChange={(event) => {
+                      const value = overlaySizes.find((size) => size === event.currentTarget.value);
+                      if (value) void saveAppearance({ overlaySize: value });
+                    }}
+                  >
+                    <option value="compact">Compact</option>
+                    <option value="medium">Medium</option>
+                    <option value="large">Large</option>
+                  </select>
+                  <small>You can still move and resize the overlay during a session.</small>
+                </div>
+              </section>
+              <div className="b11-footer">
+                <p role={appearanceLoadFailed || appearanceError ? 'alert' : 'status'}>
+                  {!appearanceReady ? appearanceLoadFailed ? 'Could not load appearance. Reload Settings to try again.' : 'Loading appearance…' : appearanceNotice || 'Changes save automatically.'}
                 </p>
-              )}
-              <label htmlFor="answer-size">Answer font size</label>
-              <select
-                id="answer-size"
-                value={appearance.answerSize}
-                disabled={!appearanceReady || appearanceSaving}
-                onChange={(event) => {
-                  const value = answerSizes.find((size) => size === event.currentTarget.value);
-                  if (value) void saveAppearance({ answerSize: value });
-                }}
-              >
-                <option value="small">Small</option>
-                <option value="medium">Medium</option>
-                <option value="large">Large</option>
-              </select>
-              <label htmlFor="overlay-size">Default overlay size</label>
-              <select
-                id="overlay-size"
-                value={appearance.overlaySize}
-                disabled={!appearanceReady || appearanceSaving}
-                onChange={(event) => {
-                  const value = overlaySizes.find((size) => size === event.currentTarget.value);
-                  if (value) void saveAppearance({ overlaySize: value });
-                }}
-              >
-                <option value="compact">Compact</option>
-                <option value="medium">Medium</option>
-                <option value="large">Large</option>
-              </select>
-              <div className="actions">
-                <button
-                  type="button"
-                  disabled={!appearanceReady || appearanceSaving}
-                  onClick={() =>
-                    void saveAppearance({
-                      answerSize: defaultAppearance.answerSize,
-                      overlaySize: defaultAppearance.overlaySize,
-                    })
-                  }
-                >
+                <button type="button" className="quiet" disabled={!appearanceReady || appearanceSaving}
+                  onClick={() => void saveAppearance({ answerSize: defaultAppearance.answerSize, overlaySize: defaultAppearance.overlaySize })}>
                   Reset appearance
                 </button>
               </div>
-              <div className="appearance-preview">
-                <span>Answer preview</span>
-                <strong>What is a cache?</strong>
-                <p>A cache keeps frequently used data close at hand.</p>
-              </div>
-              {appearanceNotice && (
-                <p role={appearanceError ? 'alert' : 'status'}>{appearanceNotice}</p>
-              )}
             </section>
           )}
           {category === 'behavior' && (
