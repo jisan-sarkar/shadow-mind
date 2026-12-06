@@ -535,6 +535,12 @@ export default function App() {
   const askRequest = useCallback<AskRequest>(
     async (action) => {
       if (!status.session) throw new Error('Create or reconnect to a session first.');
+      if (action.type !== 'stop' && !askAuthorized) {
+        setAskOpen(true);
+        // Prompt for real consent; do not replay a provider request automatically.
+        requestAnimationFrame(() => askPanel.current?.querySelector<HTMLInputElement>('.ask-consent input')?.focus());
+        throw new Error('Confirm consent in Ask AI, then retry the action.');
+      }
       const reply = await popupCommand({ type: 'ask', action, session: status.session });
       if (!reply.ok) throw new Error(reply.message);
       return {
@@ -542,9 +548,10 @@ export default function App() {
         ...(reply.transcript && { text: reply.transcript }),
       };
     },
-    [status.session],
+    [status.session, askAuthorized],
   );
   async function attachmentCommand(command: PopupCommand) {
+    if (!askAuthorized || status.phase !== 'ready' || masterPaused) throw new Error('Confirm consent in an active session before attaching input.');
     if (!status.analysisAllowed) {
       const grant = await popupCommand({ type: 'allow-analysis', authorized: true });
       if (!grant.ok) throw new Error(grant.message);
@@ -655,10 +662,8 @@ export default function App() {
     return true;
   }
   async function revokeAnalysisPermission() {
-    const revoked = await run({ type: 'allow-analysis', authorized: false });
-    if (!revoked) return false;
-    if (!(await run({ type: 'clear-selection' }))) return false;
-    return true;
+    // The worker revokes the grant and removes all captured attachments/selection together.
+    return Boolean(await run({ type: 'allow-analysis', authorized: false }));
   }
   async function revokeContinuousInput(input: 'audio' | 'vision') {
     if (manual && input === 'audio') return Boolean(await run({ type: 'pause', speechOnly: true }));
