@@ -110,6 +110,7 @@ export default function App() {
   const [popupConsent, setPopupConsent] = useState<{ session: string; authorized: boolean }>();
   const [reviewPermissions, setReviewPermissions] = useState(false);
   const [permissionsDialogOpen, setPermissionsDialogOpen] = useState(false);
+  const [analysisAuthorizationRequest, setAnalysisAuthorizationRequest] = useState(0);
   const consentOrigin = useRef<'session' | 'actions' | 'ready'>('session');
   const [library, setLibrary] = useState<KnowledgeCatalog>();
   const [profileChoice, setProfileChoice] = useState<string | null>();
@@ -553,8 +554,8 @@ export default function App() {
   async function attachmentCommand(command: PopupCommand) {
     if (!askAuthorized || status.phase !== 'ready' || masterPaused) throw new Error('Confirm consent in an active session before attaching input.');
     if (!status.analysisAllowed) {
-      const grant = await popupCommand({ type: 'allow-analysis', authorized: true });
-      if (!grant.ok) throw new Error(grant.message);
+      setAnalysisAuthorizationRequest((value) => value + 1);
+      throw new Error('Authorize on-demand analysis, then retry the attachment.');
     }
     const reply = await popupCommand(command);
     if (!reply.ok) throw new Error(reply.message);
@@ -663,7 +664,7 @@ export default function App() {
   }
   async function revokeAnalysisPermission() {
     // The worker revokes the grant and removes all captured attachments/selection together.
-    return Boolean(await run({ type: 'allow-analysis', authorized: false }));
+    return Boolean(await run({ type: 'allow-analysis', authorized: false, session: status.session }));
   }
   async function revokeContinuousInput(input: 'audio' | 'vision') {
     if (manual && input === 'audio') return Boolean(await run({ type: 'pause', speechOnly: true }));
@@ -739,7 +740,7 @@ export default function App() {
       {askComposer}
     </div>
   );
-  const inputTools = <AnalysisTools status={status} busy={busy} shortcut={shortcut} run={run} />;
+  const inputTools = <AnalysisTools status={status} busy={busy} shortcut={shortcut} run={run} authorizationRequest={analysisAuthorizationRequest} />;
   const recentAnswers = (
     <ConversationFeed
       key={status.session ?? 'session-feed'}
@@ -1546,6 +1547,7 @@ export default function App() {
         <section className="stack live-popup" aria-label="Session controls">
           <div className="live-toolbar">
             <AnalysisTools
+              authorizationRequest={analysisAuthorizationRequest}
               status={status}
               busy={busy}
               shortcut={shortcut}
