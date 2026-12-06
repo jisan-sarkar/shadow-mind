@@ -189,8 +189,7 @@ export default function App() {
     updates.onmessage = ({ data }) => {
       const result = aiCapabilitiesSchema.safeParse(data);
       if (result.success) {
-        capabilityRequest?.abort();
-        show(result.data.configuration);
+        refresh();
       }
     };
     const refresh = () => {
@@ -1917,11 +1916,7 @@ export default function App() {
               <button
                 className="quiet"
                 type="button"
-                onClick={() =>
-                  void chrome.tabs
-                    .create({ url: chrome.runtime.getURL('options.html#ai') })
-                    .catch(() => setError('Could not open AI Configuration.'))
-                }
+                onClick={() => setNestedPage('ai')}
               >
                 Open AI Configuration
               </button>

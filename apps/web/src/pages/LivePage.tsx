@@ -188,6 +188,36 @@ export default function LivePage() {
   const hasEnabledInput =
     live?.capabilities &&
     (live.capabilities.speech !== 'off' || live.capabilities.vision !== 'off');
+  if (session.invited) return (
+    <main className="live-shell companion-reader" id="main-content" tabIndex={-1}>
+      <header className="topbar">
+        <h1 className="brand"><img src="/logo.svg" alt="" width="23" height="23" /> Shadow Mind</h1>
+        <div className="connection">
+          <span className="connection-status" role="status">{status}</span>
+          <button type="button" onClick={() => { if (window.confirm('Leave this display?')) void session.disconnect(); }}>Leave</button>
+        </div>
+      </header>
+      <div className="feed" ref={viewport} onScroll={handleScroll} tabIndex={0} role="region" aria-label="Live answers">
+        <p className="sr-only" aria-live="polite">{announcement}</p>
+        {feedNotice && <p className="feed-notice" role="status">{feedNotice}</p>}
+        {!latest && <div className="empty-feed"><h2>Ready for your question</h2><p className="muted">Answers appear here from the connected session.</p></div>}
+        <ol className="answers" ref={list}>
+          {[...(live?.cards ?? [])].reverse().map(card => (
+            <li className="answer" data-answer-id={card.id} key={card.id}>
+              <article aria-labelledby={`question-${card.id}`}>
+                <div className="answer-heading"><h2 id={`question-${card.id}`}>{card.question}</h2></div>
+                {card.source && <p className="muted answer-source">{liveSourceLabels[card.source]}</p>}
+                {card.status !== 'completed' && <p className="muted answer-status">{cardStatus[card.status]}</p>}
+                {card.text && <Suspense fallback={<p className="fallback-answer">{card.text}</p>}><AnswerContent text={card.text}/></Suspense>}
+              </article>
+            </li>
+          ))}
+        </ol>
+        {live?.historyTrimmed && <p className="feed-notice">Older answers have expired.</p>}
+      </div>
+      {!atLatest && <button type="button" className="jump" onClick={jumpToLatest}>↑ Jump to latest</button>}
+    </main>
+  );
   return (
     <main className="live-shell" id="main-content" tabIndex={-1}>
       <header className="topbar">

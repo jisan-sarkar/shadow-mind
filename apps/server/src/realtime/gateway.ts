@@ -523,9 +523,7 @@ export class RealtimeGateway {
     if (!isEventAllowed(identity.role, event.type)) throw new AppError('FORBIDDEN');
     if (
       identity.invited &&
-      (event.type === 'session.end' ||
-        event.type === 'viewer.ready' ||
-        (event.type === 'live.controls' && event.action.type === 'view'))
+      event.type !== 'ping' && event.type !== 'session.sync' && event.type !== 'live.sync'
     )
       throw new AppError('FORBIDDEN');
     const id = identity.sessionId;

@@ -317,7 +317,7 @@ export function SingleAnswerReader({ live, request, disabled, audioBlocked, onRe
   const unread = index > 0 && latestWhenBrowsing !== latest;
   const lastWheel = useRef(-Infinity);
   const restoreReadingFocus = useRef(false);
-  const nav = useRef({ index, count: cards.length, move: (_direction: number) => {} });
+  const nav = useRef<{ index: number; count: number; move: (direction: number) => void }>({ index, count: cards.length, move: () => {} });
   function select(next: number) {
     if (next < 0 || next >= cards.length || next === index) return;
     if (index === 0 && next > 0) setLatestWhenBrowsing(latest ?? null);

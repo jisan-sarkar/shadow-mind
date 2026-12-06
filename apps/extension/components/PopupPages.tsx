@@ -158,8 +158,8 @@ function AppearancePage() {
     <section className="nested-section"><h2>Answer font size</h2><div className="nested-grid">{(['small','medium','large'] as const).map(size => <button key={size} type="button" disabled={pending} aria-pressed={appearance.answerSize===size} onClick={()=>void save({answerSize:size})}>{size}</button>)}</div><div className="nested-confirm" style={{fontSize:'var(--answer-size)'}}>An API allows applications to communicate.</div></section>
     <section className="nested-section"><h2>Overlay appearance</h2>
       <label className="nested-row">Default size<select disabled={pending} value={appearance.overlaySize} onChange={e=>void save({overlaySize:e.target.value as typeof appearance.overlaySize},true)}>{(['compact','medium','large'] as const).map(v=><option key={v}>{v}</option>)}</select></label>
-      <label className="nested-field">Background opacity · {appearance.overlayOpacity}%<input type="range" min={75} max={100} step={5} disabled={pending} value={appearance.overlayOpacity} onChange={e=>void save({overlayOpacity:Number(e.target.value)})}/></label>
-      <div className="nested-row"><small role="status">{notice || 'Changes save automatically'}</small><button type="button" className="quiet" disabled={pending} onClick={()=>void save({answerSize:defaultAppearance.answerSize,overlaySize:defaultAppearance.overlaySize,overlayOpacity:defaultAppearance.overlayOpacity},true)}>Restore defaults</button></div>
+      <label className="nested-field">Background opacity · {appearance.overlayOpacity ?? 85}%<input type="range" min={75} max={100} step={5} disabled={pending} value={appearance.overlayOpacity ?? 85} onChange={e=>void save({overlayOpacity:Number(e.target.value)})}/></label>
+      <div className="nested-row"><small role="status">{notice || 'Changes save automatically'}</small><button type="button" className="quiet" disabled={pending} onClick={()=>void save({answerSize:defaultAppearance.answerSize,overlaySize:defaultAppearance.overlaySize,overlayOpacity:defaultAppearance.overlayOpacity ?? 85},true)}>Restore defaults</button></div>
     </section>
   </>;
 }
@@ -176,7 +176,7 @@ function ShortcutsPage() {
   },[]);
   const essential=['assistant-toggle','audio-toggle','video-toggle','capture-and-answer'];
   return <div className="nested-shortcuts">
-    {Object.entries(commands).filter(([id])=>expanded||essential.includes(id)).map(([id,command])=><div className="nested-row" key={id}><span>{command.name}</span><kbd>{error?'Unavailable':bindings===undefined?'Loading…':bindings[id]||'Unassigned'}</kbd></div>)}
+    {Object.entries(commands).filter(([id])=>expanded||essential.includes(id)).map(([id,command])=><div className="nested-row" key={id}><span>{command.name}</span><kbd>{error?'Unavailable':bindings===undefined?'Loading…':Object.hasOwn(bindings,id)?bindings[id]||'Unassigned':'Unknown'}</kbd></div>)}
     <button type="button" className="quiet" onClick={()=>setExpanded(!expanded)}>{expanded?'Show less':'More shortcuts'}</button>
     <button type="button" onClick={()=>void chrome.tabs.create({url:'chrome://extensions/shortcuts'}).catch(()=>setError(true))}>Manage shortcuts</button>
     {error && <small role="alert">Browser shortcut access unavailable. Open chrome://extensions/shortcuts.</small>}
@@ -253,7 +253,7 @@ export function PopupPages(props: Props) {
   return <main className="popup connected-popup b04-popup nested-popup" aria-label={labels[page]}>
     <header className="nested-header"><button className="icon" type="button" aria-label="Back" onClick={back}><SessionIcon name="back"/></button><h1 ref={header} tabIndex={-1}>{labels[page]}</h1><button type="button" className="icon" aria-label="Return to workspace" onClick={props.onClose}><SessionIcon name="close"/></button></header>
     <div className="nested-body">
-      {page==='settings'&&(['ai','behavior','appearance','privacy'] as const).map(id=><button key={id} className="nested-link" type="button" onClick={()=>go(id)}><SessionIcon name={id==='ai'?'settings':id==='behavior'?'settings':id==='appearance'?'overlay':'settings'}/><span>{labels[id]}</span><SessionIcon name="chevron"/></button>)}
+      {page==='settings'&&(['ai','behavior','appearance','privacy'] as const).map(id=><button key={id} className="nested-link" type="button" onClick={()=>go(id)}><SessionIcon name={id==='ai'?'spark':id==='behavior'?'controls':id==='appearance'?'overlay':'shield'}/><span>{labels[id]}</span><SessionIcon name="chevron"/></button>)}
       {page==='ai'&&<ProviderPage active={props.active}/>}
       {page==='behavior'&&<BehaviorPage/>}
       {page==='appearance'&&<AppearancePage/>}

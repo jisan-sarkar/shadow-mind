@@ -340,6 +340,8 @@ describe('realtime gateway', () => {
       }),
     ).toMatchObject({ type: 'error', error: { code: 'FORBIDDEN' } });
 
+    expect(await phone.request({ type: 'live.controls', action: { type: 'pause' } })).toMatchObject({ type: 'error', error: { code: 'FORBIDDEN' } });
+    expect(await desktop.request({ type: 'ask.action', action: { type: 'submit', authorizedUse: true, input: { text: 'Guest fixture', images: [], documents: [] } } })).toMatchObject({ type: 'error', error: { code: 'FORBIDDEN' } });
     const clients = [capture, desktop, phone];
     const completed = clients.map((client) =>
       client.waitFor(

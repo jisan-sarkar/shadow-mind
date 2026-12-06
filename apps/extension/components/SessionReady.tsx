@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom';
 const paths = {
   overlay: 'M3 4h18v16H3zM12 10h9v10',
   back: 'M15 6l-6 6 6 6',
+  chevron: 'M9 6l6 6-6 6',
   shield: 'M12 3l8 3v6c0 5-8 9-8 9s-8-4-8-9V6z',
   spark: 'M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2z',
   folder: 'M3 6h7l2 2h9v12H3z',

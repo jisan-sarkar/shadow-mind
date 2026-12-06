@@ -1046,3 +1046,8 @@ html:not([data-popup-tab]) body:has(.nested-popup) { width: 400px; }
 .nested-shortcuts { display: grid; gap: 8px; }
 .nested-shortcuts kbd { font: inherit; font-size: 11px; background: var(--soft); padding: 4px 6px; border-radius: 5px; }
 .nested-danger { color: var(--danger); }
+
+.nested-popup .nested-grid:has(button[aria-pressed]) button[aria-pressed='true'] { border-color: var(--accent); background: var(--soft); }
+.nested-popup .nested-row select { text-transform: capitalize; }
+.nested-popup .nested-body > h2 { font-size: 14px; }
+.nested-popup .nested-section h2 { font-size: 14px; }

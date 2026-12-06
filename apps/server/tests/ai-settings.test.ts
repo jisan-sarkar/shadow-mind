@@ -126,6 +126,25 @@ function mockProviders() {
   return requests;
 }
 
+it('uses a personal key only in its own session and keeps shared administration protected', async () => {
+  const requests = mockProviders();
+  app = buildApp(config());
+  const personalProvider = { primary: 'openai', key: 'fictional-personal-openai', model: 'personal-model' };
+  const body = { version: PROTOCOL_VERSION, intent: 'pair', personalProvider };
+  expect((await post('/api/sessions', body, '', 'https://untrusted.example')).statusCode).toBe(403);
+  expect((await post('/api/ai/personal/test', { ...personalProvider, endpoint: 'https://untrusted.example' }, '')).statusCode).toBe(400);
+  expect((await post('/api/ai/personal/test', personalProvider, '')).statusCode).toBe(200);
+  expect(requests.every(item => item.target.hostname === 'api.openai.com')).toBe(true);
+  const own = await post('/api/sessions', body, '');
+  expect(own.statusCode).toBe(201);
+  expect(own.body).not.toContain(personalProvider.key);
+  const personal = app.sessions.providers(own.json().sessionId);
+  const shared = app.sessions.providers(app.sessions.create().sessionId);
+  expect(personal).not.toBe(shared);
+  expect((await post(aiSettingsPaths.settings, {}, '')).statusCode).toBe(401);
+  expect((await post(aiSettingsPaths.settings)).json()).toMatchObject({ primary: 'groq' });
+});
+
 it('pins provider bundles and restores saved precedence after restart', async () => {
   const requests = mockProviders();
   app = buildApp(config());
