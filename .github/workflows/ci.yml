@@ -116,6 +116,19 @@ jobs:
             ${{ runner.temp }}/shadow-mind-ui-shots/v617-connected-*.png
             ${{ runner.temp }}/shadow-mind-ui-shots/v617-connected-measurements.json
           if-no-files-found: warn
+      - name: V6.17 Batch 05 initial composer and feed parity
+        run: node tests/native/composer-feed-ui.mjs
+        env:
+          SHADOW_MIND_UI_SHOTS: ${{ runner.temp }}/shadow-mind-ui-shots
+      - name: Save Batch 05 parity evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shadow-mind-batch05-parity
+          path: |
+            ${{ runner.temp }}/shadow-mind-ui-shots/v617-composer-*.png
+            ${{ runner.temp }}/shadow-mind-ui-shots/v617-composer-measurements.json
+          if-no-files-found: warn
       - name: Native Chromium extension integration tests
         id: native
         if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
