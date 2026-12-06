@@ -83,6 +83,7 @@ export default function App() {
   const live: LiveSnapshot | null =
     status.phase === 'ready' && feed?.session === status.session ? (feed?.live ?? null) : null;
   const [screen, setScreen] = useState<'session' | 'actions' | 'ready'>('session');
+  const [retryQuestion, setRetryQuestion] = useState<{ session: string; text: string }>();
   const [shareOpen, setShareOpen] = useState(false);
   const [endConfirmOpen, setEndConfirmOpen] = useState(false);
   const shareButton = useRef<HTMLButtonElement>(null);
@@ -517,6 +518,9 @@ export default function App() {
       request={askRequest}
       live={live}
       compact
+      popupStyle
+      retryQuestion={retryQuestion?.session === status.session ? retryQuestion : undefined}
+      analyzeFrame={visionState === 'active' && !busy ? () => run({ type: 'capture-answer' }) : undefined}
       disabled={
         (!askOpen && status.viewerMode !== 'live') ||
         Boolean(masterPaused) ||
@@ -606,6 +610,9 @@ export default function App() {
     <ConversationFeed
       key={status.session ?? 'session-feed'}
       id="popup-session"
+      popupStyle
+      answerCount={live?.cards.length ?? 0}
+      paused={Boolean(masterPaused)}
       conversation={live?.conversation}
     >
       <Suspense
@@ -620,6 +627,11 @@ export default function App() {
           request={askRequest}
           disabled={Boolean(masterPaused)}
           audioBlocked={audioState === 'active' || audioState === 'authorization'}
+          onRetry={(question) => {
+            if (!status.session) return;
+            setAskOpen(true);
+            setRetryQuestion({ session: status.session, text: question });
+          }}
         />
       </Suspense>
     </ConversationFeed>
