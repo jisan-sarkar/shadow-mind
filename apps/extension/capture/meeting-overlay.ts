@@ -364,6 +364,7 @@ export function renderMeetingOverlay(data: OverlayRender | null): boolean {
       if (!created.current.visible || !created.current.session || control.disabled || control.getAttribute('aria-busy') === 'true') return;
       const session = created.current.session;
       control.setAttribute('aria-busy', 'true');
+      if (control === mode) mode.disabled = true;
       feedback.textContent = '';
       void chrome.runtime
         .sendMessage({
