@@ -1,6 +1,6 @@
 # V6.17 UI parity — implementation preflight
 
-Status: Batches 00–04 retain scoped approvals. Batches 05–08 source implementation passes completed within existing contracts; verification intentionally deferred at owner direction. Batch 09 implementation in progress. Full release parity, merge and deployment remain blocked.
+Status: Batches 00–04 retain scoped approvals. Batches 05–09 source implementation passes completed within existing contracts; verification intentionally deferred at owner direction. Batch 10 implementation in progress. Full release parity, merge and deployment remain blocked.
 
 ## Current scope — extension UI/UX only (owner direction)
 
@@ -29,7 +29,7 @@ No further implementation batches may begin until the earliest outstanding batch
 
 A batch is complete only when every in-scope state and interaction is enumerated, implemented, rendered in the same Chromium version, OS/font environment, device scale, viewport, data and focus state as the frozen V6.17 reference, and reviewed against the original effective HTML/CSS/JS. Capture both actual and reference surfaces (not surrounding browser or review UI), compare screenshots, computed styles, geometry, icons, wording and layout, and verify keyboard/focus, overflow, responsiveness, disclosure and error interactions. Record every discrepancy and correct it before sign-off. No arbitrary visual tolerance or unsupported percentage of parity. Browser-owned surfaces retain their native presentation. Run applicable automated UI and regression checks, document any unrelated failures separately, and require user approval before starting the next batch. Do not merge incomplete or failing work.
 
-Current implementation gate: the owner instructed us to skip routine CI verification and monitoring, continue after implementation completion, and keep backend/main/dev untouched. This supersedes the CI-before-advancement requirement for this implementation pass only; exact parity evidence remains necessary for later verified approval. Batch 09 is in progress. The earlier credential-removal native locator and new maintenance disclosure have been aligned in source, not verified.
+Current implementation gate: owner-directed implementation-first pass; skip routine CI verification and monitoring, continue after source implementation completion, keep backend/main/dev untouched. Exact parity evidence remains necessary for later verified approval. Batch 10 is in progress. The earlier credential-removal native locator and new maintenance disclosure have been aligned in source, not verified.
 
 ## Frozen reference and branch
 
@@ -183,3 +183,14 @@ CI run 47568825134, tested revision `eee426e6074893747ce249cd1eb8d82314f917e6`, 
 
 - Audited the effective B09 reference against AnswerBehavior and extension Settings. Initial extension-only implementation adds the automatic/on-demand segmented radio control with accurate context-sensitive help, reference heading/copy and responsive preference grid. Existing AnswerPreferences schema and shared Web Companion presentation retained. Existing voice playback remains available, including audio-capture preview restrictions.
 - Remaining: reference switch and advanced group presentation, dynamic detection and recorded-question help, text input commit behavior, context link, feedback and scoped restore-defaults action (must preserve capture sampling, appearance, voice playback, credentials and context profiles); preserve real persistence and read/write failure recovery. No simulated controls or feedback in production. Batch 10 follows only after source implementation completion.
+
+## Batch 09 — implementation pass completion (verification deferred)
+
+- Extension-only AI Behavior controls implement the V6.17 segmented mode, response length/tone, language and transcription selectors, question detection sensitivity and language, duplicate suppression, adaptive formatting, session context and recorded-question context switches. Exclusion from automatic context is disabled when recorded-question context is off. Text commits on blur/Enter with schema validation; invalid text restores the prior displayed value. Shared Web Companion layout remains unchanged.
+- Existing autosave storage, serialized writes, rollback and read recovery remain authoritative. The extension disables edits during pending writes and shows actual loading/saving/saved/error feedback; saved status expires after three seconds. Context opens the existing authorized Web Companion route, and the existing voice playback panel and restrictions remain accessible; these are intentional retained functionality. No simulated state is used.
+- Restore defaults requires explicit confirmation and resets only the enumerated AI Behavior fields, retaining the current stored-in-page visualSampleMs (including absence) and all separate storage keys. Cancel leaves current values intact. As with existing storage writes, this is not an atomic cross-window transaction. Native source assertions cover cancellation, scoped reset, cadence preservation and dependent switch disabling. Source changes at 6c6ba248c557e51d85fa86924d6c43e40301bc5d. No CI, build, native tests or screenshot comparisons were executed. Visual and regression acceptance remains unverified.
+
+## Batch 10 — Shortcuts (in progress)
+
+- Effective B10 reference reviewed against real ShortcutSettings and commands registry. Initial browser assignment card reports actual chrome.commands.getAll results and groups the 13 existing commands into Session, Capture and Interface without changing bindings, registration or authorization. Existing direct Chrome shortcuts manager opening is retained.
+- Remaining: individual keycaps and unavailable/unassigned distinctions, loading/retry and refresh-on-return behavior, accessible disclosure and troubleshooting, address fallback/copy, permission notice and responsive styling. Preserve real browser restrictions and do not simulate default assignments. Batch 11 follows only after source implementation completion.
