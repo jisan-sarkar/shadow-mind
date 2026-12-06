@@ -130,8 +130,8 @@ function Fixture() {
           ]}
           onSettings={() => note('Settings')}
           onHistory={() => note('Session history')}
-          onSupport={() => note('Troubleshooting')}
-          onAbout={() => note('About & Help')}
+          onShare={() => note('Share session')}
+          onShortcuts={() => note('Keyboard shortcuts')}
         />
         {state === 'ending' ? (
           <SessionEnding />

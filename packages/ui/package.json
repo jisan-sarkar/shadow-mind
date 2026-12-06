@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./ask.css": "./src/ask.css",
+    "./navigation.css": "./src/navigation.css",
     "./ai-configuration.css": "./src/ai-configuration.css"
   },
   "dependencies": {

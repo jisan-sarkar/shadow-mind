@@ -1,5 +1,6 @@
 @import '@shadow-mind/shared/ui-tokens.css';
 @import './foundation.css';
+@import '@shadow-mind/ui/navigation.css';
 
 :root {
   --control: var(--soft);

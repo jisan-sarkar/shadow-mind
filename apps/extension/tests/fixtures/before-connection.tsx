@@ -97,8 +97,9 @@ function Fixture() {
         onSettings={() => setAction('Settings')}
         onConfigure={() => setAction('Configure AI')}
         onTroubleshooting={() => setAction('Troubleshooting')}
-        onAbout={() => setAction('About & Help')}
         onHistory={() => setAction('Session history')}
+        onShare={() => setAction('Share session')}
+        onShortcuts={() => setAction('Keyboard shortcuts')}
         onManageProfiles={() => setAction('Manage profiles')}
         onRetry={() => setState('checking')}
         onCompanion={() => setAction('Open Web Companion')}

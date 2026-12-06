@@ -1,3 +1,4 @@
+import { WorkspaceHeaderActions } from '@shadow-mind/ui';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
 import { SessionIcon } from './SessionReady';
@@ -143,47 +144,24 @@ function PopupMenu({
 }
 
 export function ConnectedHeader({
-  shareButton,
   moreButton,
   onShare,
-  showShare = true,
-  shareInMenu = false,
-  compactMenu = false,
   statusLabel = 'Connected',
   statusTone = 'good',
   onSettings,
   onHistory,
-  onQuickCommands,
-  onSupport,
-  onAbout,
+  onShortcuts,
 }: {
-  shareButton: RefObject<HTMLButtonElement | null>;
-  moreButton?: RefObject<HTMLButtonElement | null>;
+  moreButton?: RefObject<HTMLButtonElement | null> | undefined;
   onShare: () => void;
-  showShare?: boolean;
-  shareInMenu?: boolean;
-  compactMenu?: boolean;
   statusLabel?: string;
   statusTone?: 'good' | 'warn' | 'pending';
   onSettings: () => void;
   onHistory: () => void;
-  onQuickCommands: () => void;
-  onSupport: () => void;
-  onAbout: () => void;
+  onShortcuts: () => void;
 }) {
-  const [open, setOpen] = useState(false);
-  const localTrigger = useRef<HTMLButtonElement>(null);
-  const trigger = moreButton ?? localTrigger;
-  const menuId = useId();
-  const close = useCallback(
-    (restoreFocus = false) => {
-      setOpen(false);
-      if (restoreFocus) trigger.current?.focus({ preventScroll: true });
-    },
-    [trigger],
-  );
   return (
-    <header className="pre-header b04-header">
+    <header className="pre-header b04-header sm-header-host">
       <div className="pre-brand">
         <svg className="pre-brand-mark" viewBox="0 0 64 64" aria-hidden="true">
           <rect width="64" height="64" rx="18" fill="#f1f1f2" />
@@ -200,63 +178,14 @@ export function ConnectedHeader({
           <i aria-hidden="true" />
           {statusLabel}
         </span>
-        {showShare && (
-          <button
-            className="icon v617-share-action"
-            type="button"
-            ref={shareButton}
-            aria-label="Share session"
-            title="Share session"
-            onClick={onShare}
-          >
-            <SessionIcon name="share" />
-          </button>
-        )}
-        <button
-          className="icon"
-          type="button"
-          aria-label="Settings"
-          title="Settings"
-          onClick={onSettings}
-        >
-          <SessionIcon name="settings" />
-        </button>
-        <button
-          ref={trigger}
-          className="icon"
-          type="button"
-          aria-label="More actions"
-          title="More actions"
-          aria-controls={menuId}
-          aria-expanded={open}
-          onClick={() => setOpen(!open)}
-        >
-          <SessionIcon name="menu" />
-        </button>
+        <WorkspaceHeaderActions
+          triggerRef={moreButton}
+          onSettings={onSettings}
+          onShare={onShare}
+          onHistory={onHistory}
+          onShortcuts={onShortcuts}
+        />
       </div>
-      <PopupMenu
-        id={menuId}
-        label="More actions"
-        className="b04-more"
-        open={open}
-        onClose={close}
-        trigger={trigger}
-        actions={[
-          ...(shareInMenu
-            ? [{ label: 'Share session', icon: <SessionIcon name="share" />, action: onShare }]
-            : []),
-          { label: 'Session history', icon: <SessionIcon name="history" />, action: onHistory },
-          {
-            label: compactMenu ? 'Keyboard shortcuts' : 'Quick commands',
-            icon: <ConnectedIcon name="keyboard" />,
-            action: onQuickCommands,
-          },
-          ...(!compactMenu ? [
-            { label: 'Troubleshooting', icon: <SessionIcon name="wrench" />, action: onSupport },
-            { label: 'About & Help', icon: <SessionIcon name="help" />, action: onAbout },
-          ] : []),
-        ]}
-      />
     </header>
   );
 }

@@ -1,3 +1,4 @@
+import { SettingsNavigation } from '@shadow-mind/ui';
 import { useEffect, useRef, useState } from 'react';
 import {
   answerPreferencesKey, answerPreferencesSchema, defaultAnswerPreferences,
@@ -28,6 +29,7 @@ type Props = {
   permissions: SessionPermission[]; revokeAll: () => Promise<boolean>;
   invitation?: SessionInvitation | undefined; instructions: string;
   onInstructions: (text: string) => void; saveInstructions: (text: string) => Promise<boolean>;
+  onSupport: () => void; onAbout: () => void;
 };
 
 function ProviderPage({ active }: { active: boolean }) {
@@ -263,12 +265,12 @@ export function PopupPages(props: Props) {
   return <main className="popup connected-popup b04-popup nested-popup" aria-label={labels[page]}>
     <header className="nested-header"><button className="icon" type="button" aria-label="Back" onClick={back}><SessionIcon name="back"/></button><h1 ref={header} tabIndex={-1}>{labels[page]}</h1><button type="button" className="icon" aria-label="Return to workspace" onClick={props.onClose}><SessionIcon name="close"/></button></header>
     <div className="nested-body">
-      {page==='settings'&&(['ai','behavior','appearance','privacy'] as const).map(id=><button key={id} className="nested-link" type="button" onClick={()=>go(id)}><SessionIcon name={id==='ai'?'spark':id==='behavior'?'controls':id==='appearance'?'overlay':'shield'}/><span>{labels[id]}</span><SessionIcon name="chevron"/></button>)}
-      {page==='ai'&&<ProviderPage active={props.active}/>}
+      {page==='settings'&&<SettingsNavigation onSelect={go}/>}
+      {page==='ai'&&<><ProviderPage active={props.active}/><section className="nested-section"><h2>Server &amp; support</h2><button type="button" onClick={props.onSupport}>Troubleshooting</button><button type="button" onClick={props.onAbout}>About &amp; Help</button></section></>}
       {page==='behavior'&&<BehaviorPage/>}
       {page==='appearance'&&<AppearancePage/>}
       {page==='privacy'&&<PrivacyPage permissions={props.permissions} busy={props.busy} revokeAll={props.revokeAll}/>}
-      {page==='share'&&<SessionShare inlineLink invitation={props.invitation} heading="Invite link"/>}
+      {page==='share'&&<>{!props.active&&<p role="status">Create a session to get an invitation link.</p>}<SessionShare inlineLink invitation={props.invitation} heading="Invite link"/></>}
       {page==='history'&&<HistoryPage onRecord={id=>{setRecord(id);go('record');}}/>}
       {page==='record'&&<RecordPage id={record} onDeleted={back}/>}
       {page==='shortcuts'&&<ShortcutsPage/>}

@@ -1,4 +1,5 @@
 @import '@shadow-mind/shared/ui-tokens.css';
+@import '@shadow-mind/ui/navigation.css';
 
 :root {
   --canvas: var(--bg);

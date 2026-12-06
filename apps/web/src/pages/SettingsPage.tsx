@@ -1,13 +1,15 @@
-import { useState } from 'react';
-import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   AiConfiguration,
   AnswerBehavior,
   AnswerVoice,
   createAiSettingsClient,
   ServerStatus,
-  settingsSections,
-  SettingsNavIcon,
+  SettingsNavigation,
+  WorkspaceIcon,
+  workspaceSettings,
+  workspaceActions,
 } from '@shadow-mind/ui';
 import {
   defaultAnswerPreferences,
@@ -20,14 +22,20 @@ import { useSession } from '../session/useSession';
 import { HistorySettingsPage } from './HistoryPage';
 
 const aiClient = createAiSettingsClient('', dashboardToken);
-const webSettings = settingsSections.filter(([key]) => key !== 'capture' && key !== 'shortcuts');
+const extraSections = [['voice', 'Voice playback'], ['server', 'Server & support']] as const;
 
 export default function SettingsPage() {
   const [params] = useSearchParams();
-  const { hash } = useLocation();
+  const { hash, state } = useLocation();
+  const navigate = useNavigate();
   const section = params.get('section');
-  const current = webSettings.find(([key]) => section === key) ?? webSettings[0]!;
-  const { phase, controls, setPreferences, capture } = useSession();
+  const key = section === 'data' ? 'privacy' : section;
+  const current = [...workspaceSettings, ...workspaceActions, ...extraSections].find(([id]) => id === key);
+  const { phase, controls, setPreferences, capture, invited } = useSession();
+  const title = useRef<HTMLHeadingElement>(null);
+  const destination = typeof state?.returnTo === 'string' && /^\/(?!\/)/.test(state.returnTo) && !state.returnTo.startsWith('/settings') ? state.returnTo : '/live';
+  const close = () => navigate(destination, { replace: true });
+  const open = (id?: string) => { setNotice(''); navigate('/settings' + (id ? '?section=' + id : ''), { state }); };
   const [preferences, setDefaults] = useState(() => {
     try {
       return answerPreferencesSchema.parse(
@@ -43,35 +51,36 @@ export default function SettingsPage() {
     controls?.audio === 'authorization' ||
     (capture === 'active' && !controls) ||
     phase === 'reconnecting';
-  if (section === 'capture') return <Navigate to="/live" replace />;
-  if (section === 'shortcuts') return <Navigate to="/settings?section=server" replace />;
+  useEffect(() => { title.current?.focus({ preventScroll: true }); }, [key]);
+  useEffect(() => {
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.defaultPrevented) {
+        event.preventDefault();
+        navigate(destination, { replace: true });
+      }
+    };
+    window.addEventListener('keydown', escape);
+    return () => window.removeEventListener('keydown', escape);
+  }, [destination, navigate]);
+  if (invited || section === 'capture') return <Navigate to="/live" replace />;
+  if (section === 'history') return <Navigate to="/history" replace />;
   return (
     <main id="main-content" tabIndex={-1} className="history-shell management-shell settings-page">
-      <header className="history-header">
-        <h1>Settings</h1>
+      <header className="sm-web-settings-header">
+        <button className="icon" type="button" aria-label="Back" onClick={() => current ? open() : close()}><WorkspaceIcon name="back" /></button>
+        <h1 ref={title} tabIndex={-1}>{current?.[1] ?? 'Settings'}</h1>
+        <button className="icon" type="button" aria-label="Return to workspace" onClick={close}><WorkspaceIcon name="close" /></button>
       </header>
-      <div className="settings-layout">
-        <nav aria-label="Settings categories">
-          {webSettings.map(([key, label]) => (
-            <Link
-              key={key}
-              to={'/settings?section=' + key}
-              aria-current={key === current[0] ? 'page' : undefined}
-              onClick={() => setNotice('')}
-            >
-              <SettingsNavIcon section={key} />
-              <span>{label}</span>
-            </Link>
-          ))}
-        </nav>
+      {!current ? <SettingsNavigation onSelect={open} /> : (
         <div className="settings-content" key={current[0]}>
           {current[0] === 'ai' ? (
             <AiConfiguration key={hash} client={aiClient}>
               <Link to="/usage?view=settings">Usage limits and model routing</Link>
+              <button type="button" onClick={() => open('server')}>Server &amp; support</button>
             </AiConfiguration>
           ) : (
             <section aria-labelledby="settings-section-title">
-              <h2 id="settings-section-title">{current[1]}</h2>
+              <h2 id="settings-section-title" className="sr-only">{current[1]}</h2>
               {current[0] === 'behavior' && (
                 <>
                   <p>
@@ -107,6 +116,7 @@ export default function SettingsPage() {
                     Applies to this browser companion. Set the extension’s appearance separately.
                   </p>
                   <AppearanceSettings expanded />
+                  <button type="button" onClick={() => open('voice')}>Voice playback</button>
                 </>
               )}
               {current[0] === 'voice' && (
@@ -122,7 +132,9 @@ export default function SettingsPage() {
                   />
                 </>
               )}
-              {current[0] === 'data' && <HistorySettingsPage />}
+              {current[0] === 'privacy' && <><p>Manage capture permissions in the Shadow Mind extension. The web companion cannot authorize or revoke extension capture.</p><HistorySettingsPage /></>}
+              {current[0] === 'share' && <p role="status">{phase === 'connected' ? 'Open Share session in the Shadow Mind extension to copy the invitation link or scan the QR code. Invitation creation stays with the session owner.' : 'Create or connect to a session in the Shadow Mind extension to get an invitation link.'}</p>}
+              {current[0] === 'shortcuts' && <><p>Keyboard shortcuts are managed by Chrome for the installed Shadow Mind extension.</p><p>Open Shadow Mind → More actions → Keyboard shortcuts to view actual assignments and manage shortcuts.</p></>}
               {current[0] === 'server' && (
                 <>
                   <ServerStatus endpoint={location.origin}>
@@ -145,7 +157,8 @@ export default function SettingsPage() {
             </section>
           )}
         </div>
-      </div>
+      )}
+      <footer className="sm-web-settings-footer"><span role="status">{phase === 'connected' ? 'Session connected' : 'No active session'}</span><button type="button" onClick={close}>Workspace</button></footer>
     </main>
   );
 }

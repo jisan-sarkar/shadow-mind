@@ -47,7 +47,6 @@ const states = [
   ['failed-details', 'session-failed'],
   ['disconnected-details', 'reconnect'],
   ['reconnecting-details', 'pair-reconnecting'],
-  ['ready-menu', 'session-ready'],
   ['qr-hidden', 'session-ready'],
   ['full-link', 'session-ready'],
   ['share-dialog', 'session-ready'],
@@ -64,7 +63,6 @@ const selectors = [
   ['.brand-name', '.pre-brand strong'],
   ['.batch02-status', '.pre-status'],
   ['.batch02-details', '.pre-details'],
-  ['.batch02-menu', '.pre-menu'],
   ['.batch03-content', '.v617-session-content'],
   ['.idle-copy h2', '.pre-heading h2'],
   ['.idle-copy p', '.pre-heading p'],
@@ -392,6 +390,10 @@ try {
   await actual.setViewportSize({ width: 420, height: 850 });
   await actual.reload();
   await expect(popup.locator('.pre-header')).toHaveCSS('height', '56px');
+  await popup.getByRole('button', { name: 'More actions' }).click();
+  await expect(popup.locator('.sm-more-menu button')).toHaveText(['Share session', 'Session history', 'Keyboard shortcuts']);
+  await actual.keyboard.press('Escape');
+  await expect(popup.getByRole('button', { name: 'More actions' })).toBeFocused();
   await expect(popup.locator('.v617-qr > svg')).toHaveCSS('width', '144px');
   await popup.getByRole('button', { name: 'Hide QR code' }).click();
   await expect(popup.locator('.v617-qr')).toBeHidden();

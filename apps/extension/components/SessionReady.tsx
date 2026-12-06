@@ -1,3 +1,4 @@
+import { WorkspaceHeaderActions } from '@shadow-mind/ui';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -52,8 +53,8 @@ export function SessionHeader({
   details,
   onSettings,
   onHistory,
-  onSupport,
-  onAbout,
+  onShare,
+  onShortcuts,
   connectionNote = 'Connection status reflects the current extension session.',
   lifecycle,
   compact = false,
@@ -65,17 +66,16 @@ export function SessionHeader({
   details: readonly (readonly [string, string])[];
   onSettings: () => void;
   onHistory: () => void;
-  onSupport: () => void;
-  onAbout: () => void;
+  onShare: () => void;
+  onShortcuts: () => void;
 }) {
-  const [panel, setPanel] = useState<'details' | 'menu' | null>(null);
+  const [panel, setPanel] = useState<'details' | null>(null);
   const id = useId();
   const statusButton = useRef<HTMLButtonElement>(null);
-  const menuButton = useRef<HTMLButtonElement>(null);
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!panel) return;
-    const trigger = panel === 'details' ? statusButton : menuButton;
+    const trigger = statusButton;
     const escape = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault();
@@ -95,7 +95,7 @@ export function SessionHeader({
   }, [panel]);
   return (
     <div ref={root} className="v617-session-header">
-      <header className={lifecycle ? 'pre-header v617-lifecycle-header' : 'pre-header'}>
+      <header className={lifecycle ? 'pre-header v617-lifecycle-header sm-header-host' : 'pre-header sm-header-host'}>
         <div className="pre-brand">
           <svg className="pre-brand-mark" viewBox="0 0 64 64" aria-hidden="true">
             <rect width="64" height="64" rx="18" fill="#f1f1f2" />
@@ -139,27 +139,13 @@ export function SessionHeader({
               {compact && state === 'Session active' ? 'Connected' : state}
             </button>
           )}
-          <button
-            type="button"
-            className="icon"
-            title="Settings"
-            aria-label="Settings"
-            onClick={onSettings}
-          >
-            <SessionIcon name="settings" />
-          </button>
-          <button
-            type="button"
-            className="icon"
-            aria-label="More actions"
-            title="More actions"
-            ref={menuButton}
-            aria-expanded={panel === 'menu'}
-            aria-controls={id + '-menu'}
-            onClick={() => setPanel(panel === 'menu' ? null : 'menu')}
-          >
-            <SessionIcon name="menu" />
-          </button>
+          <WorkspaceHeaderActions
+            onSettings={onSettings}
+            onShare={onShare}
+            onHistory={onHistory}
+            onShortcuts={onShortcuts}
+            onOpen={() => setPanel(null)}
+          />
         </div>
       </header>
       <div
@@ -175,42 +161,6 @@ export function SessionHeader({
         ))}
         <small className="pre-readiness-note">{connectionNote}</small>
       </div>
-      <nav
-        id={id + '-menu'}
-        className={lifecycle ? 'pre-menu v617-lifecycle-menu' : 'pre-menu'}
-        aria-label="More actions"
-        hidden={panel !== 'menu'}
-      >
-        <button
-          type="button"
-          onClick={() => {
-            setPanel(null);
-            onHistory();
-          }}
-        >
-          <SessionIcon name="history" /> Session history
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setPanel(null);
-            onSupport();
-          }}
-        >
-          <SessionIcon name="wrench" /> Troubleshooting
-        </button>
-        {!lifecycle && (
-          <button
-            type="button"
-            onClick={() => {
-              setPanel(null);
-              onAbout();
-            }}
-          >
-            <SessionIcon name="help" /> About &amp; Help
-          </button>
-        )}
-      </nav>
     </div>
   );
 }

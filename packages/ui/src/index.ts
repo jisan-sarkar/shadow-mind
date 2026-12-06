@@ -18,3 +18,6 @@ export { SettingsNavIcon } from './SettingsNavIcon';
 export { ServerStatus } from './ServerStatus';
 
 export { PopupAskIcon } from './PopupAskControls';
+
+export { SettingsNavigation, WorkspaceHeaderActions, WorkspaceIcon, workspaceActions, workspaceSettings } from './WorkspaceNavigation';
+export type { WorkspaceSetting } from './WorkspaceNavigation';

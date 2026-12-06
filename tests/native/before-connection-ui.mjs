@@ -42,7 +42,6 @@ const states = [
   ['offline', 'failed'],
   ['ai-unavailable', 'ai-unavailable'],
   ['details', 'idle'],
-  ['menu', 'idle'],
   ['profiles', 'idle'],
   ['selected-software', 'idle'],
   ['custom-profile', 'idle'],
@@ -63,7 +62,6 @@ const selectors = [
   ['.brand-name', '.pre-brand strong'],
   ['.batch02-status', '.pre-status'],
   ['.batch02-details', '.pre-details'],
-  ['.batch02-menu', '.pre-menu'],
   ['.batch02-content', '.pre-content'],
   ['.idle-copy h2', '.pre-heading h2'],
   ['.idle-copy .section-copy', '.pre-heading p'],
@@ -347,14 +345,15 @@ try {
   await expect(popup.locator('.pre-details')).toBeVisible();
   await popup.getByRole('button', { name: 'More actions' }).click();
   await expect(popup.locator('.pre-details')).toBeHidden();
+  await expect(popup.locator('.sm-more-menu button')).toHaveText(['Share session', 'Session history', 'Keyboard shortcuts']);
   await popup.getByRole('button', { name: 'Session history' }).click();
   await expect(actual.locator('output')).toHaveText('Session history');
-  await expect(popup.locator('.pre-menu')).toBeHidden();
-  for (const action of ['Troubleshooting', 'About & Help']) {
+  await expect(popup.locator('.sm-more-menu')).toBeHidden();
+  for (const action of ['Share session', 'Keyboard shortcuts']) {
     await popup.getByRole('button', { name: 'More actions' }).click();
     await popup.getByRole('button', { name: action, exact: true }).click();
     await expect(actual.locator('output')).toHaveText(action);
-    await expect(popup.locator('.pre-menu')).toBeHidden();
+    await expect(popup.locator('.sm-more-menu')).toBeHidden();
   }
   for (const action of ['Settings', 'Manage profiles', 'Open Web Companion']) {
     await popup.getByRole('button', { name: action, exact: true }).click();

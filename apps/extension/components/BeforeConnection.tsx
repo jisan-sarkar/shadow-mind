@@ -1,3 +1,4 @@
+import { WorkspaceHeaderActions } from '@shadow-mind/ui';
 import { useEffect, useRef, useState } from 'react';
 import type { KnowledgeCatalog } from '@shadow-mind/shared';
 import type { KeyboardEvent } from 'react';
@@ -93,8 +94,9 @@ export function BeforeConnection({
   onSettings,
   onConfigure,
   onTroubleshooting,
-  onAbout,
   onHistory,
+  onShare,
+  onShortcuts,
   onManageProfiles,
   onRetry,
   onCompanion,
@@ -114,17 +116,17 @@ export function BeforeConnection({
   onSettings: () => void;
   onConfigure: () => void;
   onTroubleshooting: () => void;
-  onAbout: () => void;
   onHistory: () => void;
+  onShare: () => void;
+  onShortcuts: () => void;
   onManageProfiles?: () => void;
   onRetry: () => void;
   onCompanion: () => void;
   error: string;
   busy: boolean;
 }) {
-  const [panel, setPanel] = useState<'details' | 'menu' | 'profiles' | null>(null);
+  const [panel, setPanel] = useState<'details' | 'profiles' | null>(null);
   const detailsButton = useRef<HTMLButtonElement>(null);
-  const menuButton = useRef<HTMLButtonElement>(null);
   const profileButton = useRef<HTMLButtonElement>(null);
   const root = useRef<HTMLElement>(null);
   const options = useRef<HTMLDivElement>(null);
@@ -165,7 +167,7 @@ export function BeforeConnection({
   useEffect(() => {
     if (!panel) return;
     const trigger =
-      panel === 'details' ? detailsButton : panel === 'menu' ? menuButton : profileButton;
+      panel === 'details' ? detailsButton : profileButton;
     const outside = (event: Event) => {
       if (!(event.target instanceof Node)) return;
       if (
@@ -263,7 +265,7 @@ export function BeforeConnection({
 
   return (
     <main className="popup pre-session" ref={root}>
-      <header className="pre-header">
+      <header className="pre-header sm-header-host">
         <div className="pre-brand">
           <svg className="pre-brand-mark" viewBox="0 0 64 64" aria-hidden="true">
             <rect width="64" height="64" rx="18" fill="#f1f1f2" />
@@ -288,27 +290,14 @@ export function BeforeConnection({
             <i aria-hidden="true" />
             {label}
           </button>
-          <button
-            type="button"
-            className="icon"
-            aria-label="Settings"
-            title="Settings"
-            onClick={onSettings}
-          >
-            <Icon name="settings" />
-          </button>
-          <button
-            type="button"
-            className="icon"
-            ref={menuButton}
-            aria-label="More actions"
-            title="More actions"
-            aria-expanded={panel === 'menu'}
-            aria-controls="pre-menu"
-            onClick={() => toggle('menu')}
-          >
-            <Icon name="menu" />
-          </button>
+          <WorkspaceHeaderActions
+            onSettings={onSettings}
+            onShare={onShare}
+            onHistory={onHistory}
+            onShortcuts={onShortcuts}
+            iconSize={18}
+            onOpen={() => setPanel(null)}
+          />
         </div>
       </header>
       <div
@@ -345,41 +334,6 @@ export function BeforeConnection({
         </div>
         <small className="pre-readiness-note">{readinessNote}</small>
       </div>
-      <nav
-        id="pre-menu"
-        className="pre-menu"
-        aria-label="More actions"
-        data-readiness-panel="menu"
-        hidden={panel !== 'menu'}
-      >
-        <button
-          type="button"
-          onClick={() => {
-            setPanel(null);
-            onHistory();
-          }}
-        >
-          <Icon name="history" /> Session history
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setPanel(null);
-            onTroubleshooting();
-          }}
-        >
-          <Icon name="wrench" /> Troubleshooting
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setPanel(null);
-            onAbout();
-          }}
-        >
-          <Icon name="help" /> About &amp; Help
-        </button>
-      </nav>
       <section className="pre-content">
         {readiness === 'ready' ? (
           <>

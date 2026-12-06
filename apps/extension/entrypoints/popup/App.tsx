@@ -1,4 +1,4 @@
-import { AskComposer, ConversationFeed, PopupAskIcon } from '@shadow-mind/ui';
+import { AskComposer, ConversationFeed, PopupAskIcon, WorkspaceHeaderActions } from '@shadow-mind/ui';
 import { InputPermissionsDialog, SessionOptions } from '../../components/SessionOptions';
 import type { SessionPermission } from '../../components/SessionOptions';
 import type { AskRequest } from '@shadow-mind/ui';
@@ -12,7 +12,6 @@ import {
   ConnectedMode,
   ManualCaptureStrip,
   MasterTile,
-  QuickCommandsDialog,
 } from '../../components/ConnectedPopup';
 import '../../assets/connected-popup.css';
 import { BeforeConnection } from '../../components/BeforeConnection';
@@ -26,7 +25,6 @@ import {
   SessionHeader,
   SessionIcon,
   SessionReady,
-  SessionShareDialog,
 } from '../../components/SessionReady';
 import '../../assets/session-ready.css';
 import type { Readiness } from '../../components/BeforeConnection';
@@ -51,7 +49,6 @@ import { checkServerHealth, LIVE_VIEWER_URL } from '../../lib/api';
 import { invitationQr, sessionInvitationUrl } from '../../lib/session-invitation';
 import type { SessionInvitation } from '../../components/SessionReady';
 import { popupCommand } from '../../lib/messaging';
-import { commands, isShortcut } from '../../lib/commands';
 import type { MeetingDocument, PopupCommand, SessionFeed } from '../../lib/messaging';
 import { hasLiveGrant, initialStatus } from '../../session/session-state';
 import type { SessionStatus } from '../../session/session-state';
@@ -133,9 +130,7 @@ export default function App() {
   }
   const [screen, setScreen] = useState<'initial' | 'session' | 'actions' | 'ready'>('initial');
   const [retryQuestion, setRetryQuestion] = useState<{ session: string; text: string }>();
-  const [shareOpen, setShareOpen] = useState(false);
   const [endConfirmOpen, setEndConfirmOpen] = useState(false);
-  const shareButton = useRef<HTMLButtonElement>(null);
   const [consent, setConsent] = useState<{
     meeting: MeetingDocument;
     source: CaptureSource;
@@ -162,8 +157,6 @@ export default function App() {
   const [askOpen, setAskOpen] = useState(false);
   const askPanel = useRef<HTMLDivElement>(null);
   const [shortcut, setShortcut] = useState<string>();
-  const [shortcutsOpen, setShortcutsOpen] = useState(false);
-  const [assignedKeys, setAssignedKeys] = useState<Record<string, string> | null>();
   const [acknowledged, setAcknowledged] = useState(false);
   const [busy, setBusy] = useState(false);
   const [starting, setStarting] = useState(false);
@@ -174,7 +167,6 @@ export default function App() {
   const running = useRef<{ pausing: boolean } | undefined>(undefined);
   const update = useRef(0);
   const sessionActionsButton = useRef<HTMLButtonElement>(null);
-  const settingsButton = useRef<HTMLButtonElement>(null);
   const shortcutsButton = useRef<HTMLButtonElement>(null);
   const permission = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -226,35 +218,6 @@ export default function App() {
       window.removeEventListener('focus', refresh);
     };
   }, [readinessRetry]);
-  useEffect(() => {
-    if (!shortcutsOpen) return;
-    let active = true;
-    setAssignedKeys(undefined);
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setShortcutsOpen(false);
-        shortcutsButton.current?.focus();
-      }
-    };
-    window.addEventListener('keydown', closeOnEscape);
-    void chrome.commands
-      .getAll()
-      .then((items) => {
-        if (active)
-          setAssignedKeys(
-            Object.fromEntries(
-              items.flatMap(({ name, shortcut }) => (name ? [[name, shortcut ?? '']] : [])),
-            ),
-          );
-      })
-      .catch(() => {
-        if (active) setAssignedKeys(null);
-      });
-    return () => {
-      active = false;
-      window.removeEventListener('keydown', closeOnEscape);
-    };
-  }, [shortcutsOpen]);
   const openSettings = () => openNested('settings');
 
   useEffect(() => {
@@ -555,7 +518,6 @@ export default function App() {
       setConsent(undefined);
       setAcknowledged(false);
       setScreen('initial');
-      setShareOpen(false);
       setEndConfirmOpen(false);
       setProfile('');
       setAppliedProfile(undefined);
@@ -566,7 +528,6 @@ export default function App() {
       setReviewPermissions(false);
       setPermissionsDialogOpen(false);
       setAskOpen(false);
-      setShortcutsOpen(false);
     }
   }, [status.phase]);
   useEffect(() => {
@@ -1030,6 +991,8 @@ export default function App() {
       .create({ url: chrome.runtime.getURL('options.html') + '#about-help' })
       .catch(() => setError('Could not open About & Help.'));
   const openSessionHistory = () => openNested('history');
+  const openShare = () => openNested('share');
+  const openShortcuts = () => openNested('shortcuts');
   const validProfile = (id: string | null | undefined) =>
     id === null ||
     (typeof id === 'string' && library?.profiles.some((profile) => profile.id === id));
@@ -1090,6 +1053,8 @@ export default function App() {
       permissions={inputPermissions}
       revokeAll={revokeAllPermissions}
       invitation={invitation}
+      onSupport={openSupport}
+      onAbout={openAbout}
       instructions={instructionsDraft}
       onInstructions={setInstructionsDraft}
       saveInstructions={async (text) => {
@@ -1138,8 +1103,8 @@ export default function App() {
           ]}
           onSettings={openSettings}
           onHistory={openSessionHistory}
-          onSupport={openSupport}
-          onAbout={openAbout}
+          onShare={openShare}
+          onShortcuts={openShortcuts}
         />
         {createPending ? (
           <SessionCreating onCancel={() => act('end')} />
@@ -1222,8 +1187,8 @@ export default function App() {
           details={[]}
           onSettings={openSettings}
           onHistory={openSessionHistory}
-          onSupport={openSupport}
-          onAbout={openAbout}
+          onShare={openShare}
+          onShortcuts={openShortcuts}
         />
         {status.phase === 'ending' ? (
           <SessionEnding />
@@ -1287,8 +1252,9 @@ export default function App() {
             .create({ url: chrome.runtime.getURL('options.html') + '#about' })
             .catch(() => setError('Could not open troubleshooting.'))
         }
-        onAbout={openAbout}
         onHistory={openSessionHistory}
+        onShare={openShare}
+        onShortcuts={openShortcuts}
         onRetry={() => {
           setError('');
           setProviderIssue(undefined);
@@ -1318,22 +1284,16 @@ export default function App() {
     >
       {sessionChrome ? (
         <ConnectedHeader
-          shareButton={shareButton}
           moreButton={shortcutsButton}
-          onShare={() => connectedLayout ? openNested('share') : setShareOpen(true)}
-          showShare={!optionsLayout && !connectedLayout}
-          shareInMenu={connectedLayout}
-          compactMenu={connectedLayout}
+          onShare={openShare}
           statusLabel={masterPaused ? 'Paused' : 'Connected'}
           statusTone={masterPaused ? 'warn' : 'good'}
           onSettings={openSettings}
           onHistory={openSessionHistory}
-          onQuickCommands={() => connectedLayout ? openNested('shortcuts') : setShortcutsOpen((open) => !open)}
-          onSupport={openSupport}
-          onAbout={openAbout}
+          onShortcuts={openShortcuts}
         />
       ) : (
-        <header>
+        <header className="sm-header-host">
           <div className="popup-brand">
             <h1>
               <img src="/logo.svg" width="20" height="20" alt="" /> Shadow Mind
@@ -1349,43 +1309,6 @@ export default function App() {
             )}
           </div>
           <div className="actions">
-            {connectedLayout && (
-              <button
-                className="icon v617-share-action"
-                type="button"
-                ref={shareButton}
-                aria-label="Share session"
-                title="Share session"
-                onClick={() => setShareOpen(true)}
-              >
-                <SessionIcon name="share" />
-              </button>
-            )}
-            {status.phase === 'ready' && (
-              <button
-                className="icon"
-                type="button"
-                ref={shortcutsButton}
-                aria-label="Keyboard shortcuts"
-                title="Keyboard shortcuts"
-                aria-expanded={shortcutsOpen}
-                aria-controls="popup-shortcuts"
-                onClick={() => setShortcutsOpen((open) => !open)}
-              >
-                <svg
-                  aria-hidden="true"
-                  width="18"
-                  height="18"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.6"
-                >
-                  <rect x="3" y="6" width="18" height="12" rx="2" />
-                  <path d="M6 10h2m2 0h2m2 0h2m2 0h1M7 14h10" />
-                </svg>
-              </button>
-            )}
             {status.phase === 'ready' &&
               (status.viewerMode ||
                 screen === 'actions' ||
@@ -1402,99 +1325,18 @@ export default function App() {
                     setScreen(screen === 'actions' ? 'session' : 'actions');
                   }}
                 >
-                  <span aria-hidden="true">⋯</span>
+                  <SessionIcon name="controls" />
                 </button>
               )}
-            <button
-              ref={settingsButton}
-              className="icon"
-              aria-label="Settings"
-              title="Settings"
-              onClick={openSettings}
-            >
-              <svg
-                aria-hidden="true"
-                width="18"
-                height="18"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.6"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="M9.5 3.5h5l.5 2.4 1.5.9 2.4-.8 2.5 4.3-1.9 1.6v1.8l1.9 1.6-2.5 4.3-2.4-.8-1.5.9-.5 2.3h-5L9 19.7l-1.5-.9-2.4.8-2.5-4.3 1.9-1.6v-1.8l-1.9-1.6L5.1 6l2.4.8L9 5.9z" />
-                <circle cx="12" cy="12.8" r="3" />
-              </svg>
-            </button>
+            <WorkspaceHeaderActions
+              triggerRef={shortcutsButton}
+              onSettings={openSettings}
+              onShare={openShare}
+              onHistory={openSessionHistory}
+              onShortcuts={openShortcuts}
+            />
           </div>
         </header>
-      )}
-      {shortcutsOpen && status.phase === 'ready' && !sessionChrome && (
-        <section id="popup-shortcuts" className="shortcut-panel stack" aria-label="Quick commands">
-          <div className="row">
-            <strong>Quick commands</strong>
-            <button
-              type="button"
-              className="quiet"
-              onClick={() => {
-                setShortcutsOpen(false);
-                shortcutsButton.current?.focus();
-              }}
-            >
-              Close
-            </button>
-          </div>
-          <dl>
-            {['assistant-toggle', 'capture-and-answer', 'audio-toggle', 'video-toggle']
-              .filter(isShortcut)
-              .map((id) => (
-                <div className="row" key={id}>
-                  <dt>{commands[id].name}</dt>
-                  <dd>
-                    {assignedKeys === undefined && 'Checking…'}
-                    {assignedKeys === null && 'Unavailable'}
-                    {assignedKeys &&
-                      (assignedKeys[id] ? <kbd>{assignedKeys[id]}</kbd> : 'Unassigned')}
-                  </dd>
-                </div>
-              ))}
-          </dl>
-          <button
-            className="quiet"
-            type="button"
-            onClick={() =>
-              void chrome.tabs
-                .create({ url: chrome.runtime.getURL('options.html') + '#shortcut-heading' })
-                .catch(() => setError('Could not open keyboard shortcuts.'))
-            }
-          >
-            Manage shortcuts
-          </button>
-        </section>
-      )}
-      {shortcutsOpen && status.phase === 'ready' && sessionChrome && (
-        <QuickCommandsDialog
-          items={['assistant-toggle', 'audio-toggle', 'video-toggle', 'capture-and-answer']
-            .filter(isShortcut)
-            .map((id) => ({
-              label: commands[id].name,
-              key:
-                assignedKeys === undefined
-                  ? 'Checking…'
-                  : assignedKeys === null
-                    ? 'Unavailable'
-                    : assignedKeys[id]?.replaceAll('+', ' + ') || 'Unassigned',
-              assigned: Boolean(assignedKeys?.[id]),
-            }))}
-          onClose={() => setShortcutsOpen(false)}
-          onManage={() => {
-            setShortcutsOpen(false);
-            void chrome.tabs
-              .create({ url: chrome.runtime.getURL('options.html') + '#shortcut-heading' })
-              .catch(() => setError('Could not open keyboard shortcuts.'));
-          }}
-        />
       )}
       {!workspaceLayout && configurationPrompt}
       <p className="sr-only" aria-live="polite" aria-atomic="true">
@@ -2083,16 +1925,6 @@ export default function App() {
           busy={busy}
           revokeAll={revokeAllPermissions}
           onClose={() => setPermissionsDialogOpen(false)}
-        />
-      )}
-      {shareOpen && workspaceLayout && (
-        <SessionShareDialog
-          inlineLink
-          invitation={invitation}
-          onClose={() => {
-            setShareOpen(false);
-            shareButton.current?.focus();
-          }}
         />
       )}
     </main>
