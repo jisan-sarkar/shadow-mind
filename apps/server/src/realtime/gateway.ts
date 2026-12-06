@@ -519,7 +519,12 @@ export class RealtimeGateway {
       throw new AppError('UNAUTHENTICATED');
     }
     if (!isEventAllowed(identity.role, event.type)) throw new AppError('FORBIDDEN');
-    if (identity.invited && (event.type === 'session.end' || event.type === 'viewer.ready'))
+    if (
+      identity.invited &&
+      (event.type === 'session.end' ||
+        event.type === 'viewer.ready' ||
+        (event.type === 'live.controls' && event.action.type === 'view'))
+    )
       throw new AppError('FORBIDDEN');
     const id = identity.sessionId;
     if (

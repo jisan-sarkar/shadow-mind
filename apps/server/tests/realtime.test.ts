@@ -249,6 +249,117 @@ describe('realtime gateway', () => {
     ).toMatchObject({ type: 'error' });
   });
 
+  it('keeps an overlay and invited companions synchronized without letting guests switch the host view', async () => {
+    const language = new MockLanguageProvider();
+    const server = await start({
+      language,
+      speech: null,
+      live: true,
+      media: true,
+      vision: false,
+    });
+    const owner = server.sessions.create();
+    const capture = await RuntimeClient.open(address, origin);
+    sockets.push(capture.socket);
+    expect(await capture.request({ type: 'auth', token: owner.token })).toMatchObject({
+      type: 'auth.ok',
+      role: 'capture',
+    });
+    expect(await capture.request({ type: 'live.overlay', ready: true })).toMatchObject({
+      type: 'live.snapshot',
+    });
+    expect(
+      await capture.request({
+        type: 'live.controls',
+        action: { type: 'view', view: 'overlay' },
+      }),
+    ).toMatchObject({ type: 'ack' });
+
+    async function join() {
+      const issued = server.sessions.joinInvitation(owner.invitationCode);
+      const client = await RuntimeClient.open(address, origin);
+      sockets.push(client.socket);
+      expect(await client.request({ type: 'auth', token: issued.token })).toMatchObject({
+        type: 'auth.ok',
+        controls: { view: 'overlay' },
+      });
+      expect(await client.request({ type: 'live.sync' })).toMatchObject({
+        type: 'live.snapshot',
+      });
+      return client;
+    }
+    const desktop = await join();
+    const phone = await join();
+    expect(
+      await phone.request({
+        type: 'live.controls',
+        action: { type: 'view', view: 'companion' },
+      }),
+    ).toMatchObject({ type: 'error', error: { code: 'FORBIDDEN' } });
+
+    const clients = [capture, desktop, phone];
+    const completed = clients.map((client) =>
+      client.waitFor(
+        (event) =>
+          event.type === 'live.delta' &&
+          event.delta.cards.some(
+            (card) => card.question === 'What is a cache?' && card.status === 'completed',
+          ),
+      ),
+    );
+    const reply = await capture.request({
+      type: 'ask.action',
+      action: {
+        type: 'submit',
+        authorizedUse: true,
+        input: { text: 'What is a cache?', images: [], documents: [] },
+      },
+    });
+    expect(reply).toMatchObject({ type: 'ack' });
+    const events = await Promise.all(completed);
+    expect(events[1]).toEqual(events[0]);
+    expect(events[2]).toEqual(events[0]);
+    expect(language.calls).toHaveLength(1);
+    const snapshots = await Promise.all(
+      clients.map((client) => client.request({ type: 'live.sync' })),
+    );
+    const live = snapshots.map((event) => {
+      if (event.type !== 'live.snapshot') throw new Error('Missing live snapshot');
+      return event.live;
+    });
+    expect(live[1]).toEqual(live[0]);
+    expect(live[2]).toEqual(live[0]);
+    expect(live[0]?.cards).toMatchObject([
+      { question: 'What is a cache?', text: 'Synthetic feedback.', status: 'completed' },
+    ]);
+
+    const closed = once(phone.socket, 'close');
+    phone.socket.close();
+    await closed;
+    const paused = desktop.waitFor(
+      (event) => event.type === 'live.controls' && Boolean(event.controls.paused),
+    );
+    await capture.request({ type: 'live.controls', action: { type: 'pause' } });
+    expect(await paused).toMatchObject({ controls: { view: 'overlay' } });
+    const resumed = desktop.waitFor(
+      (event) => event.type === 'live.controls' && !event.controls.paused,
+    );
+    await capture.request({ type: 'live.controls', action: { type: 'resume' } });
+    expect(await resumed).toMatchObject({ controls: { view: 'overlay' } });
+    expect(await desktop.request({ type: 'live.sync' })).toMatchObject({
+      type: 'live.snapshot',
+      live: { cards: live[0]!.cards },
+    });
+
+    expect(await desktop.request({ type: 'session.end' })).toMatchObject({
+      type: 'error',
+      error: { code: 'FORBIDDEN' },
+    });
+    const ended = desktop.waitFor((event) => event.type === 'session.ended');
+    await capture.request({ type: 'session.end' });
+    expect(await ended).toMatchObject({ type: 'session.ended' });
+  });
+
   it('switches an overlay-only session to the companion and revokes stale input authorization', async () => {
     const server = await start({
       language: new MockLanguageProvider(),
