@@ -11,7 +11,7 @@ function storedVoice(strict = false) {
       voice?: unknown;
       speed?: unknown;
     };
-    if (strict && (!value || typeof value !== 'object' || (value.voice !== undefined && typeof value.voice !== 'string') || (value.speed !== undefined && (typeof value.speed !== 'number' || !rates.includes(value.speed))))) throw new Error('Invalid voice preferences');
+    if (strict && (!value || typeof value !== 'object' || Array.isArray(value) || (value.voice !== undefined && typeof value.voice !== 'string') || (value.speed !== undefined && (typeof value.speed !== 'number' || !rates.includes(value.speed))))) throw new Error('Invalid voice preferences');
     return {
       voice: typeof value.voice === 'string' ? value.voice : '',
       speed: typeof value.speed === 'number' && rates.includes(value.speed) ? value.speed : 1,
