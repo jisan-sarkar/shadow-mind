@@ -226,6 +226,10 @@ export default defineBackground(() => {
         if (pendingResume === operation) pendingResume = null;
       }
     }
+    if (command.type === 'allow-analysis' && !command.authorized) {
+      pendingDemand = null;
+      discardImage();
+    }
     if (command.type === 'control' && command.action.type === 'pause') {
       pendingCapture = null;
       pendingResume = null;
@@ -839,7 +843,11 @@ export default defineBackground(() => {
       )
         return false;
       if (ask.success) {
-        if ((ask.data.type === 'submit' || ask.data.type === 'generate' || ask.data.type === 'refine') && message.authorizedUse !== true) {
+        if (ask.data.type === 'voice') {
+          respond('Record voice questions in the extension popup.');
+          return false;
+        }
+        if (ask.data.type !== 'stop' && message.authorizedUse !== true) {
           respond('Confirm consent before requesting AI assistance.');
           return false;
         }
