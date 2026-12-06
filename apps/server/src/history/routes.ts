@@ -323,8 +323,8 @@ export function registerHistoryRoutes(
             4800,
           );
           const current = archive.read(owner, command.id);
-          const retained = new Set(current.transcript.map(({ id }) => id));
-          if (session.transcript.some(({ id }) => !retained.has(id)))
+          const retained = new Map(current.transcript.map(({ id, text }) => [id, text]));
+          if (session.transcript.some(({ id, text }) => retained.get(id) !== text))
             throw new AppError('INVALID_STATE');
           const updated = { ...current, summary };
           archive.write(owner, updated);
