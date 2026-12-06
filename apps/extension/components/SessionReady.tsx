@@ -387,9 +387,11 @@ export function SessionReady({
 export function SessionShareDialog({
   onClose,
   invitation,
+  inlineLink = false,
 }: {
   onClose: () => void;
   invitation?: SessionInvitation | undefined;
+  inlineLink?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
@@ -420,7 +422,7 @@ export function SessionShareDialog({
           <SessionIcon name="close" />
         </button>
       </div>
-      <SessionShare invitation={invitation} heading="Invite link" />
+      <SessionShare invitation={invitation} heading="Invite link" inlineLink={inlineLink} />
     </dialog>
   );
 }
