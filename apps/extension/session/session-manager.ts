@@ -1537,8 +1537,8 @@ export class SessionManager {
         this.#renderOverlay();
         return this.status;
       case 'allow-analysis':
-        if (!this.mediaEnabled || this.#state.phase !== 'ready')
-          throw new Error('Create or reconnect to a session first.');
+        if (!this.mediaEnabled || this.#state.phase !== 'ready' || (command.session !== undefined && command.session !== this.#state.session))
+          throw new Error('Create or reconnect to the current session first.');
         if (!command.authorized) {
           // Revoke before the queue callback publishes its next snapshot.
           this.#patch({ analysisAllowed: false, askSelection: undefined, notice: '' });
@@ -1626,10 +1626,7 @@ export class SessionManager {
             throw new Error('Session unavailable');
         } else if (command.action === 'end-session') await this.#end();
         else if (command.action === 'capture') await this.#takeLiveFrame(true);
-        else if (command.action === 'allow-analysis') {
-          if (this.#state.controls?.paused) throw new Error('Resume the session first.');
-          await this.execute({ type: 'allow-analysis', authorized: true });
-        } else if (command.action === 'clear-selection')
+        else if (command.action === 'clear-selection')
           await this.execute({ type: 'clear-selection' });
         else if (command.action.type === 'ask-draft') {
           if (this.#state.phase === 'ready' && command.action.draft.length <= maxAskText)
