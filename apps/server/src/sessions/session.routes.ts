@@ -120,6 +120,15 @@ export function registerSessionRoutes(
     return reply.send(paired);
   });
 
+  app.post(API_PATHS.join, { onRequest: guard(pairLimit, origins) }, async (request, reply) => {
+    checkVersion(request.body);
+    const parsed = handoffRequestSchema.safeParse(request.body);
+    if (!parsed.success) throw new AppError('PAIRING_UNAVAILABLE');
+    const joined = sessions.joinInvitation(parsed.data.code);
+    viewerPaired(joined.sessionId);
+    return reply.send(joined);
+  });
+
   app.post(API_PATHS.pair, { onRequest: guard(pairLimit, origins) }, async (request, reply) => {
     checkVersion(request.body);
     const parsed = pairSessionRequestSchema.safeParse(request.body);

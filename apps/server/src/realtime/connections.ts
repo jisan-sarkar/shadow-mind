@@ -57,7 +57,10 @@ export class Connections {
   role(sessionId: string, role: Role): Peer | undefined {
     return [...this.peers].find(
       (peer) =>
-        !peer.closing && peer.identity?.sessionId === sessionId && peer.identity.role === role,
+        !peer.closing &&
+        peer.identity?.sessionId === sessionId &&
+        peer.identity.role === role &&
+        !peer.identity.invited,
     );
   }
 

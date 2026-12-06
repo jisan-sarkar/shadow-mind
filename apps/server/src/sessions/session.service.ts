@@ -14,7 +14,7 @@ import { AppError } from '../lib/errors.js';
 import { PairingCodes } from './pairing.js';
 import { SessionStore } from './session.store.js';
 
-export type AuthenticatedSession = Readonly<{ sessionId: string; role: Role }>;
+export type AuthenticatedSession = Readonly<{ sessionId: string; role: Role; invited?: true }>;
 
 type Options = { now?: () => number; capacity?: number };
 
@@ -105,13 +105,28 @@ export class SessionService {
   }
 
   // Invitation validation is deliberately separate from credential authentication.
-  // A later guest-join route must issue a separately scoped viewer credential.
+  // Joining issues a separately scoped viewer credential.
   resolveInvitation(code: unknown): SessionSnapshot {
     this.#ensureOpen();
     const digest = tokenDigest(code);
     const snapshot = digest && this.#store.resolveInvitation(digest, this.#now());
     if (!snapshot) throw new AppError('PAIRING_UNAVAILABLE');
     return snapshot;
+  }
+
+  joinInvitation(code: unknown): PairSessionResponse {
+    this.#ensureOpen();
+    const digest = tokenDigest(code);
+    if (!digest) throw new AppError('PAIRING_UNAVAILABLE');
+    const token = this.#uniqueToken();
+    const snapshot = this.#store.consumeInvitation(digest, token.digest, this.#now());
+    if (!snapshot) throw new AppError('PAIRING_UNAVAILABLE');
+    return {
+      sessionId: snapshot.sessionId,
+      role: 'viewer',
+      token: token.raw,
+      expiresAt: snapshot.expiresAt,
+    };
   }
 
   issueHandoff(id: string): string {
@@ -206,6 +221,7 @@ export class SessionService {
 
   end(token: unknown): void {
     const identity = this.authenticate(token);
+    if (identity.invited) throw new AppError('FORBIDDEN');
     this.#store.remove(identity.sessionId);
   }
 

@@ -32,6 +32,28 @@ describe('session lifecycle', () => {
     expect(sessions.snapshot(capture.token).captureState).toBe('idle');
   });
 
+  it('joins an authenticated owner session on multiple devices after the legacy code expires', () => {
+    let now = 1000;
+    const sessions = new SessionService({ now: () => now });
+    const owner = sessions.create();
+    expect(() => sessions.joinInvitation(owner.invitationCode)).toThrow('PAIRING_UNAVAILABLE');
+    sessions.authenticate(owner.token);
+    now = owner.pairingExpiresAt + 1;
+    const desktop = sessions.joinInvitation(owner.invitationCode);
+    const phone = sessions.joinInvitation(owner.invitationCode);
+    expect(desktop.sessionId).toBe(owner.sessionId);
+    expect(phone.sessionId).toBe(owner.sessionId);
+    expect(desktop.token).not.toBe(phone.token);
+    expect(sessions.authenticate(desktop.token)).toMatchObject({ role: 'viewer', invited: true });
+    expect(sessions.authenticate(phone.token)).toMatchObject({ role: 'viewer', invited: true });
+    expect(() => sessions.authenticate(owner.invitationCode)).toThrow('UNAUTHENTICATED');
+    expect(() => sessions.end(phone.token)).toThrow('FORBIDDEN');
+    sessions.end(owner.token);
+    expect(() => sessions.joinInvitation(owner.invitationCode)).toThrow('PAIRING_UNAVAILABLE');
+    expect(() => sessions.authenticate(desktop.token)).toThrow('UNAUTHENTICATED');
+    expect(() => sessions.authenticate(phone.token)).toThrow('UNAUTHENTICATED');
+  });
+
   it('expires both credentials and removes state exactly at the deadline', () => {
     let now = 1000;
     const sessions = new SessionService({ now: () => now });
@@ -79,6 +101,28 @@ describe('session lifecycle', () => {
 });
 
 describe('session REST routes', () => {
+  it('redeems the same invitation into independent viewer tokens and revokes them on end', async () => {
+    const app = buildApp(testConfig);
+    try {
+      const owner = app.sessions.create();
+      app.sessions.authenticate(owner.token);
+      const join = () =>
+        app.inject({
+          method: 'POST',
+          url: API_PATHS.join,
+          payload: { version: PROTOCOL_VERSION, code: owner.invitationCode },
+        });
+      const results = await Promise.all([join(), join()]);
+      expect(results.map(({ statusCode }) => statusCode)).toEqual([200, 200]);
+      const viewers = results.map((result) => pairSessionResponseSchema.parse(result.json()));
+      expect(viewers.map((viewer) => viewer.sessionId)).toEqual([owner.sessionId, owner.sessionId]);
+      expect(viewers[0]?.token).not.toBe(viewers[1]?.token);
+      app.sessions.end(owner.token);
+      expect((await join()).statusCode).toBe(404);
+    } finally {
+      await app.close();
+    }
+  });
   it('issues one viewer credential when pairing requests arrive together', async () => {
     const app = buildApp(testConfig);
     try {

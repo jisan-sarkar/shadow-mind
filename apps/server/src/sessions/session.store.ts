@@ -11,10 +11,11 @@ export type SessionRecord = {
   pairing: { digest: string; expiresAt: number } | null;
   handoff?: { digest: string; expiresAt: number };
   invitationDigest?: string;
+  invitedViewerDigests?: Set<string>;
   ownerAuthDeadline: number | null;
 };
 
-type Credential = { sessionId: string; role: Role };
+type Credential = { sessionId: string; role: Role; invited?: true };
 
 // Single-process store. All mutations are synchronous; do not introduce awaits
 // between a pairing lookup and consumption. Never store raw tokens or codes.
@@ -52,6 +53,21 @@ export class SessionStore {
     return structuredClone(record.snapshot);
   }
 
+  // Issue a distinct viewer credential per device without replacing existing viewers.
+  consumeInvitation(digest: string, viewerDigest: string, now: number): SessionSnapshot | null {
+    const id = this.#invitations.get(digest);
+    if (!id) return null;
+    const record = this.#current(id, now);
+    if (!record?.captureDigest || record.ownerAuthDeadline !== null) return null;
+    const viewers = (record.invitedViewerDigests ??= new Set<string>());
+    if (viewers.size >= 32) throw new AppError('BACKPRESSURE');
+    if (this.hasCredential(viewerDigest) || this.hasInvitation(viewerDigest))
+      throw new AppError('INTERNAL_ERROR');
+    viewers.add(viewerDigest);
+    this.#credentials.set(viewerDigest, { sessionId: id, role: 'viewer', invited: true });
+    return structuredClone(record.snapshot);
+  }
+
   hasPairing(digest: string): boolean {
     return this.#pairing.has(digest);
   }
@@ -66,7 +82,8 @@ export class SessionStore {
   }
 
   hasViewer(id: string): boolean {
-    return this.#sessions.get(id)?.viewerDigest != null;
+    const record = this.#sessions.get(id);
+    return record?.viewerDigest != null || Boolean(record?.invitedViewerDigests?.size);
   }
 
   isPractice(id: string): boolean {
@@ -234,6 +251,7 @@ export class SessionStore {
     if (record.viewerDigest !== null) this.#credentials.delete(record.viewerDigest);
     if (record.pairing !== null) this.#retirePairing(record.pairing);
     if (record.invitationDigest !== undefined) this.#invitations.delete(record.invitationDigest);
+    for (const digest of record.invitedViewerDigests ?? []) this.#credentials.delete(digest);
     record.snapshot.transcripts.length = 0;
     record.snapshot.answers.length = 0;
     this.#sessions.delete(id);

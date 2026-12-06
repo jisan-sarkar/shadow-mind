@@ -43,6 +43,7 @@ export const API_PATHS = {
   endSession: '/api/sessions/end',
   pair: '/api/sessions/pair',
   handoff: '/api/sessions/handoff',
+  join: '/api/sessions/join',
   practiceSessions: '/api/practice/sessions',
   websocket: '/ws',
 } as const;

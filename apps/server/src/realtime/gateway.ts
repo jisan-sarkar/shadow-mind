@@ -101,8 +101,8 @@ export class RealtimeGateway {
         if (!state || this.#stopping) return;
         if ('revision' in event) state.revision = event.revision;
         if (viewerOnly) {
-          const viewer = this.#connections.role(id, 'viewer');
-          if (viewer) this.#send(viewer, event);
+          for (const viewer of this.#connections.forSession(id))
+            if (viewer.identity?.role === 'viewer') this.#send(viewer, event);
         } else this.#broadcast(id, event);
       },
       (id, live) => {
@@ -113,8 +113,9 @@ export class RealtimeGateway {
           controls?.answerPreferences?.mode ?? 'automatic',
           controls?.knowledgeProfile?.name,
         );
-        const viewer = this.#connections.role(id, 'viewer');
-        if (viewer && this.#viewers.get(viewer) === 'live') this.#sendLive(viewer, live);
+        for (const viewer of this.#connections.forSession(id))
+          if (viewer.identity?.role === 'viewer' && this.#viewers.get(viewer) === 'live')
+            this.#sendLive(viewer, live);
         const capture = this.#connections.role(id, 'capture');
         if (capture && this.#viewerLive.has(capture)) this.#sendLive(capture, live);
         if (
@@ -153,8 +154,9 @@ export class RealtimeGateway {
   }
 
   endSession(token: string): void {
-    const { sessionId } = this.sessions.authenticate(token);
-    this.#end(sessionId, 'requested');
+    const identity = this.sessions.authenticate(token);
+    if (identity.invited) throw new AppError('FORBIDDEN');
+    this.#end(identity.sessionId, 'requested');
   }
 
   viewerPaired(id: string): void {
@@ -163,7 +165,7 @@ export class RealtimeGateway {
   }
 
   #pairingStatus(id: string): Extract<ServerEvent, { type: 'pairing.status' }> {
-    const viewer = this.#connections.role(id, 'viewer');
+    const viewer = this.#liveViewer(id) ?? this.#connections.role(id, 'viewer');
     const mode = viewer && this.#viewers.get(viewer);
     return {
       version,
@@ -297,8 +299,11 @@ export class RealtimeGateway {
       this.#end(identity.sessionId, 'disconnected');
       throw new AppError('UNAUTHENTICATED');
     }
-    // Reject duplicate live role connections, rather than let them take over.
-    if (this.#connections.role(identity.sessionId, identity.role))
+    // Keep legacy roles exclusive; invitation viewers each have their own credential.
+    if (
+      (!identity.invited && this.#connections.role(identity.sessionId, identity.role)) ||
+      this.#connections.forSession(identity.sessionId).some((other) => other.digest === digest)
+    )
       throw new AppError('INVALID_STATE');
     const snapshot = this.sessions.snapshotById(identity.sessionId);
     if (!snapshot) throw new AppError('UNAUTHENTICATED');
@@ -315,9 +320,15 @@ export class RealtimeGateway {
     this.#snapshot(peer, 'auth.ok', event.requestId, snapshot);
   }
 
+  #liveViewer(id: string): Peer | undefined {
+    return this.#connections
+      .forSession(id)
+      .find((peer) => peer.identity?.role === 'viewer' && this.#viewers.get(peer) === 'live');
+  }
+
   #readyLive(id: string, state: SessionTransport): Peer | undefined {
-    const viewer = this.#connections.role(id, 'viewer');
-    if (viewer && this.#viewers.get(viewer) === 'live') return viewer;
+    const viewer = this.#liveViewer(id);
+    if (viewer) return viewer;
     if (state.overlayAuthorized) return this.#connections.role(id, 'capture');
   }
 
@@ -508,6 +519,8 @@ export class RealtimeGateway {
       throw new AppError('UNAUTHENTICATED');
     }
     if (!isEventAllowed(identity.role, event.type)) throw new AppError('FORBIDDEN');
+    if (identity.invited && (event.type === 'session.end' || event.type === 'viewer.ready'))
+      throw new AppError('FORBIDDEN');
     const id = identity.sessionId;
     if (
       event.type === 'practice.debrief' &&
@@ -739,7 +752,7 @@ export class RealtimeGateway {
         } else {
           delete state.overlayReady;
           this.#send(peer, { version, type: 'ack', requestId: event.requestId });
-          const companion = this.#connections.role(id, 'viewer');
+          const companion = this.#liveViewer(id);
           if (
             state.controls?.view === 'overlay' &&
             companion &&
@@ -798,7 +811,7 @@ export class RealtimeGateway {
             const ready =
               action.view === 'overlay'
                 ? state.overlayReady
-                : viewer && this.#viewers.get(viewer) === 'live';
+                : Boolean(this.#liveViewer(id));
             if (ready || (state.controls?.view === action.view && state.controls.requestedView)) {
               this.#updateControls(id, state, { view: action.view, requestedView: undefined });
             } else {
@@ -1386,6 +1399,13 @@ export class RealtimeGateway {
     if (this.#stopping || !identity) return;
     const transport = this.#states.get(identity.sessionId);
     if (transport?.askOwner === peer) transport.askController?.abort();
+    if (identity.role === 'viewer' && !this.sessions.isPractice(identity.sessionId)) {
+      this.#viewers.delete(peer);
+      if (this.#liveViewer(identity.sessionId)) {
+        this.viewerPaired(identity.sessionId);
+        return;
+      }
+    }
     if (transport && (identity.role === 'capture' || !transport.overlayReady)) {
       delete transport.speechValidation;
       delete transport.visionValidation;
