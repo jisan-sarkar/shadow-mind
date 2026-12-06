@@ -533,6 +533,17 @@ export default function App() {
           void popupCommand({ type: 'ask-draft', draft, session: status.session }).catch(() => {});
       }}
       externalImages={status.attachments?.length}
+      capturedImages={status.attachments}
+      previewCapturedImage={async (id) => {
+        const reply = await popupCommand({ type: 'attachment-preview', id });
+        if (!reply.ok) throw new Error(reply.message);
+        if (!reply.preview) throw new Error('Screenshot preview unavailable.');
+        return reply.preview.url;
+      }}
+      removeCapturedImage={async (id) => {
+        const reply = await popupCommand({ type: 'attachment-remove', id });
+        if (!reply.ok) throw new Error(reply.message);
+      }}
       selection={status.askSelection}
       clearSelection={async () => {
         await popupCommand({ type: 'clear-selection' });
