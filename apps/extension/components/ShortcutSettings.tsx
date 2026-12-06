@@ -171,6 +171,7 @@ export function ShortcutSettings() {
   const assignedCount = state.status === 'ready'
     ? Object.keys(commands).filter((id) => Boolean(state.bindings[id])).length
     : null;
+  const missingCount = state.status === 'ready' ? Object.keys(commands).filter((id) => !Object.hasOwn(state.bindings, id)).length : 0;
   const renderRows = (items: readonly ShortcutItem[]) => (
     <dl className="shortcut-list">
       {items.map(({ id, icon }) => {
@@ -209,13 +210,14 @@ export function ShortcutSettings() {
         <div className="b10-assignment-top">
           <div className="b10-assignment-copy">
             <strong>Browser assignments</strong>
-            <small role="status">{assignedCount === null ? state.status === 'loading' ? 'Reading browser shortcuts…' : 'Could not read assignments' : assignedCount + ' of ' + Object.keys(commands).length + ' commands assigned'}</small>
+            <small role="status">{assignedCount === null ? state.status === 'loading' ? 'Reading browser shortcuts…' : 'Could not read assignments' : assignedCount + ' of ' + Object.keys(commands).length + ' commands assigned' + (missingCount ? ' · ' + missingCount + ' unknown' : '')}</small>
           </div>
           <button ref={manage} className="primary shortcut-manage-button" type="button" disabled={opening} onClick={() => void openShortcutManager()}>
             {opening ? 'Opening…' : 'Manage Shortcuts'} <ShortcutIcon name="external" />
           </button>
         </div>
         <small>Change key assignments in your browser.</small>
+        {state.status === 'ready' && missingCount > 0 && <div className="b10-status" data-state="unavailable" role="alert"><span>Some registered commands were not returned by Chrome.</span><button type="button" className="quiet" onClick={() => { retryFocus.current = true; setState({ status: 'loading' }); setAttempt((value) => value + 1); }}>Retry</button></div>}
         {state.status !== 'ready' && (
           <div className="b10-status" data-state={state.status} role={state.status === 'unavailable' ? 'alert' : 'status'}>
             <ShortcutIcon name={state.status === 'loading' ? 'regenerate' : 'info'} />
