@@ -53,7 +53,15 @@ export default defineBackground(() => {
   let lastVisibleCapture = 0;
   let speechIndicator = false;
   let shortcutIndicator = false;
+  let lifecycleTitle = 'No active session';
+  let lastPresentation = '';
   let indicatorRevision = 0;
+  function setLifecycleTitle(status: { phase?: unknown; outcome?: unknown; capture?: unknown; source?: unknown; captionsActive?: unknown; paused?: unknown; visionGrant?: unknown }) {
+    const audio = status.capture === 'active';
+    const captions = status.captionsActive === true || (audio && status.source === 'captions');
+    const vision = Boolean(status.visionGrant);
+    lifecycleTitle = status.phase === 'connecting' ? 'Connecting' : status.phase === 'ending' ? 'Ending session' : status.outcome === 'failed' ? 'Connection lost' : status.outcome === 'expired' ? 'Session expired' : status.outcome === 'ended' ? 'Session ended' : status.outcome === 'cleanup-unconfirmed' ? 'Capture stopped · Cleanup unconfirmed' : status.phase !== 'ready' ? 'No active session' : status.paused ? 'Session paused' : vision && (audio || captions) ? 'Audio or captions and visual sampling authorized' : captions ? 'Visible captions active' : audio ? 'Tab audio active' : vision ? 'Visual sampling authorized' : 'Connected · Capture off';
+  }
   let overlayWork = Promise.resolve(false);
   let companionTabId: number | undefined;
   let pendingDemand: { tabId?: number; windowId?: number } | null = null;
@@ -63,11 +71,17 @@ export default defineBackground(() => {
   function updateBadge() {
     const next = badgeUpdate
       .catch(() => {})
-      .then(() =>
-        chrome.action.setBadgeText({
-          text: capturingImage || shortcutIndicator ? 'IMG' : speechIndicator ? 'ON' : '',
-        }),
-      );
+      .then(async () => {
+        const image = capturingImage || shortcutIndicator;
+        const text = image ? 'IMG' : speechIndicator ? 'ON' : '';
+        const title = 'Shadow Mind · ' + (image ? 'Image action in progress' : lifecycleTitle);
+        await chrome.action.setBadgeText({ text });
+        const presentation = JSON.stringify([text, title]);
+        if (lastPresentation !== presentation) {
+          await chrome.action.setTitle({ title });
+          lastPresentation = presentation;
+        }
+      });
     badgeUpdate = next;
     return next;
   }
@@ -220,7 +234,8 @@ export default defineBackground(() => {
           ? await workerCommand({ type: 'validate' })
           : { ok: true, status: initialStatus(enabled) };
       if (reply.ok && revision === indicatorRevision) {
-        speechIndicator = reply.status.capture === 'active' || Boolean(reply.status.visionGrant);
+        speechIndicator = reply.status.capture === 'active' || Boolean(reply.status.visionGrant) || reply.status.captionsActive === true;
+        setLifecycleTitle({ ...reply.status, paused: Boolean(reply.status.controls?.paused) });
         shortcutIndicator = reply.status.takingScreenshot === true;
         void updateBadge().catch(() => {});
       }
@@ -939,6 +954,7 @@ export default defineBackground(() => {
         Boolean(message.visionGrant) ||
         message.captionsActive === true;
       shortcutIndicator = message.takingScreenshot === true;
+      setLifecycleTitle(message);
       if (pendingImage && message.visionGrant !== pendingImage.activation) discardImage();
       void Promise.all([
         updateBadge(),
