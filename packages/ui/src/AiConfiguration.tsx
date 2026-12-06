@@ -669,7 +669,7 @@ export function AiConfiguration({
                   </div>
                 )}
 
-                {keyStatus && availableKey(keyStatus) && (
+                {!extensionLayout && keyStatus && availableKey(keyStatus) && (
                   <button
                     type="button"
                     className="ai-remove-key"
@@ -689,7 +689,7 @@ export function AiConfiguration({
                   </button>
                 )}
 
-                <details className="ai-advanced-settings">
+                {(!extensionLayout || primary === 'claude') && <details className="ai-advanced-settings">
                   <summary>
                     <span>Advanced options</span>
                     <small>Optional</small>
@@ -740,7 +740,7 @@ export function AiConfiguration({
                               extensionLayout={extensionLayout}
                             />
                           )}
-                          {speech && availableKey(settings.credentials[speech]) && (
+                          {!extensionLayout && speech && availableKey(settings.credentials[speech]) && (
                             <button
                               type="button"
                               className="ai-remove-key"
@@ -753,7 +753,7 @@ export function AiConfiguration({
                       </div>
                     )}
 
-                    <div className="ai-advanced-section">
+                    {!extensionLayout && <div className="ai-advanced-section">
                       <div>
                         <h4>Configuration management</h4>
                         <p>Reload saved settings or manage backend credentials.</p>
@@ -810,11 +810,11 @@ export function AiConfiguration({
                       </div>
                       {feedbackAt('maintenance')}
                       {feedbackAt('cleanup')}
-                    </div>
-                    {advanced}
-                    {children}
+                    </div>}
+                    {!extensionLayout && advanced}
+                    {!extensionLayout && children}
                   </div>
-                </details>
+                </details>}
               </div>
 
               <aside className="ai-capability-card" aria-labelledby="ai-capabilities-title">
@@ -875,6 +875,60 @@ export function AiConfiguration({
               </p>
             )}
             {feedbackAt('provider')}
+            {extensionLayout && (
+              <>
+                <details className="b07-maintenance ai-advanced-settings">
+                  <summary><span aria-hidden="true">⚙</span><span>Configuration management</span></summary>
+                  <div className="ai-advanced-content">
+                    <p className="ai-field-hint">Maintenance and credential cleanup</p>
+                    <div className="b07-maint-row">
+                      <div><strong>Reload saved settings</strong><small>Retrieve the saved configuration.</small></div>
+                      <button type="button" onClick={() => {
+                        if (draftDirty && !window.confirm('Reload saved settings? Unapplied changes will be discarded.')) return;
+                        void run('maintenance', (signal) => client.readAiSettings(token, signal), 'Saved settings reloaded.', false, 'Reloading saved settings…');
+                      }}>Reload</button>
+                    </div>
+                    <div className="b07-maint-row">
+                      <div><strong>Reset to environment defaults</strong><small>Clear saved provider overrides.</small></div>
+                      <button type="button" onClick={() => {
+                        if (window.confirm('Clear all saved provider overrides and restore environment defaults?'))
+                          change('maintenance', { action: 'reset', revision: settings.revision }, 'Environment defaults restored for new sessions.');
+                      }}>Reset</button>
+                    </div>
+                    <div className="b07-maint-divider" />
+                    <strong className="b07-danger">Credential removal</strong>
+                    <p className="ai-field-hint">End active sessions before changing saved credentials. The backend enforces this restriction.</p>
+                    {keyStatus && availableKey(keyStatus) && (
+                      <div className="b07-maint-row">
+                        <div><strong>Remove {endpoint ? 'custom endpoint' : providers[primary].name} key</strong><small>Disable environment fallback for this credential.</small></div>
+                        <button type="button" className="ai-destructive-action" aria-label={'Remove ' + (endpoint ? 'custom endpoint' : providers[primary].name) + ' key'} onClick={() => {
+                          if (!endpoint) remove(primary);
+                          else if (window.confirm('Remove the saved key for the approved custom endpoint?'))
+                            change('provider', { action: 'remove-custom', revision: settings.revision }, 'Credential removed for future sessions.');
+                        }}>Remove</button>
+                      </div>
+                    )}
+                    {primary === 'claude' && speech && availableKey(settings.credentials[speech]) && (
+                      <div className="b07-maint-row">
+                        <div><strong>Remove {providers[speech].name} speech key</strong><small>Affects all uses of that provider credential.</small></div>
+                        <button type="button" className="ai-destructive-action" aria-label={'Remove ' + providers[speech].name + ' speech key'} onClick={() => remove(speech)}>Remove</button>
+                      </div>
+                    )}
+                    <div className="b07-maint-row">
+                      <div><strong>Remove all saved credentials</strong><small>Backend-wide cleanup before uninstalling.</small></div>
+                      <button type="button" className="ai-destructive-action" aria-label="Remove all saved credentials" onClick={() => {
+                        if (window.confirm('Remove all saved AI credentials on this backend before uninstalling? All sessions must be closed.'))
+                          change('cleanup', { action: 'purge', revision: settings.revision }, 'All saved AI credentials removed. You can now uninstall the extension.');
+                      }}>Remove all</button>
+                    </div>
+                    {feedbackAt('maintenance')}
+                    {feedbackAt('cleanup')}
+                  </div>
+                </details>
+                {advanced}
+                {children}
+              </>
+            )}
           </fieldset>
         </form>
       )}
