@@ -105,22 +105,22 @@ export function ConversationFeed({
             {answerAway &&
               answerCount > 0 &&
               (answerCount > answerAway.count || latestAnswerId !== answerAway.latestId) && (
-              <button
-                type="button"
-                className="quiet b05-jump"
-                aria-label="Jump to latest"
-                onClick={() => {
-                  const scroll = answersPanel.current?.querySelector<HTMLElement>('.recent-scroll');
-                  if (scroll) {
-                    scroll.scrollTop = 0;
-                    scroll.focus({ preventScroll: true });
-                  }
-                  setAnswerAway(null);
-                }}
-              >
-                <PopupAskIcon name="jump" /> Latest
-              </button>
-            )}
+                <button
+                  type="button"
+                  className="quiet b05-jump"
+                  aria-label="Jump to latest"
+                  onClick={() => {
+                    const scroll = answersPanel.current?.querySelector<HTMLElement>('.recent-scroll');
+                    if (scroll) {
+                      scroll.scrollTop = 0;
+                      scroll.focus({ preventScroll: true });
+                    }
+                    setAnswerAway(null);
+                  }}
+                >
+                  <PopupAskIcon name="jump" /> Latest
+                </button>
+              )}
           </>
         )}
       </div>

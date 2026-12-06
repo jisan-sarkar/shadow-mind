@@ -2396,34 +2396,37 @@ try {
   await compactPopup.getByRole('button', { name: 'Answers', exact: true }).click();
   await expect(compactPopup.getByRole('region', { name: 'Live answers' })).toBeVisible();
   const publishLayoutAnswers = (count: number) =>
-    compactPopup.evaluate(({ session, count }) => {
-      const feed = new BroadcastChannel('shadow-mind-answers');
-      const live = {
-        revision: count,
-        armed: true,
-        notice: null,
-        cards: Array.from({ length: count }, (_, position) => {
-          const index = position - (count - 8);
-          return {
-          id: 'layout-answer-' + index,
-          question: 'Synthetic question ' + index,
-          text: 'Synthetic answer for responsive scrolling. '.repeat(40),
-          status: 'completed',
-          source: 'ask',
-          createdAt: Date.now() - index * 1000,
-          };
-        }),
-      };
-      feed.postMessage({ session, live });
-      feed.postMessage({
-        session: 'previous-session',
-        live: {
-          ...live,
-          cards: [{ ...live.cards[0], question: 'Unrelated session answer' }],
-        },
-      });
-      feed.close();
-    }, { session: pairedStatus.session, count });
+    compactPopup.evaluate(
+      ({ session, count }) => {
+        const feed = new BroadcastChannel('shadow-mind-answers');
+        const live = {
+          revision: count,
+          armed: true,
+          notice: null,
+          cards: Array.from({ length: count }, (_, position) => {
+            const index = position - (count - 8);
+            return {
+              id: 'layout-answer-' + index,
+              question: 'Synthetic question ' + index,
+              text: 'Synthetic answer for responsive scrolling. '.repeat(40),
+              status: 'completed',
+              source: 'ask',
+              createdAt: Date.now() - index * 1000,
+            };
+          }),
+        };
+        feed.postMessage({ session, live });
+        feed.postMessage({
+          session: 'previous-session',
+          live: {
+            ...live,
+            cards: [{ ...live.cards[0], question: 'Unrelated session answer' }],
+          },
+        });
+        feed.close();
+      },
+      { session: pairedStatus.session, count },
+    );
   await publishLayoutAnswers(8);
   await expect(compactPopup.getByText('Synthetic question 0', { exact: true })).toBeVisible();
   await expect(compactPopup.getByText('Unrelated session answer')).toHaveCount(0);
