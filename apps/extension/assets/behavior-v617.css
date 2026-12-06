@@ -128,10 +128,11 @@
 .b09-behavior .behavior-context-card { padding: 16px; border-radius: 12px; }
 .b09-footer { border-top: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-top: 12px; flex-wrap: wrap; }
 .b09-feedback { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); min-height: 24px; margin: 0; }
-.b09-feedback > span { font-size: 16px; flex: none; }
-.b09-feedback[data-state='saved'] > span { color: var(--success); }
+.b09-feedback > span:first-child { font-size: 16px; flex: none; }
+.b09-feedback > span:last-child { min-width: 0; overflow-wrap: anywhere; font-size: 12px; }
+.b09-feedback[data-state='saved'] > span:first-child { color: var(--success); }
 .b09-feedback[data-state='error'] { color: var(--danger); }
-.b09-feedback[data-state='saving'] > span, .b09-feedback[data-state='loading'] > span { color: var(--accent); }
+.b09-feedback[data-state='saving'] > span:first-child, .b09-feedback[data-state='loading'] > span:first-child { color: var(--accent); }
 .b09-footer button { font-size: 12px; color: var(--accent); }
 .b09-reset-confirm { display: grid; gap: 10px; border: 1px solid var(--control-border); border-radius: 12px; padding: 16px; background: var(--panel); }
 .b09-reset-confirm p { color: var(--muted); font-size: 13px; line-height: 1.5; }
