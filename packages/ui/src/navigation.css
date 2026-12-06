@@ -16,7 +16,7 @@
 }
 .sm-header-host .sm-action-trigger:hover,
 .sm-header-host .sm-action-trigger[aria-expanded='true'] { background: var(--soft); color: var(--ink); }
-.sm-header-host .sm-workspace-menu {
+.sm-header-host .sm-workspace-menu.b04-popover {
   position: absolute;
   z-index: 32;
   top: 100%;
@@ -30,8 +30,8 @@
   border-radius: 8px;
   box-shadow: 0 6px 18px #0006;
 }
-.sm-header-host .sm-workspace-menu[hidden] { display: none; }
-.sm-header-host .sm-workspace-menu button {
+.sm-header-host .sm-workspace-menu.b04-popover[hidden] { display: none; }
+.sm-header-host .sm-workspace-menu.b04-popover button {
   display: flex;
   align-items: center;
   justify-content: flex-start;
@@ -47,11 +47,11 @@
   line-height: 1.5;
   color: var(--ink);
 }
-.sm-header-host .sm-workspace-menu button:hover,
-.sm-header-host .sm-workspace-menu button:focus-visible { background: var(--soft); }
-.sm-workspace-menu button svg { flex: none; width: 18px; height: 18px; }
-.sm-workspace-menu button span { flex: 1; min-width: 0; }
-.sm-workspace-menu button svg:last-child { width: 13px; height: 13px; color: var(--muted); }
+.sm-header-host .sm-workspace-menu.b04-popover button:hover,
+.sm-header-host .sm-workspace-menu.b04-popover button:focus-visible { background: var(--soft); }
+.sm-header-host .sm-workspace-menu.b04-popover button svg { flex: none; width: 18px; height: 18px; }
+.sm-header-host .sm-workspace-menu.b04-popover button span { flex: 1; min-width: 0; }
+.sm-header-host .sm-workspace-menu.b04-popover button svg:last-child { width: 13px; height: 13px; color: var(--muted); }
 .sm-settings-navigation { display: grid; gap: 12px; }
 .sm-settings-navigation .sm-settings-link {
   display: flex;

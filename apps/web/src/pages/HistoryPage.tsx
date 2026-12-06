@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { AnswerSources, AnswerVoice } from '@shadow-mind/ui';
+import { AnswerSources, AnswerVoice, WorkspaceIcon } from '@shadow-mind/ui';
 import {
   conversationSourceLabels,
   defaultHistorySettings,
@@ -118,9 +118,9 @@ function Header({ title }: { title: string }) {
   const fromMenu = title === 'Session history' && state?.returnMenu === 'more' && state?.returnTo === '/live';
   if (fromMenu) return (
     <header className="sm-web-settings-header">
-      <button className="icon" type="button" aria-label="Back" onClick={() => navigate('/live', { replace: true, state: { reopenMenu: 'more' } })}>‹</button>
+      <button className="icon" type="button" aria-label="Back" onClick={() => navigate('/live', { replace: true, state: { reopenMenu: 'more' } })}><WorkspaceIcon name="back" /></button>
       <h1>{title}</h1>
-      <button className="icon" type="button" aria-label="Return to workspace" onClick={() => navigate('/live', { replace: true })}>×</button>
+      <button className="icon" type="button" aria-label="Return to workspace" onClick={() => navigate('/live', { replace: true })}><WorkspaceIcon name="close" /></button>
     </header>
   );
   return (

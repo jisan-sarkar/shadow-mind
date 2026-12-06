@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SettingsNavigation, WorkspaceHeaderActions } from '@shadow-mind/ui';
 
 const mounted: Array<() => void> = [];
-function mount() {
+function mount(initialMenu?: 'settings' | 'more') {
   const container = document.createElement('div');
   document.body.append(container);
   const root = createRoot(container);
@@ -15,7 +15,7 @@ function mount() {
   const select = vi.fn();
   act(() => root.render(
     <div className="sm-header-host">
-      <WorkspaceHeaderActions onSettings={settings} onShare={share} onHistory={history} onShortcuts={shortcuts} />
+      <WorkspaceHeaderActions initialMenu={initialMenu} onSettings={settings} onShare={share} onHistory={history} onShortcuts={shortcuts} />
       <SettingsNavigation onSelect={select} />
     </div>,
   ));
@@ -72,6 +72,14 @@ describe('approved workspace navigation', () => {
     act(() => gear.click());
     act(() => document.body.dispatchEvent(new Event('pointerdown', { bubbles: true })));
     expect(settingPanel.hidden).toBe(true);
+  });
+  it.each(['settings', 'more'] as const)('restores the %s menu when returning from its selected page', (menu) => {
+    const { container } = mount(menu);
+    const panel = container.querySelector<HTMLDivElement>(menu === 'settings' ? '.sm-settings-menu' : '.sm-more-menu')!;
+    const other = container.querySelector<HTMLDivElement>(menu === 'settings' ? '.sm-more-menu' : '.sm-settings-menu')!;
+    expect(panel.hidden).toBe(false);
+    expect(other.hidden).toBe(true);
+    expect(document.activeElement).toBe(panel.querySelector('button'));
   });
   it('supports keyboard navigation and focus restoration', () => {
     const { container } = mount();
