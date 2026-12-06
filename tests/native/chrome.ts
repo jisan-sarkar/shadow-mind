@@ -845,7 +845,11 @@ try {
   const screenshotQuality = settings.getByRole('group', { name: 'Screenshot quality' });
   const highQuality = screenshotQuality.getByRole('radio', { name: /^High quality/ });
   await highQuality.check();
-  await expect(settings.getByText('Screenshot quality saved.')).toBeVisible();
+  const captureFeedback = settings.locator('.b08-save');
+  await expect(captureFeedback).toHaveAttribute('data-state', 'saved');
+  await expect(captureFeedback).toContainText('Preferences saved.');
+  await expect(settings.getByText('Capture is always opt-in', { exact: true })).toBeVisible();
+  await expect.poll(indicators).toEqual(stopped);
   await settings.getByLabel('Sampling interval').selectOption('3000');
   await expect(settings.getByText('Preferences saved.')).toBeVisible();
   await settings.reload();
@@ -855,6 +859,15 @@ try {
   );
   await expect(highQuality).toBeChecked();
   await expect(settings.getByLabel('Sampling interval')).toHaveValue('3000');
+  await expect(settings.getByText('A middle ground between update frequency and data usage.')).toBeVisible();
+  await settings.getByLabel('Sampling interval').selectOption('5000');
+  await expect(captureFeedback).toHaveAttribute('data-state', 'saved');
+  await expect(settings.getByText('Fewer visual samples, suitable for relatively static content.')).toBeVisible();
+  await settingsNav.getByRole('link', { name: 'Appearance' }).click();
+  await settingsNav.getByRole('link', { name: 'Capture' }).click();
+  await expect(settings.getByLabel('Sampling interval')).toHaveValue('5000');
+  await expect(highQuality).toBeChecked();
+  await expect.poll(indicators).toEqual(stopped);
   // Reset the cadence so this editor check leaves the timing of the capture scenarios predictable.
   await settings.getByLabel('Sampling interval').selectOption('1800');
   await expect(settings.getByText('Preferences saved.')).toBeVisible();
