@@ -104,6 +104,7 @@ export function AskComposer({
   compact,
   popupStyle = false,
   analyzeFrame,
+  retryQuestion,
 }: {
   request: AskRequest;
   live: LiveSnapshot | null;
@@ -119,6 +120,7 @@ export function AskComposer({
   compact?: boolean | undefined;
   popupStyle?: boolean | undefined;
   analyzeFrame?: (() => Promise<unknown>) | undefined;
+  retryQuestion?: { text: string } | undefined;
 }) {
   const [draft, setDraft] = useState(initialDraft);
   const [files, setFiles] = useState<File[]>([]);
@@ -126,6 +128,7 @@ export function AskComposer({
   const [consent, setConsent] = useState(false);
   const [voiceReview, setVoiceReview] = useState<string>();
   const consentControl = useRef<HTMLInputElement>(null);
+  const handledRetry = useRef<{ text: string } | undefined>(undefined);
   const permission = useRef(false);
   const disabledNow = useRef(disabled);
   disabledNow.current = disabled;
@@ -149,10 +152,26 @@ export function AskComposer({
     ) ?? live?.cards.find(({ status }) => status === 'streaming');
   const submittedCard = live?.cards.find(({ id }) => id === submitted);
   const hasInput = Boolean(draft.trim() || files.length || externalImages || selection);
-  const blocked = Boolean(disabled || pending || recording || submitted);
+  const blocked = Boolean(disabled || pending || recording || submitted || (popupStyle && active));
   useEffect(() => {
     if (focusSignal) textarea.current?.focus();
   }, [focusSignal]);
+  useEffect(() => {
+    if (!retryQuestion || handledRetry.current === retryQuestion || blocked) return;
+    handledRetry.current = retryQuestion;
+    if (!draftValue.current.trim() || draftValue.current === retryQuestion.text) {
+      draftValue.current = retryQuestion.text;
+      setDraft(retryQuestion.text);
+      saveDraft?.(retryQuestion.text);
+      setNotice('Review the question and reattach any original material before sending.');
+    } else {
+      setNotice('Your existing draft is preserved. Clear it before restoring a different question.');
+    }
+    textarea.current?.focus();
+  }, [retryQuestion, blocked, saveDraft]);
+  useEffect(() => {
+    if (popupStyle && voiceReview !== undefined && !recording) textarea.current?.focus();
+  }, [popupStyle, voiceReview, recording]);
   useEffect(() => () => voice.current?.abort(), []);
   useEffect(() => {
     if (disabled) voice.current?.abort();
@@ -443,7 +462,7 @@ export function AskComposer({
           ? 'Text, files and voice go to your AI provider.'
           : 'Submitted content and voice are sent to the configured provider.'}
       </label>
-      <div className={popupStyle ? 'ask-bar b05-tools' : 'ask-bar'}>
+      <div className={popupStyle ? recording ? 'ask-bar b05-record-actions' : 'ask-bar b05-tools' : 'ask-bar'}>
         <input
           hidden
           type="file"
@@ -457,6 +476,7 @@ export function AskComposer({
         />
         <button
           type="button"
+          hidden={popupStyle && Boolean(recording)}
           aria-label="Attach file"
           title="Attach file"
           disabled={blocked || (popupStyle && Boolean(active))}
