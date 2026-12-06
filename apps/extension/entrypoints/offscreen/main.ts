@@ -125,6 +125,7 @@ chrome.runtime.onMessage.addListener((message, sender, respond: (reply: Reply) =
       'status',
       'ask',
       'ask-shortcut',
+      'dismiss-question',
       'allow-popup-ask',
       'forget-live-authorization',
       'ask-draft',
@@ -218,6 +219,7 @@ chrome.runtime.onMessage.addListener((message, sender, respond: (reply: Reply) =
                 ([
                   'ask',
                   'ask-shortcut',
+                  'dismiss-question',
                   'analysis-image',
                   'analysis-selection',
                   'attachment-submit',

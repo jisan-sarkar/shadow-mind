@@ -152,6 +152,38 @@ it('collects captured speech in On-demand mode and generates only once on reques
   expect(live.snapshot(id).cards).toHaveLength(1);
 });
 
+it('dismisses only the selected on-demand question and rejects stale generation', async () => {
+  const calls = vi.fn();
+  const live = new LiveAnswers(
+    { async *stream(request) { calls(request); yield 'Synthetic answer.'; } },
+    () => {},
+    () => true,
+  );
+  const id = randomUUID();
+  try {
+    live.arm(id);
+    live.setPreferences(id, { ...defaultAnswerPreferences, mode: 'on-demand' });
+    await live.accept(id, input('How do caches handle invalidation?'));
+    const first = live.snapshot(id).conversation?.candidate?.id;
+    expect(first).toBeTruthy();
+    expect(() => live.dismissDetected(id, randomUUID())).toThrow('NO_ANSWER_CONTEXT');
+    live.dismissDetected(id, first!);
+    expect(live.snapshot(id).conversation?.candidate).toBeUndefined();
+    expect(live.snapshot(id).cards).toHaveLength(0);
+    expect(calls).not.toHaveBeenCalled();
+    await live.accept(id, input('How do database indexes work?'));
+    const second = live.snapshot(id).conversation?.candidate?.id;
+    expect(second).toBeTruthy();
+    expect(second).not.toBe(first);
+    await expect(live.generate(id, undefined, undefined, first)).rejects.toThrow('NO_ANSWER_CONTEXT');
+    expect(() => live.dismissDetected(id, first!)).toThrow('NO_ANSWER_CONTEXT');
+    await live.generate(id, undefined, undefined, second);
+    expect(live.snapshot(id).cards[0]).toMatchObject({ source: 'on-demand' });
+  } finally {
+    live.end(id);
+  }
+});
+
 it('skips stale captured audio even when the transcription finishes just now', async () => {
   const stream = vi.fn(async function* () {
     yield '{"kind":"ignore"}';

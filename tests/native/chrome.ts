@@ -1564,24 +1564,8 @@ try {
       await expect(transcript.getByRole('listitem')).toHaveCount(1);
       await website.getByRole('button', { name: 'Answers', exact: true }).click();
       popup = await openPopup();
-      await click('Transcript');
-      await expect.poll(popupText).toContain('Meeting captions');
-      await expect.poll(popupText).toContain('What is a process?');
-      await toolbarShot('transcript');
-      if (shots) {
-        const tray = await context.newPage();
-        await tray.goto(`chrome-extension://${extensionId}/popup.html`);
-        await tray.getByRole('button', { name: 'Transcript', exact: true }).click();
-        const transcript = tray.getByRole('region', { name: 'Transcript entries' });
-        await expect(transcript).toContainText('What is a process?');
-        await expect
-          .poll(() => transcript.evaluate((element) => element.clientHeight))
-          .toBeGreaterThanOrEqual(30);
-        await transcript.screenshot({ path: resolve(shots, 'phase5-popup-transcript.png') });
-        await checkZoom(tray, 'unmocked-popup');
-        await tray.close();
-        popup = await openPopup();
-      } else await click('Answers');
+      await expect.poll(() => popup<boolean>("Boolean(document.querySelector('.b07-reader'))")).toBe(true);
+      await expect.poll(() => popup<boolean>("[...document.querySelectorAll('button')].some(b => b.textContent.trim() === 'Transcript')")).toBe(false);
     } else {
       await captionLine.evaluate((line) => {
         line.textContent = 'What is a process?';
@@ -2432,9 +2416,7 @@ try {
   await compactPopup.getByRole('button', { name: 'More input tools' }).click();
   await expect(compactPopup.getByRole('button', { name: 'Analyze video frame' })).toBeEnabled();
   await compactPopup.keyboard.press('Escape');
-  await compactPopup.getByRole('button', { name: 'Transcript', exact: true }).click();
-  await expect(compactPopup.getByRole('region', { name: 'Transcript entries' })).toBeVisible();
-  await compactPopup.getByRole('button', { name: 'Answers', exact: true }).click();
+  await expect(compactPopup.getByRole('button', { name: 'Transcript', exact: true })).toHaveCount(0);
   await expect(compactPopup.getByRole('region', { name: 'Live answers' })).toBeVisible();
   const publishLayoutAnswers = (count: number) =>
     compactPopup.evaluate(
@@ -2475,19 +2457,23 @@ try {
   await expect
     .poll(() => answerViewport.evaluate((element) => element.scrollHeight > element.clientHeight))
     .toBe(true);
-  // Batch 05 displays newest answers first. Read older content, then return to the top.
-  await answerViewport.evaluate((element) => {
-    element.scrollTop = element.scrollHeight;
-  });
-  await expect
-    .poll(() => answerViewport.evaluate((element) => element.scrollTop))
-    .toBeGreaterThan(32);
-  await expect(compactPopup.getByRole('button', { name: 'Jump to latest' })).toHaveCount(0);
+  await expect(compactPopup.locator('.b07-answer')).toHaveCount(1);
+  await expect(compactPopup.getByRole('button', { name: 'Newer answer' })).toBeDisabled();
+  await answerViewport.evaluate((element) => { element.scrollTop = element.scrollHeight; });
+  await answerViewport.hover();
+  await compactPopup.mouse.wheel(0, 300);
+  await expect(compactPopup.getByText('Synthetic question 1', { exact: true })).toBeVisible();
+  await expect(compactPopup.getByText('Synthetic question 0', { exact: true })).toHaveCount(0);
   await publishLayoutAnswers(9);
-  await expect(compactPopup.getByText('Synthetic question -1', { exact: true })).toBeAttached();
+  await expect(compactPopup.getByText('Synthetic question 1', { exact: true })).toBeVisible();
   await expect(compactPopup.getByRole('button', { name: 'Jump to latest' })).toBeVisible();
   await compactPopup.getByRole('button', { name: 'Jump to latest' }).click();
+  await expect(compactPopup.getByText('Synthetic question -1', { exact: true })).toBeVisible();
+  await expect(compactPopup.getByRole('button', { name: 'Newer answer' })).toBeDisabled();
   await expect.poll(() => answerViewport.evaluate((element) => element.scrollTop)).toBeLessThan(12);
+  await compactPopup.getByRole('button', { name: 'Older answer' }).click();
+  await expect(compactPopup.getByText('Synthetic question 0', { exact: true })).toBeVisible();
+  await compactPopup.getByRole('button', { name: 'Newer answer' }).click();
   await compactPopup.getByRole('button', { name: 'More actions' }).click();
   await compactPopup.getByRole('button', { name: 'Quick commands' }).click();
   await expect(compactPopup.getByRole('dialog', { name: 'Quick commands' })).toBeVisible();

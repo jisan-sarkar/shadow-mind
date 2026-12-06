@@ -504,7 +504,7 @@ export class LiveAnswers {
     this.#resetDetected(state);
     state.detected = input;
     const text = input.text.slice(0, maxLiveQuestionChars).replace(/[\uD800-\uDBFF]$/u, '');
-    this.#conversation(state, { candidate: { text, source, timestamp: Date.now() } });
+    this.#conversation(state, { candidate: { id: randomUUID(), text, source, timestamp: Date.now() } });
     state.candidateTimer = setTimeout(() => {
       if (this.#sessions.get(id) !== state) return;
       this.#resetDetected(state);
@@ -645,6 +645,7 @@ export class LiveAnswers {
       state.controller?.abort();
       this.#cancelAutomatic(state);
       this.#clearWaiting(state);
+      if (state.preferences.mode !== preferences.mode) this.#resetDetected(state);
     }
     if (detectionChanged) {
       // A candidate classified under an older policy is not a fresh detection.
@@ -680,15 +681,31 @@ export class LiveAnswers {
     this.#publish(id, state);
   }
 
+  dismissDetected(id: string, candidateId: string): void {
+    const state = this.#sessions.get(id);
+    if (
+      !state ||
+      state.preferences.mode !== 'on-demand' ||
+      !state.detected ||
+      state.snapshot.conversation?.candidate?.id !== candidateId
+    )
+      throw new AppError('NO_ANSWER_CONTEXT');
+    // Keep the transcript and completed answers; discard only this pending question.
+    this.#resetDetected(state);
+    this.#publish(id, state);
+  }
+
   async generate(
     id: string,
     validate: (capability: 'vision' | 'language') => Promise<void> | void = () => {},
     current: () => void = () => {},
+    candidateId?: string,
   ): Promise<string> {
     const state = this.#sessions.get(id);
     if (state?.preferences.mode !== 'on-demand') throw new AppError('INVALID_STATE');
     const selected = state.detected;
-    if (!selected || state.generatedContext === selected.key)
+    if (!selected || state.generatedContext === selected.key ||
+      (candidateId !== undefined && state.snapshot.conversation?.candidate?.id !== candidateId))
       throw new AppError('NO_ANSWER_CONTEXT');
     const { key, text, kind, parentId } = selected;
     const frame = selected.evidence;

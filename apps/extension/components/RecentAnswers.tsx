@@ -1,11 +1,12 @@
 import { AnswerActions, AnswerSources, AnswerVoice, PopupAskIcon } from '@shadow-mind/ui';
 import type { AskRequest } from '@shadow-mind/ui';
 import { liveSourceLabels } from '@shadow-mind/shared';
-import { createElement, memo, useLayoutEffect, useRef, useState } from 'react';
+import { createElement, memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { ReactNode, RefObject } from 'react';
 import { answerMarkdown } from '@shadow-mind/shared/answer-markdown';
 import type { AnswerNode } from '@shadow-mind/shared/answer-markdown';
 import type { LiveSnapshot } from '@shadow-mind/shared';
-import { ConnectedEmptyFeed } from './ConnectedPopup';
+import { ConnectedEmptyFeed, ConnectedIcon } from './ConnectedPopup';
 
 function nodeText(node: AnswerNode): string {
   return typeof node === 'string' ? node : node.children.map(nodeText).join('');
@@ -80,17 +81,17 @@ const Answer = memo(function Answer({
   disabled,
   audioBlocked,
   onRetry,
+  reader,
 }: LiveSnapshot['cards'][number] & {
   request?: AskRequest | undefined;
   disabled?: boolean | undefined;
   audioBlocked?: boolean | undefined;
   onRetry?: ((question: string) => void) | undefined;
+  reader?: { viewport: RefObject<HTMLDivElement | null>; navigation: ReactNode } | undefined;
 }) {
   const date = new Date(createdAt);
-  return (
-    <li className="recent-answer b05-answer" data-answer-id={id}>
-      <div className="b05-answer-top">
-        <p className={'answer-meta ' + (status === 'cancelled' ? 'interrupted' : status)}>
+  const meta = (
+    <p className={'answer-meta ' + (status === 'cancelled' ? 'interrupted' : status)}>
           {!Number.isNaN(date.getTime()) && (
             <time dateTime={date.toISOString()}>
               {date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
@@ -104,9 +105,12 @@ const Answer = memo(function Answer({
           {status === 'failed' && ' · Failed'}
           {status === 'cancelled' && ' · Interrupted'}
         </p>
-        {request && (
+  );
+  const actions = (
+    <>{request && (
           <AnswerActions
             popupStyle
+            compact={Boolean(reader)}
             card={{ id, question, text, status, createdAt }}
             request={request}
             disabled={disabled}
@@ -120,8 +124,10 @@ const Answer = memo(function Answer({
               )
             }
           />
-        )}
-      </div>
+        )}</>
+  );
+  const content = (
+    <>
       <h3 dir="auto">{question}</h3>
       {(text || status === 'streaming') && (
         <div className="markdown b05-markdown" dir="auto">
@@ -170,6 +176,25 @@ const Answer = memo(function Answer({
       {!request && status === 'completed' && (
         <AnswerVoice text={text} audioBlocked={Boolean(audioBlocked)} />
       )}
+    </>
+  );
+  if (reader) {
+    return (
+      <article className="b05-answer b07-answer" data-answer-id={id}>
+        <div className="recent-scroll b07-answer-body" ref={reader.viewport} tabIndex={0} role="region" aria-label="Live answers">
+          {content}
+        </div>
+        <div className="b07-answer-footer">
+          {meta}
+          <div className="b07-answer-controls">{actions}{reader.navigation}</div>
+        </div>
+      </article>
+    );
+  }
+  return (
+    <li className="recent-answer b05-answer" data-answer-id={id}>
+      <div className="b05-answer-top">{meta}{actions}</div>
+      {content}
     </li>
   );
 });
@@ -266,6 +291,141 @@ export default function RecentAnswers({
           <ConnectedEmptyFeed paused={Boolean(disabled)} />
         )}
       </div>
+    </section>
+  );
+}
+
+
+type ReaderProps = {
+  live: LiveSnapshot | null;
+  request?: AskRequest;
+  disabled?: boolean;
+  audioBlocked?: boolean;
+  onRetry?: (question: string) => void;
+};
+
+// Selection is by immutable answer ID, not index: streamed updates and newly
+// inserted answers must not replace an older answer while it is being read.
+export function SingleAnswerReader({ live, request, disabled, audioBlocked, onRetry }: ReaderProps) {
+  const cards = [...(live?.cards ?? [])].sort((a, b) => b.createdAt - a.createdAt);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [latestWhenBrowsing, setLatestWhenBrowsing] = useState<string | null>(null);
+  const viewport = useRef<HTMLDivElement>(null);
+  const index = Math.max(0, cards.findIndex(({ id }) => id === selected));
+  const card = cards[index];
+  const latest = cards[0]?.id;
+  const unread = index > 0 && latestWhenBrowsing !== latest;
+  const nav = useRef({ index, count: cards.length, move: (_direction: number) => {} });
+  function select(next: number) {
+    if (next < 0 || next >= cards.length || next === index) return;
+    if (index === 0 && next > 0) setLatestWhenBrowsing(latest ?? null);
+    if (next === 0) setLatestWhenBrowsing(null);
+    setSelected(next === 0 ? null : cards[next]!.id);
+  }
+  useLayoutEffect(() => {
+    nav.current = { index, count: cards.length, move: (direction) => select(index + direction) };
+  });
+  useLayoutEffect(() => {
+    if (selected && !cards.some(({ id }) => id === selected)) {
+      setSelected(null);
+      setLatestWhenBrowsing(null);
+    }
+  }, [live, selected]);
+  useLayoutEffect(() => {
+    if (viewport.current) viewport.current.scrollTop = 0;
+  }, [card?.id]);
+  useEffect(() => {
+    const element = viewport.current;
+    if (!element) return;
+    let lastWheel = -Infinity;
+    let touch: { y: number; x: number; atTop: boolean; atBottom: boolean } | undefined;
+    const atTop = () => element.scrollTop <= 2;
+    const atBottom = () => element.scrollHeight - element.clientHeight - element.scrollTop <= 2;
+    const move = (direction: number) => {
+      const { index: position, count, move: navigate } = nav.current;
+      if ((direction < 0 && position === 0) || (direction > 0 && position >= count - 1)) return false;
+      navigate(direction);
+      return true;
+    };
+    const wheel = (event: WheelEvent) => {
+      if (event.ctrlKey || event.shiftKey || Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return;
+      const now = performance.now();
+      const fresh = now - lastWheel > 220;
+      lastWheel = now;
+      // A fresh gesture at the reading boundary changes exactly one answer.
+      if (fresh && ((event.deltaY > 0 && atBottom()) || (event.deltaY < 0 && atTop()))) {
+        if (move(Math.sign(event.deltaY))) event.preventDefault();
+      }
+    };
+    const touchStart = (event: TouchEvent) => {
+      const point = event.touches[0];
+      touch = event.touches.length === 1 && point
+        ? { y: point.clientY, x: point.clientX, atTop: atTop(), atBottom: atBottom() }
+        : undefined;
+    };
+    const touchEnd = (event: TouchEvent) => {
+      const start = touch;
+      touch = undefined;
+      const point = event.changedTouches[0];
+      if (!start || !point) return;
+      const dy = start.y - point.clientY;
+      if (Math.abs(dy) < 36 || Math.abs(dy) <= Math.abs(start.x - point.clientX)) return;
+      if ((dy > 0 && start.atBottom) || (dy < 0 && start.atTop)) move(Math.sign(dy));
+    };
+    const keyboard = (event: KeyboardEvent) => {
+      if (event.target !== element || event.altKey || event.ctrlKey || event.metaKey) return;
+      const direction = ['ArrowDown', 'PageDown'].includes(event.key) ? 1
+        : ['ArrowUp', 'PageUp'].includes(event.key) ? -1 : 0;
+      if (direction && (direction > 0 ? atBottom() : atTop()) && move(direction)) event.preventDefault();
+    };
+    element.addEventListener('wheel', wheel, { passive: false });
+    element.addEventListener('touchstart', touchStart, { passive: true });
+    element.addEventListener('touchend', touchEnd, { passive: true });
+    element.addEventListener('keydown', keyboard);
+    return () => {
+      element.removeEventListener('wheel', wheel);
+      element.removeEventListener('touchstart', touchStart);
+      element.removeEventListener('touchend', touchEnd);
+      element.removeEventListener('keydown', keyboard);
+    };
+  }, [card?.id]);
+  return (
+    <section className="b07-reader" aria-label="Recent answers">
+      <div className="b07-reader-heading">
+        <span>{card ? index === 0 ? 'Latest answer' : 'Previous answer' : 'Answers'}</span>
+        {unread && (
+          <button className="quiet" type="button" aria-label="Jump to latest" onClick={() => select(0)}>
+            New answer <ConnectedIcon name="up" />
+          </button>
+        )}
+        {card && !unread && index > 0 && (
+          <button className="quiet" type="button" aria-label="Jump to latest" onClick={() => select(0)}>Latest <ConnectedIcon name="up" /></button>
+        )}
+      </div>
+      {card ? (
+        <Answer
+          key={card.id}
+          {...card}
+          request={request}
+          disabled={Boolean(disabled || cards.some(({ status }) => status === 'streaming'))}
+          audioBlocked={audioBlocked}
+          onRetry={onRetry}
+          reader={{ viewport, navigation: cards.length > 1 ? (
+            <div className="b07-navigation" role="group" aria-label="Answer navigation">
+              <span aria-live="polite" aria-label={`Answer ${index + 1} of ${cards.length}`}>{index + 1}/{cards.length}</span>
+              <div className="b07-nav-buttons">
+                <button type="button" aria-label="Newer answer" title="Newer answer" disabled={index === 0} onClick={() => select(index - 1)}><ConnectedIcon name="up" /></button>
+                <button type="button" aria-label="Older answer" title="Older answer" disabled={index === cards.length - 1} onClick={() => select(index + 1)}><ConnectedIcon name="chevron" /></button>
+              </div>
+            </div>
+          ) : null }}
+        />
+      ) : (
+        <div className="b07-empty" role="region" aria-label="Live answers">
+          <ConnectedEmptyFeed paused={Boolean(disabled)} />
+        </div>
+      )}
+      {live?.historyTrimmed && <small className="b07-history-note">Older answers may be available in session history.</small>}
     </section>
   );
 }

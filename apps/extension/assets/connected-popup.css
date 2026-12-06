@@ -854,3 +854,139 @@ html:not([data-popup-tab]) body:has(.adaptive-popup) { width: 400px; }
 .adaptive-popup .b04-destinations svg { width: 14px; height: 14px; flex: none; }
 .adaptive-popup .b04-quick-dialog { max-width: calc(100% - 24px); }
 .adaptive-popup .b04-quick-dialog .row { justify-content: flex-end; flex-wrap: wrap; }
+
+/* Single-answer reader: only the reading body scrolls in ordinary live use.
+   Keep the toolbar, answer footer and composer outside that viewport. */
+.popup.b04-popup.adaptive-popup .live-popup {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.popup.b04-popup.adaptive-popup .live-toolbar,
+.popup.b04-popup.adaptive-popup .analysis-tools.b04-analysis-workspace {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.popup.b04-popup.adaptive-popup .capture-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  flex: none;
+}
+.popup.b04-popup.adaptive-popup .capture-grid > button,
+.popup.b04-popup.adaptive-popup .capture-grid .input-control > button:first-child {
+  height: 56px;
+  min-height: 56px;
+}
+.popup.b04-popup.adaptive-popup .b04-direct-mode,
+.popup.b04-popup.adaptive-popup .b04-footer,
+.popup.b04-popup.adaptive-popup .b07-detected {
+  flex: none;
+}
+.b07-detected {
+  display: grid;
+  gap: 5px;
+  padding: 8px;
+  border: 1px solid var(--control-border);
+  border-radius: 8px;
+  background: var(--panel);
+}
+.b07-detected-heading,
+.b07-reader-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.b07-detected-heading small { color: var(--accent); }
+.b07-detected p { margin: 0; max-height: 54px; overflow: auto; overflow-wrap: anywhere; }
+.popup.b04-popup .b07-detected .primary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 30px;
+}
+.popup.b04-popup .b07-reader {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  border-block-start: 1px solid var(--border);
+  gap: 6px;
+  padding-block-start: 8px;
+}
+.b07-reader-heading { flex: none; min-height: 20px; }
+.popup.b04-popup .b07-reader-heading button,
+.popup.b04-popup .b07-detected-heading button {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--accent);
+  background: transparent;
+  border: 0;
+  min-height: 24px;
+  padding: 2px 4px;
+  font-size: 11px;
+}
+.popup.b04-popup .b07-answer {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.popup.b04-popup .b07-answer .b07-answer-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: 250px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-anchor: none;
+  padding: 1px 2px 3px;
+  scrollbar-width: thin;
+}
+.popup.b04-popup .b07-answer h3 { color: var(--accent); }
+.b07-answer-footer {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  min-width: 0;
+  border-top: 1px solid var(--border);
+  padding-top: 4px;
+}
+.popup.b04-popup .b07-answer-footer .answer-meta {
+  min-width: 0;
+  font-size: 11px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+.b07-answer-controls, .b07-navigation, .b07-nav-buttons {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+.b07-navigation > span { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.b07-nav-buttons { gap: 0; border: 1px solid var(--control-border); border-radius: 7px; background: var(--panel); }
+.popup.b04-popup .b07-nav-buttons button {
+  display: grid;
+  place-items: center;
+  background: transparent;
+  color: var(--accent);
+  border: 0;
+  min-height: 30px;
+  min-width: 30px;
+  padding: 4px;
+}
+.popup.b04-popup .b07-nav-buttons button:disabled { opacity: .4; }
+.popup.b04-popup .b07-answer-footer .b05-answer-menu { top: auto; bottom: calc(100% + 4px); }
+.b07-history-note { flex: none; font-size: 10px; color: var(--muted); }
+.b07-empty { min-height: 76px; }
+.popup.b04-popup.adaptive-popup:has(.b07-reader) #popup-ask-panel { flex: none; }

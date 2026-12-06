@@ -56,6 +56,7 @@ type AskCommand =
   | { type: 'allow-popup-ask'; session: string; authorized: boolean }
   | { type: 'forget-live-authorization'; session: string; input?: 'audio' | 'vision' }
   | { type: 'ask-draft'; draft: string; session: string }
+  | { type: 'dismiss-question'; session: string; candidateId: string }
   | { type: 'ask-focus' }
   | { type: 'clear-selection' };
 export type PopupCommand =

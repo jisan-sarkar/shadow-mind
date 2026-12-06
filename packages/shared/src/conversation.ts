@@ -85,6 +85,7 @@ export const conversationSchema = z.strictObject({
   waiting: z.literal(true).optional(),
   candidate: z
     .strictObject({
+      id: idSchema.optional(),
       text: z.string().min(1).max(600),
       source: z.enum(['speech', 'vision', 'combined']),
       timestamp: timestampSchema,

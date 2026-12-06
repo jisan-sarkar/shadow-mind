@@ -384,6 +384,7 @@ export function ConnectedMode({
   generating,
   onMode,
   onGenerate,
+  onDismiss,
   onOverlay,
   onCompanion,
   onOptions,
@@ -399,6 +400,7 @@ export function ConnectedMode({
   generating: boolean;
   onMode: (mode: 'automatic' | 'on-demand') => Promise<unknown>;
   onGenerate: () => Promise<unknown>;
+  onDismiss?: () => Promise<unknown>;
   onOverlay: () => void;
   onCompanion: () => void;
   onOptions: () => void;
@@ -508,7 +510,23 @@ export function ConnectedMode({
           <ConnectedIcon name="sliders" />
         </button>
       </div>
-      {mode === 'on-demand' && (
+      {mode === 'on-demand' && directDestinations && question && (
+        <section className="b07-detected" aria-label="Detected question">
+          <div className="b07-detected-heading">
+            <small>Detected question</small>
+            {onDismiss && (
+              <button type="button" className="quiet" aria-label="Dismiss detected question" title="Dismiss question" disabled={disabled || pending || generating} onClick={() => void run(onDismiss)}>
+                <SessionIcon name="close" />
+              </button>
+            )}
+          </div>
+          <p dir="auto">{question}</p>
+          <button className="primary" type="button" aria-label="Generate Answer" disabled={disabled || pending || generating} onClick={() => void run(onGenerate)}>
+            <ConnectedIcon name="spark" /> Generate answer
+          </button>
+        </section>
+      )}
+      {mode === 'on-demand' && !directDestinations && (
         <div className="b04-detected">
           <button
             type="button"

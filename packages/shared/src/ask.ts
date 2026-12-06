@@ -82,7 +82,11 @@ export const askActionSchema = z.discriminatedUnion('type', [
     input: askInputSchema,
     authorizedUse: z.literal(true),
   }),
-  z.strictObject({ type: z.literal('generate'), authorizedUse: z.literal(true) }),
+  z.strictObject({
+    type: z.literal('generate'),
+    authorizedUse: z.literal(true),
+    candidateId: idSchema.optional(),
+  }),
   z.strictObject({ type: z.literal('stop'), answerId: idSchema }),
   z.strictObject({
     type: z.literal('refine'),

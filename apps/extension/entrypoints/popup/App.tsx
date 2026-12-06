@@ -55,6 +55,7 @@ import { hasLiveGrant, initialStatus } from '../../session/session-state';
 import type { SessionStatus } from '../../session/session-state';
 
 const RecentAnswers = lazy(() => import('../../components/RecentAnswers'));
+const SingleAnswerReader = lazy(() => import('../../components/RecentAnswers').then((module) => ({ default: module.SingleAnswerReader })));
 
 const sourceLabels: Record<CaptureSource, string> = {
   captions: 'Visible captions',
@@ -902,6 +903,28 @@ export default function App() {
     </ConversationFeed>
   );
 
+  const singleAnswer = (
+    <Suspense fallback={<p className="muted" role="status">Loading answers…</p>}>
+      <SingleAnswerReader
+        key={status.session ?? 'session-reader'}
+        live={live}
+        request={askRequest}
+        disabled={Boolean(masterPaused)}
+        audioBlocked={audioState === 'active' || audioState === 'authorization'}
+        onRetry={(question) => {
+          if (!status.session) return;
+          setAskOpen(true);
+          setRetryQuestion({ session: status.session, text: question });
+        }}
+      />
+    </Suspense>
+  );
+  const candidate = live?.conversation?.candidate;
+  async function dismissCandidate() {
+    if (!status.session || !candidate?.id) throw new Error('The detected question changed.');
+    const reply = await popupCommand({ type: 'dismiss-question', session: status.session, candidateId: candidate.id });
+    if (!reply.ok) throw new Error(reply.message);
+  }
   const displayedProviderIssue = error ? providerIssue : status.providerIssue;
   const showProviderSettings =
     !consent && displayedProviderIssue && needsProviderSettings(displayedProviderIssue);
@@ -1819,17 +1842,12 @@ export default function App() {
                 />
               }
               captureAnswer={captureFrame}
-              readingArea={recentAnswers}
+              readingArea={singleAnswer}
               afterCapture={
                 <>
                   {!masterPaused && (
                     <p className="sr-only" role="status">
                       Session active
-                    </p>
-                  )}
-                  {masterPaused && (
-                    <p className="b04-paused" role="status">
-                      <ConnectedIcon name="pause" /> Session paused · Capture suspended
                     </p>
                   )}
                   <ConnectedMode
@@ -1850,7 +1868,8 @@ export default function App() {
                     disabled={Boolean(masterPaused)}
                     generating={Boolean(live?.cards.some(({ status }) => status === 'streaming'))}
                     onMode={updateAnswerMode}
-                    onGenerate={() => askRequest({ type: 'generate', authorizedUse: true })}
+                    onGenerate={() => askRequest({ type: 'generate', authorizedUse: true, ...(candidate?.id && { candidateId: candidate.id }) })}
+                    {...(candidate?.id && { onDismiss: dismissCandidate })}
                     onOverlay={() => void selectOverlay()}
                     onCompanion={() => void run({ type: 'open-companion' })}
                     onOptions={() => {

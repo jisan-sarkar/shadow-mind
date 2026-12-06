@@ -664,6 +664,7 @@ export class RealtimeGateway {
                 id,
                 (capability) => this.#inputs.validateAskProvider(id, capability),
                 check,
+                action.candidateId,
               );
             } else {
               analysisId = this.#inputs.live.refine(id, action.answerId, action.operation);
@@ -744,6 +745,18 @@ export class RealtimeGateway {
             if (state.analysisRequest === event.requestId) delete state.analysisRequest;
           }
         })();
+        return;
+      }
+      case 'live.dismiss': {
+        if (identity.role !== 'capture' || this.sessions.isPractice(id))
+          throw new AppError('FORBIDDEN');
+        if (state.controls?.paused) throw new AppError('INVALID_STATE');
+        const key = `dismiss:${event.requestId}`;
+        if (!state.seen.has(key)) {
+          this.#inputs.live.dismissDetected(id, event.candidateId);
+          this.#remember(state, key);
+        }
+        this.#send(peer, { version, type: 'ack', requestId: event.requestId });
         return;
       }
       case 'live.workspace': {

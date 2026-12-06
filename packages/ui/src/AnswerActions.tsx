@@ -10,12 +10,14 @@ export function AnswerActions({
   request,
   disabled,
   popupStyle = false,
+  compact = false,
   voice,
 }: {
   card: LiveSnapshot['cards'][number];
   request: AskRequest;
   disabled?: boolean | undefined;
   popupStyle?: boolean | undefined;
+  compact?: boolean | undefined;
   voice?: ReactNode;
 }) {
   const [notice, setNotice] = useState('');
@@ -76,7 +78,7 @@ export function AnswerActions({
           )}
           {card.status === 'completed' && (
             <>
-              <button
+              {!compact && <button
                 type="button"
                 aria-label="Regenerate answer"
                 title="Regenerate answer"
@@ -84,10 +86,11 @@ export function AnswerActions({
                 onClick={() => void refine('regenerate')}
               >
                 <PopupAskIcon name="refresh" />
-              </button>
+              </button>}
               <PopupAskMenu label="More answer actions" kind="answer">
                 {(close) => (
                   <>
+                    {compact && <button type="button" disabled={busy} onClick={() => { close(); void refine('regenerate'); }}><PopupAskIcon name="refresh" /> Regenerate</button>}
                     {(
                       [
                         ['shorten', 'short'],
