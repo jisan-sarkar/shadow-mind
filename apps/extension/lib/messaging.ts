@@ -39,7 +39,7 @@ type StartSource = Extract<CaptureSource, 'captions' | 'tab_audio' | 'selection'
 export type Attachment = { id: string; thumbnail: string };
 export type AnalysisCommand =
   | { type: 'resume-prompt'; visible: boolean }
-  | { type: 'allow-analysis'; authorized: boolean }
+  | { type: 'allow-analysis'; authorized: boolean; session?: string | undefined }
   | { type: 'attachment-preview'; id: string }
   | { type: 'attachment-remove'; id?: string }
   | { type: 'attachment-submit'; instruction?: string };
@@ -98,7 +98,6 @@ export type WorkerCommand =
         | 'close'
         | 'open-popup'
         | 'end-session'
-        | 'allow-analysis'
         | 'clear-selection'
         | { type: 'ask-draft'; draft: string }
         | { type: 'remove-ask-attachment'; id: string }
