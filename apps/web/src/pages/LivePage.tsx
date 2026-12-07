@@ -46,10 +46,8 @@ const AnswerEntry = memo(function AnswerEntry({
   request,
   disabled,
   audioBlocked,
-  readOnly,
 }: LiveSnapshot['cards'][number] & {
   request?: AskRequest | undefined;
-  readOnly?: boolean;
   disabled: boolean;
   audioBlocked: boolean;
 }) {
@@ -77,12 +75,12 @@ const AnswerEntry = memo(function AnswerEntry({
             <AnswerContent text={text} />
           </Suspense>
         )}
-        {!readOnly && <AnswerSources
+        <AnswerSources
           profile={knowledgeProfile}
           sources={knowledgeSources}
           unavailable={knowledgeUnavailable}
           changed={knowledgeContextChanged}
-        />}
+        />
         {request ? (
           <AnswerActions popupStyle compact card={{ id, question, text, status, createdAt }}
             request={request} disabled={disabled}
@@ -204,7 +202,7 @@ export default function LivePage() {
     <header className="sm-companion-header sm-header-host">
       <h1><img src="/logo.svg" alt="" width="24" height="24" /> Shadow Mind</h1>
       <span className="sm-connection" data-connected={showingFeed && !paused && phase === 'connected'} role="status">{status}</span>
-      {<WorkspaceHeaderActions initialMenu={initialMenu} onSettings={(section) => open(section, 'settings')} onShare={() => open('share', 'more')} onHistory={() => navigate('/history', { state: { returnTo: '/live', returnMenu: 'more' } })} onShortcuts={() => open('shortcuts', 'more')} />}
+      <WorkspaceHeaderActions initialMenu={initialMenu} onSettings={(section) => open(section, 'settings')} onShare={() => open('share', 'more')} onHistory={() => navigate('/history', { state: { returnTo: '/live', returnMenu: 'more' } })} onShortcuts={() => open('shortcuts', 'more')} />
     </header>
   );
   if (!showingFeed) return (

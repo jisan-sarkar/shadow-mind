@@ -99,7 +99,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     patch({ ...initial, notice });
   }
   useEffect(() => {
-    const onHide = () => finish('Viewer closed. Pair again to view a session.');
+    const onHide = () => finish('Viewer closed. Open an active session link to reconnect.');
     window.addEventListener('pagehide', onHide);
     return () => {
       window.removeEventListener('pagehide', onHide);
