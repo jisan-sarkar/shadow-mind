@@ -31,7 +31,7 @@ export default function SettingsPage() {
   const section = params.get('section');
   const key = section === 'data' ? 'privacy' : section;
   const current = [...workspaceSettings, ...workspaceActions, ...extraSections].find(([id]) => id === key);
-  const { phase, controls, setPreferences, capture, invited } = useSession();
+  const { phase, controls, setPreferences, capture } = useSession();
   const title = useRef<HTMLHeadingElement>(null);
   const destination = typeof state?.returnTo === 'string' && /^\/(?!\/)/.test(state.returnTo) && !state.returnTo.startsWith('/settings') ? state.returnTo : '/live';
   const close = () => navigate(destination, { replace: true });
@@ -70,7 +70,7 @@ export default function SettingsPage() {
     window.addEventListener('keydown', escape);
     return () => window.removeEventListener('keydown', escape);
   }, [destination, navigate]);
-  if (invited || section === 'capture') return <Navigate to="/live" replace />;
+  if (section === 'capture') return <Navigate to="/live" replace />;
   if (section === 'history') return <Navigate to="/history" replace />;
   return (
     <main id="main-content" tabIndex={-1} className="history-shell management-shell settings-page">
@@ -82,11 +82,14 @@ export default function SettingsPage() {
       {!current ? <SettingsNavigation onSelect={open} /> : (
         <div className="settings-content" key={current[0]}>
           {current[0] === 'ai' ? (
+            <>
+            <p>Provider administration, saved history and global context require separate authorization from the extension on this browser.</p>
             <AiConfiguration key={hash} client={aiClient}>
               <Link to="/usage?view=settings">Usage limits and model routing</Link>
               <Link to="/practice">Interview practice</Link>
               <button type="button" onClick={() => open('server')}>Server &amp; support</button>
             </AiConfiguration>
+            </>
           ) : (
             <section aria-labelledby="settings-section-title">
               <h2 id="settings-section-title" className="sr-only">{current[1]}</h2>
@@ -142,7 +145,7 @@ export default function SettingsPage() {
                   />
                 </>
               )}
-              {current[0] === 'privacy' && <><p>Manage capture permissions in the Shadow Mind extension. The web companion cannot authorize or revoke extension capture.</p><HistorySettingsPage /></>}
+              {current[0] === 'privacy' && <><p>Request or stop capture from the workspace. Approval of new capture sources must be completed in the Shadow Mind extension.</p><HistorySettingsPage /></>}
               {current[0] === 'share' && <p role="status">{phase === 'connected' ? 'Open Share session in the Shadow Mind extension to copy the invitation link or scan the QR code. Invitation creation stays with the session owner.' : 'Create or connect to a session in the Shadow Mind extension to get an invitation link.'}</p>}
               {current[0] === 'shortcuts' && <><p>Keyboard shortcuts are managed by Chrome for the installed Shadow Mind extension.</p><p>Open Shadow Mind → More actions → Keyboard shortcuts to view actual assignments and manage shortcuts.</p></>}
               {current[0] === 'server' && (

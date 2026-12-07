@@ -95,13 +95,12 @@ const AnswerEntry = memo(function AnswerEntry({
 });
 
 
-function CompanionReader({ live, request, disabled, audioBlocked, notice, invited }: {
+function CompanionReader({ live, request, disabled, audioBlocked, notice }: {
   live: LiveSnapshot | null;
   request?: AskRequest | undefined;
   disabled: boolean;
   audioBlocked: boolean;
   notice?: string | undefined;
-  invited: boolean;
 }) {
   const { cards, index, card, unread, viewport, select } = useSingleAnswerReader(live);
   return (
@@ -114,9 +113,9 @@ function CompanionReader({ live, request, disabled, audioBlocked, notice, invite
       <div className="sm-reader-frame" data-multiple={cards.length > 1}>
         <div className="sm-reader-viewport" ref={viewport} tabIndex={0} role="region" aria-label="Live answers">
           {card ? (
-            <AnswerEntry key={card.id} {...card} request={request} readOnly={invited}
+            <AnswerEntry key={card.id} {...card} request={request}
               disabled={disabled || cards.some((item) => item.status === 'streaming')} audioBlocked={audioBlocked} />
-          ) : <div className="sm-empty-answer"><WorkspaceIcon name="ai" size={22} /><h2>No answers yet</h2><p>{invited ? 'Answers appear here from the connected session.' : 'Ask AI or turn on an authorized input.'}</p></div>}
+          ) : <div className="sm-empty-answer"><WorkspaceIcon name="ai" size={22} /><h2>No answers yet</h2><p>Ask AI or turn on an authorized input.</p></div>}
         </div>
         {cards.length > 1 && <div className="sm-answer-navigation" role="group" aria-label="Answer navigation">
           <button type="button" aria-label="Newer answer" title="Newer answer" disabled={index === 0} onClick={() => select(index - 1)}><PopupAskIcon name="up" /></button>
@@ -155,7 +154,7 @@ export default function LivePage() {
   useEffect(() => {
     if (location.state?.reopenMenu) navigate(location.pathname + location.search + location.hash, { replace: true, state: null });
   }, [location, navigate]);
-  const { live, phase, capture, controls, invited } = session;
+  const { live, phase, capture, controls } = session;
   const [preferencesOpen, setPreferencesOpen] = useState(false);
   const [appliedInstructions, setAppliedInstructions] = useState('');
   const [contextOpen, setContextOpen] = useState(false);
@@ -205,7 +204,7 @@ export default function LivePage() {
     <header className="sm-companion-header sm-header-host">
       <h1><img src="/logo.svg" alt="" width="24" height="24" /> Shadow Mind</h1>
       <span className="sm-connection" data-connected={showingFeed && !paused && phase === 'connected'} role="status">{status}</span>
-      {!invited && <WorkspaceHeaderActions initialMenu={initialMenu} onSettings={(section) => open(section, 'settings')} onShare={() => open('share', 'more')} onHistory={() => navigate('/history', { state: { returnTo: '/live', returnMenu: 'more' } })} onShortcuts={() => open('shortcuts', 'more')} />}
+      {<WorkspaceHeaderActions initialMenu={initialMenu} onSettings={(section) => open(section, 'settings')} onShare={() => open('share', 'more')} onHistory={() => navigate('/history', { state: { returnTo: '/live', returnMenu: 'more' } })} onShortcuts={() => open('shortcuts', 'more')} />}
     </header>
   );
   if (!showingFeed) return (
@@ -223,8 +222,7 @@ export default function LivePage() {
     <main id="main-content" tabIndex={-1} className="sm-companion">
       <div className="sm-companion-workspace" hidden={preferencesOpen || contextOpen}>
         {header}
-        {!invited && <>
-          <section className="sm-session-controls" aria-label="Session controls">
+        <section className="sm-session-controls" aria-label="Session controls">
             <div className="sm-capture-grid">
               {(['audio', 'vision'] as const).map((input) => {
                 const legacyActive = input === 'audio' ? capture === 'active' : live?.capabilities?.vision === 'ready' || live?.capabilities?.vision === 'processing';
@@ -247,21 +245,20 @@ export default function LivePage() {
             </div>
             {session.notice && <p role="status" className="muted">{session.notice}</p>}
           </section>
-        </>}
-        <CompanionReader live={live} request={invited ? undefined : session.ask} invited={invited} disabled={controlsDisabled || paused} audioBlocked={audioBlocked} notice={feedNotice} />
-        {!invited && <div className="sm-composer-wrap">
+        <CompanionReader live={live} request={session.ask} disabled={controlsDisabled || paused} audioBlocked={audioBlocked} notice={feedNotice} />
+        <div className="sm-composer-wrap">
           <AskComposer compact popupStyle request={session.ask} live={live} imagePickerRef={imagePicker}
             consentValue={consent} onRequestConsent={() => setConsentOpen(true)} onReviewPermissions={() => setConsentOpen(true)}
             onSessionContext={() => { setProfileNotice(''); setContextOpen(true); }} onAnswerPreferences={() => setPreferencesOpen(true)}
             initialDraft={historical ? 'Question about a saved answer:\n\n' + historical + '\n\n' : undefined}
             saveDraft={(text) => { if (!text) setHistorical(''); }} disabled={phase !== 'connected' || session.ending || paused} />
-        </div>}
+        </div>
         <footer className="sm-companion-footer">
           <span>Web Companion</span>
-          <button className="sm-quiet sm-end" type="button" disabled={session.ending} onClick={() => setEndOpen(true)}>{invited ? 'Leave session' : session.ending ? 'Ending session…' : 'End session'}</button>
+          <button className="sm-quiet sm-end" type="button" disabled={session.ending} onClick={() => setEndOpen(true)}>Leave session</button>
         </footer>
       </div>
-      {preferencesOpen && !invited && <section className="sm-preferences-screen" aria-labelledby="sm-preferences-title" onKeyDown={(event) => { if (event.key === 'Escape') closePreferences(); }}>
+      {preferencesOpen && <section className="sm-preferences-screen" aria-labelledby="sm-preferences-title" onKeyDown={(event) => { if (event.key === 'Escape') closePreferences(); }}>
         <header className="sm-web-settings-header">
           <button type="button" className="icon" aria-label="Back" onClick={closePreferences}><WorkspaceIcon name="back" /></button>
           <h2 id="sm-preferences-title" ref={preferencesTitle} tabIndex={-1}>Answer preferences</h2>
@@ -273,7 +270,7 @@ export default function LivePage() {
         </div>
         <footer className="sm-web-settings-footer"><span>Session connected</span><button type="button" onClick={closePreferences}>Workspace</button></footer>
       </section>}
-      {contextOpen && !invited && <section className="sm-preferences-screen" aria-labelledby="sm-context-title" onKeyDown={(event) => { if (event.key === 'Escape') setContextOpen(false); }}>
+      {contextOpen && <section className="sm-preferences-screen" aria-labelledby="sm-context-title" onKeyDown={(event) => { if (event.key === 'Escape') setContextOpen(false); }}>
         <header className="sm-web-settings-header">
           <button type="button" className="icon" aria-label="Back" onClick={() => setContextOpen(false)}><WorkspaceIcon name="back" /></button>
           <h2 id="sm-context-title" ref={preferencesTitle} tabIndex={-1}>Session context</h2>
@@ -299,15 +296,15 @@ export default function LivePage() {
         </div>
         <footer className="sm-web-settings-footer"><span>Session connected</span><button type="button" onClick={() => setContextOpen(false)}>Workspace</button></footer>
       </section>}
-      {consentOpen && !invited && <CompanionDialog label="Review input permissions" close={() => setConsentOpen(false)}>
+      {consentOpen && <CompanionDialog label="Review input permissions" close={() => setConsentOpen(false)}>
         <h2>AI input permissions</h2><p>Everyone must consent and this session must permit AI assistance. Submitted text, files and voice are sent to the configured AI provider.</p>
         <button type="button" onClick={() => { setConsent(!consent); setConsentOpen(false); }}>{consent ? 'Revoke permission' : 'I confirm everyone has consented'}</button>
         <button type="button" onClick={() => setConsentOpen(false)}>Cancel</button>
       </CompanionDialog>}
-      {endOpen && <CompanionDialog label={invited ? 'Leave session' : 'End session'} close={() => setEndOpen(false)}>
-        <h2>{invited ? 'Leave this display?' : 'End this session?'}</h2>
-        <p>{invited ? 'The shared session will continue on other devices.' : 'Capture will stop and connected viewers will disconnect.'}</p>
-        <button type="button" className="sm-end" disabled={session.ending} onClick={() => { setEndOpen(false); void session.disconnect(); }}>{invited ? 'Leave session' : 'End session'}</button>
+      {endOpen && <CompanionDialog label="Leave session" close={() => setEndOpen(false)}>
+        <h2>Leave this display?</h2>
+        <p>The shared session will continue on other devices. To end it for everyone, use the extension popup.</p>
+        <button type="button" className="sm-end" disabled={session.ending} onClick={() => { setEndOpen(false); void session.leave(); }}>Leave session</button>
         <button type="button" onClick={() => setEndOpen(false)}>Cancel</button>
       </CompanionDialog>}
     </main>

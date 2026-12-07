@@ -47,6 +47,7 @@ export const SessionContext = createContext<
   | (State & {
       pair: (code: string) => Promise<void>;
       disconnect: () => Promise<void>;
+      leave: () => void;
       setControl: (action: LiveControlAction) => Promise<void>;
       setProfile: (text: string | null) => Promise<void>;
       setPreferences: (preferences: AnswerPreferences) => Promise<void>;
@@ -419,6 +420,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         ...state,
         pair,
         disconnect,
+        leave: () => finish('You left the session on this device.'),
         ask,
         setPreferences,
         setControl: (action) => updateSession({ type: 'live.controls', action }),

@@ -292,7 +292,7 @@ describe('realtime gateway', () => {
     await capture.request({ type: 'session.end' });
   });
 
-  it('keeps an overlay and invited companions synchronized without letting guests switch the host view', async () => {
+  it('keeps interactive invited companions synchronized without granting host view or termination controls', async () => {
     const language = new MockLanguageProvider();
     const server = await start({
       language,
@@ -340,8 +340,16 @@ describe('realtime gateway', () => {
       }),
     ).toMatchObject({ type: 'error', error: { code: 'FORBIDDEN' } });
 
-    expect(await phone.request({ type: 'live.controls', action: { type: 'pause' } })).toMatchObject({ type: 'error', error: { code: 'FORBIDDEN' } });
-    expect(await desktop.request({ type: 'ask.action', action: { type: 'submit', authorizedUse: true, input: { text: 'Guest fixture', images: [], documents: [] } } })).toMatchObject({ type: 'error', error: { code: 'FORBIDDEN' } });
+    const authorization = capture.waitFor(
+      (event) => event.type === 'live.controls' && event.controls.audio === 'authorization',
+    );
+    expect(await phone.request({ type: 'live.controls', action: { type: 'audio', enabled: true } })).toMatchObject({ type: 'ack' });
+    expect(await authorization).toMatchObject({ controls: { audio: 'authorization', view: 'overlay' } });
+    expect(await phone.request({ type: 'live.controls', action: { type: 'audio', enabled: false } })).toMatchObject({ type: 'ack' });
+    expect(await phone.request({ type: 'live.controls', action: { type: 'session-instructions', text: 'Keep responses clear.' } })).toMatchObject({ type: 'ack' });
+    expect(await phone.request({ type: 'profile.set', text: 'Example session context.' })).toMatchObject({ type: 'ack' });
+    expect(await phone.request({ type: 'live.controls', action: { type: 'pause' } })).toMatchObject({ type: 'ack' });
+    expect(await phone.request({ type: 'live.controls', action: { type: 'resume' } })).toMatchObject({ type: 'ack' });
     const clients = [capture, desktop, phone];
     const completed = clients.map((client) =>
       client.waitFor(
@@ -352,7 +360,7 @@ describe('realtime gateway', () => {
           ),
       ),
     );
-    const reply = await capture.request({
+    const reply = await desktop.request({
       type: 'ask.action',
       action: {
         type: 'submit',

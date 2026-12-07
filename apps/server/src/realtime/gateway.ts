@@ -521,9 +521,16 @@ export class RealtimeGateway {
       throw new AppError('UNAUTHENTICATED');
     }
     if (!isEventAllowed(identity.role, event.type)) throw new AppError('FORBIDDEN');
+    // Invitation links grant interactive access to the shared live workspace.
+    // They never grant host-only lifecycle, capture activation, or display routing.
     if (
       identity.invited &&
-      event.type !== 'ping' && event.type !== 'session.sync' && event.type !== 'live.sync'
+      event.type !== 'ping' &&
+      event.type !== 'session.sync' &&
+      event.type !== 'live.sync' &&
+      event.type !== 'ask.action' &&
+      event.type !== 'profile.set' &&
+      !(event.type === 'live.controls' && event.action.type !== 'view')
     )
       throw new AppError('FORBIDDEN');
     const id = identity.sessionId;

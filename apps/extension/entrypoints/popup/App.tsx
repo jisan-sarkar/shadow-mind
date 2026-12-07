@@ -112,7 +112,7 @@ export default function App() {
         ),
         note: local
           ? 'Local development link: other devices need a reachable HTTPS deployment.'
-          : 'Share only with trusted participants. Viewers can use shared session controls.',
+          : 'Share only with trusted participants. Anyone with this invitation can ask AI, change session preferences and request or stop capture.',
       };
     } catch {
       return undefined;
