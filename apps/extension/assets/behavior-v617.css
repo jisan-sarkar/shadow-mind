@@ -1,0 +1,441 @@
+/* Batch 09 — initial extension-only AI behavior layout. */
+.b09-behavior.behavior-page {
+  display: grid;
+  gap: 20px;
+  min-width: 0;
+}
+.b09-behavior .behavior-page-heading {
+  margin: 0;
+}
+.b09-behavior .behavior-page-heading h2 {
+  font-size: 24px;
+}
+.b09-behavior .behavior-response-card,
+.b09-behavior .behavior-advanced-card {
+  border-radius: 12px;
+  padding: 20px;
+  min-width: 0;
+}
+.b09-behavior .behavior-preference-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.b09-behavior .b09-mode-field {
+  grid-column: 1 / -1;
+  min-width: 0;
+  gap: 6px;
+}
+.b09-mode-field > span {
+  font-size: 13px;
+  font-weight: 600;
+}
+.b09-mode-field small {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+.b09-behavior .b09-mode {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  border: 1px solid var(--control-border);
+  border-radius: 8px;
+  background: var(--bg);
+  padding: 3px;
+  max-width: 460px;
+}
+.b09-behavior .b09-mode label {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 36px;
+  padding: 5px;
+  border-radius: 5px;
+  cursor: pointer;
+  font-weight: 550;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+}
+.b09-mode input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+.b09-behavior .b09-mode label:has(input:checked) {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.b09-mode label:has(input:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.b09-mode label:has(input:disabled) {
+  cursor: default;
+  opacity: 0.6;
+}
+@media (max-width: 600px) {
+  .b09-behavior.behavior-page {
+    gap: 16px;
+  }
+  .b09-behavior .behavior-response-card,
+  .b09-behavior .behavior-advanced-card {
+    padding: 14px;
+  }
+  .b09-behavior .behavior-preference-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.b09-behavior .b09-response,
+.b09-behavior .b09-advanced {
+  display: grid;
+  gap: 16px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+}
+.b09-behavior h3 {
+  font-size: 18px;
+  font-weight: 650;
+  margin: 0;
+  line-height: 1.4;
+}
+.b09-behavior h4 {
+  font-size: 14px;
+  font-weight: 650;
+  margin: 0;
+}
+.b09-head {
+  display: grid;
+  gap: 4px;
+}
+.b09-head p {
+  color: var(--muted);
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.b09-behavior fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  display: grid;
+  gap: 16px;
+}
+.b09-group {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.b09-behavior .behavior-field {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  min-width: 0;
+}
+.b09-behavior .behavior-field label {
+  font-size: 13px;
+  font-weight: 600;
+}
+.b09-behavior .behavior-field input[type='text'],
+.b09-behavior .behavior-field select {
+  width: 100%;
+  height: 42px;
+  min-width: 0;
+}
+.b09-behavior small {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.b09-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  position: relative;
+  cursor: pointer;
+  min-width: 0;
+}
+.b09-toggle-copy {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.b09-toggle strong {
+  font-size: 14px;
+  font-weight: 550;
+  line-height: 1.4;
+}
+.b09-behavior .b09-toggle input {
+  position: absolute;
+  right: 0;
+  opacity: 0;
+  width: 42px;
+  height: 24px;
+  margin: 0;
+  min-height: 0;
+  cursor: pointer;
+}
+.b09-switch {
+  pointer-events: none;
+  display: block;
+  width: 42px;
+  height: 24px;
+  flex: 0 0 42px;
+  border-radius: 20px;
+  background: var(--soft);
+  border: 1px solid var(--control-border);
+  position: relative;
+}
+.b09-switch::after {
+  content: '';
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  left: 3px;
+  top: 3px;
+  background: var(--ink);
+  border-radius: 50%;
+  transition: transform 0.15s;
+}
+.b09-toggle input:checked + .b09-switch {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.b09-toggle input:checked + .b09-switch::after {
+  background: var(--on-accent);
+  transform: translateX(18px);
+}
+.b09-toggle input:focus-visible + .b09-switch {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.b09-toggle:has(input:disabled),
+fieldset:disabled .b09-toggle {
+  opacity: 0.6;
+  cursor: default;
+}
+.b09-line {
+  height: 1px;
+  background: var(--border);
+}
+.b09-advanced > summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  list-style: none;
+  cursor: pointer;
+}
+.b09-advanced > summary::-webkit-details-marker {
+  display: none;
+}
+.b09-advanced > summary > svg {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  color: var(--muted);
+}
+.b09-advanced > summary > span {
+  display: grid;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+}
+.b09-advanced > summary strong {
+  font-size: 16px;
+  font-weight: 650;
+}
+.b09-advanced[open] .b09-chevron {
+  transform: rotate(180deg);
+}
+.b09-behavior .b09-advanced-body {
+  border-top: 1px solid var(--border);
+  padding-top: 16px;
+  margin-top: 16px;
+}
+.b09-support {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.b09-behavior .behavior-context-card {
+  padding: 16px;
+  border-radius: 12px;
+}
+.b09-footer {
+  border-top: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 12px;
+  flex-wrap: wrap;
+}
+.b09-feedback {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--muted);
+  min-height: 24px;
+  margin: 0;
+}
+.b09-feedback > span:first-child {
+  font-size: 16px;
+  flex: none;
+}
+.b09-feedback > span:last-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+.b09-feedback[data-state='saved'] > span:first-child {
+  color: var(--success);
+}
+.b09-feedback[data-state='error'] {
+  color: var(--danger);
+}
+.b09-feedback[data-state='saving'] > span:first-child,
+.b09-feedback[data-state='loading'] > span:first-child {
+  color: var(--accent);
+}
+.b09-footer button {
+  font-size: 12px;
+  color: var(--accent);
+}
+.b09-reset-confirm {
+  display: grid;
+  gap: 10px;
+  border: 1px solid var(--control-border);
+  border-radius: 12px;
+  padding: 16px;
+  background: var(--panel);
+}
+.b09-reset-confirm p {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+@media (prefers-reduced-motion: reduce) {
+  .b09-switch::after {
+    transition: none;
+  }
+}
+
+/* V6.17: prevent the older behavior layout from overriding the approved cards. */
+.options-content > section.behavior-page.b09-behavior {
+  gap: 20px;
+}
+.b09-behavior .behavior-page-heading {
+  padding: 0;
+  border: 0;
+}
+.options-content .b09-behavior .b09-head p {
+  font-size: 13px;
+}
+.b09-behavior .behavior-field {
+  align-content: start;
+}
+.b09-behavior > details.behavior-advanced-card {
+  padding: 20px;
+}
+.b09-behavior > details.behavior-advanced-card > summary {
+  padding: 0;
+  gap: 12px;
+}
+.b09-behavior > details.behavior-advanced-card > summary::after {
+  content: none;
+}
+.b09-behavior .b09-link {
+  display: flex;
+  align-items: center;
+  text-align: left;
+  gap: 12px;
+  width: 100%;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel);
+  min-width: 0;
+}
+.b09-link > svg {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  color: var(--muted);
+}
+.b09-link > span {
+  display: grid;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+}
+.b09-link strong {
+  font-weight: 600;
+  font-size: 14px;
+}
+.b09-link small {
+  font-weight: 400;
+}
+.b09-link:hover:not(:disabled) {
+  background: var(--soft);
+}
+.b09-context-link {
+  display: grid;
+  gap: 8px;
+}
+.b09-feedback svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+.b09-feedback[data-state='saved'] svg {
+  color: var(--success);
+}
+.b09-feedback[data-state='saving'] svg,
+.b09-feedback[data-state='loading'] svg {
+  color: var(--accent);
+}
+dialog.b09-reset-confirm {
+  display: none;
+  width: min(440px, calc(100vw - 36px));
+  max-height: calc(100dvh - 36px);
+  overflow: auto;
+  padding: 24px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--panel);
+  color: var(--ink);
+  box-shadow: 0 20px 60px #0006;
+}
+dialog.b09-reset-confirm[open] {
+  display: grid;
+}
+dialog.b09-reset-confirm::backdrop {
+  background: #0009;
+}
+.b09-reset-confirm h2 {
+  font-size: 18px;
+  line-height: 1.35;
+}
+.b09-reset-confirm .actions {
+  justify-content: flex-end;
+}
+@media (max-width: 600px) {
+  .options-content > section.behavior-page.b09-behavior {
+    gap: 16px;
+  }
+  .b09-behavior > details.behavior-advanced-card,
+  .b09-behavior .behavior-response-card,
+  .b09-behavior .b09-link {
+    padding: 14px;
+  }
+}
+@media (max-width: 460px) {
+  dialog.b09-reset-confirm {
+    padding: 16px;
+  }
+}

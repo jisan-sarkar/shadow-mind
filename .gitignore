@@ -1,0 +1,24 @@
+# Dependencies and build outputs
+node_modules/
+dist/
+build/
+.output/
+.wxt/
+.shadow-mind-run/
+*.tsbuildinfo
+
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+*.local
+
+# Test output
+coverage/
+playwright-report/
+test-results/
+
+# Logs and editor files
+*.log
+.DS_Store
+.idea/

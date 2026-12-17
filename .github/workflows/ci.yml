@@ -1,0 +1,187 @@
+name: Workspace checks
+
+on:
+  push:
+    branches: [dev, main]
+  pull_request:
+    branches: [dev, main]
+
+permissions:
+  contents: read
+
+jobs:
+  workspace-commands:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile --strict-peer-dependencies
+      - run: node --test scripts/workspace.test.mjs
+        env:
+          SHADOW_MIND_CHECK_DEV: '1'
+
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - name: Validate workspace manifests
+        run: |
+          node --input-type=module -e '
+            import { readFileSync } from "node:fs";
+            for (const path of ["package.json", "apps/extension/package.json", "apps/server/package.json", "apps/web/package.json", "packages/shared/package.json", "packages/ui/package.json"]) {
+              JSON.parse(readFileSync(path, "utf8"));
+              console.log(`Validated ${path}`);
+            }
+          '
+      - name: Install pinned dependencies
+        id: dependencies
+        run: |
+          corepack enable
+          pnpm --version
+          pnpm install --frozen-lockfile --strict-peer-dependencies
+      - name: Type check
+        run: pnpm typecheck
+      - name: Check dependency advisories
+        run: pnpm audit --audit-level high
+      - name: Build workspace
+        id: build
+        run: pnpm build
+      - name: Unit and component tests
+        run: pnpm test
+      - name: Lint
+        run: pnpm lint
+      - name: Install Chromium for browser tests
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Verify the supervised Chromium launch
+        id: browser
+        run: node --test scripts/workspace.test.mjs
+        env:
+          SHADOW_MIND_CHECK_DEV_BROWSER: '1'
+      - name: V6.17 Batch 01 foundation parity
+        run: node tests/native/foundation-ui.mjs
+        env:
+          SHADOW_MIND_UI_SHOTS: ${{ runner.temp }}/shadow-mind-ui-shots
+      - name: Save Batch 01 parity evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shadow-mind-batch01-parity
+          path: |
+            ${{ runner.temp }}/shadow-mind-ui-shots/v617-foundation-*.png
+            ${{ runner.temp }}/shadow-mind-ui-shots/v617-foundation-measurements.json
+          if-no-files-found: warn
+      - name: V6.17 Batch 02 before-connection parity
+        if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
+        run: node tests/native/before-connection-ui.mjs
+        env:
+          SHADOW_MIND_UI_SHOTS: ${{ runner.temp }}/shadow-mind-ui-shots
+      - name: Save Batch 02 parity evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shadow-mind-batch02-parity
+          path: |
+            ${{ runner.temp }}/shadow-mind-ui-shots/v617-before-connection-*.png
+            ${{ runner.temp }}/shadow-mind-ui-shots/v617-before-connection-measurements.json
+          if-no-files-found: warn
+      - name: Synthetic browser integration tests
+        if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
+        run: pnpm test:e2e
+      - name: V6.17 isolated session UI checks
+        if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
+        run: node tests/native/session-ready-ui.mjs
+        env:
+          SHADOW_MIND_UI_SHOTS: ${{ runner.temp }}/shadow-mind-ui-shots
+      - name: Save Batch 03 parity evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shadow-mind-batch03-parity
+          path: |
+            ${{ runner.temp }}/shadow-mind-ui-shots/v617-session-*.png
+            ${{ runner.temp }}/shadow-mind-ui-shots/v617-session-measurements.json
+          if-no-files-found: warn
+      - name: V6.17 Batch 04 connected popup chrome parity
+        if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
+        run: node tests/native/connected-popup-ui.mjs
+        env:
+          SHADOW_MIND_UI_SHOTS: ${{ runner.temp }}/shadow-mind-ui-shots
+      - name: Save Batch 04 parity evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shadow-mind-batch04-parity
+          path: |
+            ${{ runner.temp }}/shadow-mind-ui-shots/v617-connected-*.png
+            ${{ runner.temp }}/shadow-mind-ui-shots/v617-connected-measurements.json
+          if-no-files-found: warn
+      - name: V6.17 Batch 05 initial composer and feed parity
+        if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
+        run: node tests/native/composer-feed-ui.mjs
+        env:
+          SHADOW_MIND_UI_SHOTS: ${{ runner.temp }}/shadow-mind-ui-shots
+      - name: Save Batch 05 parity evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shadow-mind-batch05-parity
+          path: |
+            ${{ runner.temp }}/shadow-mind-ui-shots/v617-composer-*.png
+            ${{ runner.temp }}/shadow-mind-ui-shots/v617-composer-measurements.json
+          if-no-files-found: warn
+      - name: Native Chromium extension integration tests
+        id: native
+        if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
+        run: |
+          mkdir -p "$SHADOW_MIND_UI_SHOTS"
+          pnpm test:native
+        env:
+          SHADOW_MIND_UI_SHOTS: ${{ runner.temp }}/shadow-mind-ui-shots
+      - name: Save synthetic UI screenshots
+        if: ${{ !cancelled() && steps.native.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: shadow-mind-ui-shots
+          path: |
+            ${{ runner.temp }}/shadow-mind-ui-shots/*.png
+            ${{ runner.temp }}/shadow-mind-ui-shots/v617-foundation-measurements.json
+            ${{ runner.temp }}/shadow-mind-ui-shots/v617-before-connection-measurements.json
+            ${{ runner.temp }}/shadow-mind-ui-shots/v617-session-measurements.json
+          if-no-files-found: warn
+      - name: Check formatting
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+        run: |
+          if ! pnpm format:check; then
+            pnpm format > /dev/null
+            git diff -- .
+            exit 1
+          fi
+      - name: Smoke test the loopback Compose stack
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: pnpm test:compose
+      - name: Prepare and verify the Chrome package
+        run: |
+          pnpm --filter @shadow-mind/extension zip
+          node scripts/check-extension-build.mjs
+      - name: Save the verified Chrome package
+        uses: actions/upload-artifact@v4
+        with:
+          name: shadow-mind-chrome
+          path: apps/extension/.output/*-chrome.zip
+          if-no-files-found: error
+          include-hidden-files: true

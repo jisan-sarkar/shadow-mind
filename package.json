@@ -1,0 +1,41 @@
+{
+  "name": "shadow-mind",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.15.0",
+  "engines": {
+    "node": ">=24 <25",
+    "pnpm": ">=10 <11"
+  },
+  "scripts": {
+    "bootstrap": "node scripts/workspace.mjs bootstrap",
+    "build": "node scripts/workspace.mjs build",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "typecheck": "node scripts/workspace.mjs typecheck",
+    "test": "node scripts/workspace.mjs test",
+    "test:e2e": "node scripts/workspace.mjs test:e2e",
+    "test:native": "node scripts/workspace.mjs test:native",
+    "test:compose": "node scripts/workspace.mjs test:compose",
+    "validate": "node scripts/workspace.mjs validate",
+    "dev": "node scripts/workspace.mjs dev",
+    "dev:shared": "node scripts/workspace.mjs dev shared",
+    "dev:server": "node scripts/workspace.mjs dev server",
+    "dev:web": "node scripts/workspace.mjs dev web",
+    "dev:extension": "node scripts/workspace.mjs dev extension",
+    "compose:up": "node scripts/workspace.mjs compose:up",
+    "compose:logs": "node scripts/workspace.mjs compose:logs",
+    "compose:down": "node scripts/workspace.mjs compose:down",
+    "clean": "node scripts/workspace.mjs clean"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.0",
+    "eslint": "^9.39.0",
+    "prettier": "^3.6.2",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.46.0",
+    "@playwright/test": "^1.56.0"
+  }
+}
